@@ -38,3 +38,8 @@ microrans = ["examples/*.toml", "examples/*.dat", "gui/*.svg", "gui/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+# règles par défaut de ruff jusqu'à la série utilisée en octobre 2026, écrites explicitement :
+# ruff 0.16.9 en active bien d'autres par défaut (299 signalements sur un code inchangé)
+select = ["E4", "E7", "E9", "F"]
