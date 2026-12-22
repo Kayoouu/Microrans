@@ -302,7 +302,9 @@ sondes, une composante de vitesse inférieure à 1e-9 |U|max (ou une pression do
 variation est inférieure à 1e-9 fois la pression dynamique maximale) est du bruit
 d'arrondi : tracée constante, avec la mention « nul : bruit d'arrondi » ; entre 1e-9 et
 1e-2, elle est tracée telle quelle avec sa taille relative (« petit : … ») ; les CSV restent
-bruts. Domaine plus de 50 fois plus long que large (tube de Sod) : figures de champs 2D
+bruts. Point posé sur une face, une arête ou un sommet : moyenne des cellules qui le
+contiennent ; vitesse normale nulle sur un plan de symétrie ou l'axe (C28, 22 décembre 2026).
+Domaine plus de 50 fois plus long que large (tube de Sod) : figures de champs 2D
 omises (illisibles), avec un avertissement ; profils par `[[output.lines]]`.
 
 Axisymétrique : `[mesh] cut_axis = true` garde la moitié y > 0 d'un maillage autour d'un

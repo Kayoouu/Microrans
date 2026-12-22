@@ -81,6 +81,29 @@ def test_probes_and_location_in_3d():
         parse_points([[0, 1]], dim=3)
 
 
+def test_profile_on_faces_and_edges_in_3d():
+    """Ligne posée sur des arêtes (2 ou 4 cellules par point) d'un champ symétrique : U_z,
+    antisymétrique en z, est nulle dans le plan médian (avant : 4.3e-4 pour
+    cavite_cubique_re100_3d, 32³) ; prismes : moyenne des deux cellules d'une face."""
+    m = box_mesh(0, 1, 0, 1, 0, 1, 6, 6, 6)
+    S = build_solver({**_box_cfg(), "mesh": {}}, mesh=m)
+    x, y, z = (m.cell_centers - 0.5).T
+    S.U = np.column_stack([np.cos(3 * z) * y, x * y, np.sin(2 * z) * (x + y ** 2)])
+    X = np.column_stack([np.full(40, 0.5), np.linspace(0, 1, 40), np.full(40, 0.5)])
+    v = Sampler(S, X).sample(["Ux", "Uz"])
+    assert np.max(np.abs(v["Uz"])) < 1e-15 and np.ptp(v["Ux"]) > 0.5
+    m = extrude(triangulate(Rectangle(0, 0, 1, 1), 0.3, []), 0, 1, 3)
+    S = build_solver({"physics": {"nu": 0.1},
+                      "boundary": {p.name: {"type": "wall"} for p in m.patches}}, mesh=m)
+    S.p = np.sin(m.cell_centers @ [3, 2, 4])
+    g, ni = S.fvm.grad(S.p, S.boundary_p(S.p)), m.n_internal
+    X = m.face_centers[:ni]
+    a, b = (S.p[c] + np.sum(g[c] * (X - m.cell_centers[c]), axis=1)
+            for c in (m.owner[:ni], m.neighbour))
+    assert np.max(np.abs(a - b)) > 1e-3
+    assert np.allclose(Sampler(S, X).sample(["p"])["p"], (a + b) / 2, rtol=0, atol=1e-13)
+
+
 def test_restart_3d_and_dimension_mismatch(tmp_path):
     S = build_solver(_box_cfg())
     C = S.mesh.cell_centers

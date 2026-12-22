@@ -1,7 +1,7 @@
 # Filtre (milieu poreux) dans une conduite plane, laminaire Re = 100 : ~4 s.
 # Loi de Darcy-Forchheimer : perte de charge par mètre ν d U + ½ f U², soit 15 sur 1 m de
 # filtre à U_b = 1 (estimation 1D). microrans : puissance dissipée dans le filtre 15.10
-# (« porous » de summary.json) ; Δp entre les sondes x = 2.5 et 4.5 : 15.72 (filtre +
+# (« porous » de summary.json) ; Δp entre les sondes x = 2.5 et 4.5 : 15.71 (filtre +
 # frottement pariétal + réorganisation du profil parabolique → plat → parabolique).
 # microrans run2d filtre_poreux_conduite
 [mesh]

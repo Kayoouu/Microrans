@@ -3,6 +3,16 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-22 — Sprint, S2a : profils et sondes (C28)
+
+- Agent B (copie isolée), relu et contre-éprouvé (script indépendant, 20 000 points dans des
+  cellules connues : NACA 29 perdus, plaque SA 10, mesh_naca_multi 21 → 0). Solution
+  symétrique aux centres (≤ 1e-10) : les vitesses non nulles venaient du choix d'une seule
+  cellule pour un point sur une face. En-tête de filtre_poreux_conduite : Δp 15.72 → 15.71
+  (mesuré 15.708). Suite 528 / 3 ignorés (2.9 min).
+- C27 confirmé par le calcul réel : maillage en C niveau 0, SIMPLEC : arrêt à 3 609 it (= prévu
+  par l'émulation), C_d à 8e-5.
+
 ## 2026-12-22 — Sprint, S1 : relaxation locale de la turbulence (C26), garde-fou par composante (C27)
 
 - Reprise à la demande de l'utilisateur (« Continue un peu », puis sprint de 3 jours).

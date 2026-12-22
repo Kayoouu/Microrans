@@ -241,19 +241,19 @@ def load_checkpoint(solver, path, fields_only=False, steady=True) -> dict:
 
 # ------------------------------------------------------------------ échantillonnage
 class CompressibleSampler:
-    """Valeurs en des points (cellule contenante + reconstruction linéaire) : rho, Ux, Uy,
-    U_mag, p, T, Mach, Cp."""
+    """Valeurs en des points (cellules contenantes + reconstruction linéaire, comme
+    sampling.Sampler) : rho, Ux, Uy, U_mag, p, T, Mach, Cp."""
 
     FIELDS = ("rho", "Ux", "Uy", "U_mag", "p", "T", "Mach", "Cp")
 
     def __init__(self, solver, pts):
-        from .sampling import locate
+        from .sampling import Cells
         self.solver = solver
-        self.pts = np.asarray(pts, float).reshape(-1, 2)
-        self.cell = locate(solver.mesh, self.pts)
-        self.ok = self.cell >= 0
-        self._c = np.where(self.ok, self.cell, 0)
-        self._d = self.pts - solver.mesh.cell_centers[self._c]
+        self.cells = Cells(solver.mesh, pts)
+        self.pts, self.cell, self.ok = self.cells.pts, self.cells.cell, self.cells.ok
+        sym = [np.arange(sl.start, sl.stop) for name, sl in solver.patch_slices.items()
+               if solver.bc_types[name] == "symmetry"]
+        self._slip = self.cells.slip_normals(np.concatenate(sym) if sym else [])
 
     def sample(self, fields=None) -> dict:
         s = self.solver
@@ -266,9 +266,9 @@ class CompressibleSampler:
         for k in range(len(X)):
             g = s.fvm.limit_grad(X[k], np.column_stack([gx[k], gy[k]]), Xb[k])
             gx[k], gy[k] = g[:, 0], g[:, 1]
-        c = self._c
-        v = X[:, c] + gx[:, c] * self._d[:, 0] + gy[:, c] * self._d[:, 1]
-        r, u, vv, p, T = v
+        r, u, vv, p, T = (self.cells.rec(X[k], np.column_stack([gx[k], gy[k]]))
+                          for k in range(5))
+        u, vv = self.cells.remove_normal(np.column_stack([u, vv]), self._slip).T
         fs = s.fs
         out = {"rho": r, "Ux": u, "Uy": vv, "U_mag": np.hypot(u, vv), "p": p, "T": T,
                "Mach": np.hypot(u, vv) / np.sqrt(s.gas.gamma * np.maximum(p, 1e-300)

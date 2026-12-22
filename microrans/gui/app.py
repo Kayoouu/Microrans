@@ -2821,8 +2821,7 @@ class MainWindow(QMainWindow):
             if key == "vorticity":
                 g = s.grad_U(s.U)
                 f[key] = g[:, 1, 0] - g[:, 0, 1]
-            cell = np.asarray(f[key])
-            vals = np.where(smp.ok, cell[smp._c], np.nan)
+            vals = smp.cells.values(f[key])
         # L9 : bruit d'arrondi tracé constant, petite grandeur signalée (comme line_*.png)
         f = s.fields()
         u_ref = float(np.max(f["U_mag"]))

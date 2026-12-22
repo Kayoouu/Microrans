@@ -203,6 +203,27 @@ def test_boundary_ghost_states():
         assert np.allclose(F[1] * nb[1] - F[2] * nb[0], 0.0, atol=1e-6)   # pas tangentiel
 
 
+def test_profile_on_faces_and_on_symmetry_plane():
+    """Profils et sondes : même règle que le solveur incompressible (moyenne des cellules
+    qui contiennent le point ; vitesse normale nulle sur un plan de symétrie). Avant : une
+    seule cellule, choisie par l'arrondi."""
+    from microrans.fv2d.compressible_case import CompressibleSampler
+    from microrans.fv2d.sampling import line_points
+    mesh = rectangle_mesh(0, 2, 0, 1, 8, 6, names={"left": "in", "right": "out",
+                                                    "bottom": "axis", "top": "far"})
+    gas = Gas()
+    fs = make_state(gas, 0.5, 1e5, 300.0)
+    bcs = {"in": {"type": "inlet"}, "out": {"type": "outlet", "p": 1e5},
+           "axis": {"type": "symmetry"}, "far": {"type": "farfield"}}
+    # U_y antisymétrique par rapport à y = 0.5, le reste symétrique
+    S = CompressibleSolver2D(mesh, gas, fs, bcs, initial=lambda x, y: (
+        1 + 0.1 * x, 100 + 40 * (y - 0.5) ** 2, 30 * np.sin(2 * (y - 0.5)) * x ** 2, 1e5 + 9 * x))
+    mid = CompressibleSampler(S, line_points((0.3, 0.5), (1.7, 0.5), 60)[1]).sample()
+    assert np.max(np.abs(mid["Uy"])) < 1e-10 and np.ptp(mid["rho"]) > 0.1
+    sym = CompressibleSampler(S, line_points((0.3, 0.0), (1.7, 0.0), 60)[1]).sample()
+    assert np.all(sym["Uy"] == 0.0) and np.array_equal(sym["U_mag"], sym["Ux"])
+
+
 # ---------------------------------------------------------------- stationnaire
 def _ramp(n, scheme):
     th = np.radians(10.0)

@@ -26,13 +26,12 @@ Plan (ordre ; cocher au fur et à mesure) :
       (131 000 et 196 000 mailles, machine calme) ; durées du tableau § 5.5 à remesurer.
 - [ ] S1b `algorithm = "auto"` : couplé par défaut en 2D (NACA 65 it / 9 s contre 626 / 41 s de
       CPU), SIMPLEC si transition, flottabilité, 3D ou plus de ~50 000 mailles ? À mesurer.
-- [ ] S2 Critère d'arrêt compressible (agent A, en cours). Agent B rendu : solution symétrique,
-      artefact d'échantillonnage ; **points intérieurs déclarés hors du domaine** (`locate`,
-      NaN dans les profils des maillages étirés) : relu, à intégrer.
+- [ ] S2 Critère d'arrêt compressible (agent A, en cours).
+- [x] S2a Profils et sondes (C28, agent B) : points intérieurs perdus, valeurs sur les faces.
 - [ ] S2b Gradient de Green-Gauss axisymétrique (trouvé par l'agent B) : dérivée radiale de la
-      1re rangée près de l'axe = 2.00 × l'exacte pour p ∝ r², quel que soit le maillage.
-      Mesurer l'effet (sphère, tuyau, éolienne), corriger. Vitesse reconstruite sur une paroi
-      à loi de paroi non nulle (profils) : à signaler.
+      1re rangée près de l'axe = 2.00 × l'exacte pour p ∝ r² (pondération par r ; vérifié à la
+      main), erreur absolue O(h), effet mesuré ≤ 1e-4 sur U_x. Un gradient dans le plan
+      méridien est exact sur ce cas : étude d'ordre, puis décider.
 - [ ] S3 Campagnes c1, c6, c7, c8 (dernières le 19 octobre) ; figures restantes regardées.
 - [ ] S4 Question de l'utilisateur « Rust ou C / C++ ? » : mesuré le 22 : interpréteur
       ≈ 2 ms / it (3 % à 16 000 mailles, ≈ 10 % sur le NACA 8 000), solveurs linéaires
@@ -41,7 +40,7 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
 - [ ] S6 Audit 4 complet (jalon A : 0 résultat faux silencieux).
-- [ ] S7 Jalon B : import de maillage 3D Gmsh (point 7 ci-dessous).
+- [ ] S7 Jalon B : import de maillage 3D Gmsh (point 7 ci-dessous ; agent E, en cours).
 - [ ] S8 Bilan du sprint, exécutables, docs.
 
 ## À faire

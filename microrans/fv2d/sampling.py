@@ -3,7 +3,10 @@ moyennes temporelles (moyenne et écart-type des fluctuations) en instationnaire
 
 Valeur en un point : cellule qui le contient, puis reconstruction linéaire
 φ_P + ∇φ_P·(x − x_P) avec le gradient de Green-Gauss du solveur (ordre 2, cohérent avec
-les volumes finis ; valeurs de paroi respectées à l'ordre 2). Points hors du domaine (dans
+les volumes finis ; valeurs de paroi respectées à l'ordre 2, sauf avec une loi de paroi : la
+vitesse reconstruite SUR la paroi n'y est pas nulle, 0.25 |U|max en médiane sur l'exemple
+plaque_plane_loi_de_paroi). Point sur une face, une arête
+ou un sommet : moyenne des cellules qui le contiennent (Cells). Points hors du domaine (dans
 un corps, hors maillage) : NaN.
 """
 from __future__ import annotations
@@ -66,7 +69,65 @@ def locate(mesh, pts, k: int = 12) -> np.ndarray:
                   else _inside3d(P, cn[c], nv[c], pts[todo]))
         idx = np.nonzero(todo)[0][inside]
         out[idx] = c[inside]
+    # mailles allongées à côté de mailles plus étroites : la cellule contenante peut ne pas
+    # être parmi les k centres les plus proches (sans cela, points intérieurs déclarés hors
+    # du domaine) → boîtes englobantes
+    left = np.nonzero(out < 0)[0]
+    if len(left):
+        lo, hi = _boxes(mesh)
+        near = np.nonzero(np.all((lo <= pts[left].max(axis=0))
+                                 & (hi >= pts[left].min(axis=0)), axis=1))[0]
+        lo, hi = lo[near], hi[near]
+        for i in left:
+            c = near[np.all((lo <= pts[i]) & (pts[i] <= hi), axis=1)]
+            x = np.broadcast_to(pts[i], (len(c), dim))
+            c = c[_inside(P, cn[c], nv[c], x) if dim == 2 else _inside3d(P, cn[c], nv[c], x)]
+            if len(c):
+                out[i] = c[0]
     return out
+
+
+def _boxes(mesh):
+    """Coins (min, max) de la boîte englobante de chaque cellule, à 1e-9 près."""
+    P, cn, nv = mesh.points, mesh.cell_nodes, mesh.cell_nv
+    lo = P[cn[:, 0]]
+    hi = lo.copy()
+    for j in range(1, cn.shape[1]):
+        q = P[np.where(j < nv, cn[:, j], cn[:, 0])]
+        lo, hi = np.minimum(lo, q), np.maximum(hi, q)
+    e = 1e-9 * (hi - lo).max(axis=1)[:, None]
+    return lo - e, hi + e
+
+
+def containing(mesh, pts, cell):
+    """Toutes les cellules qui contiennent chaque point : (indices de points, indices de
+    cellules), à 1e-9 près de la taille de maille. cell : résultat de locate (−1 : point
+    ignoré). Candidates : les cellules qui ont un sommet commun avec cell."""
+    dim = getattr(mesh, "dim", 2)
+    P, cn, nv = mesh.points, mesh.cell_nodes, mesh.cell_nv
+    ip = np.nonzero(cell >= 0)[0]
+    c0 = cell[ip]
+    if not len(ip):
+        return ip, c0
+    valid = np.arange(cn.shape[1])[None, :] < nv[:, None]
+    # sommet → cellules, sur les seules cellules voisines de celles des points
+    mark = np.zeros(len(P), dtype=bool)
+    mark[cn[c0][valid[c0]]] = True
+    row, col = np.nonzero(valid & mark[np.where(valid, cn, 0)])
+    node = cn[row, col]
+    order = np.argsort(node, kind="stable")
+    row, node = row[order], node[order]
+    r, col = np.nonzero(valid[c0])
+    v = cn[c0[r], col]
+    first = np.searchsorted(node, v, "left")
+    n = np.searchsorted(node, v, "right") - first
+    k = np.repeat(np.arange(len(v)), n)
+    c = row[np.arange(len(k)) - np.repeat(np.cumsum(n) - n, n) + first[k]]
+    pairs = np.unique(ip[r[k]] * np.int64(mesh.n_cells) + c)
+    i, c = pairs // mesh.n_cells, pairs % mesh.n_cells
+    ok = (_inside(P, cn[c], nv[c], pts[i], 1e-9) if dim == 2
+          else _inside3d(P, cn[c], nv[c], pts[i]))
+    return i[ok], c[ok]
 
 
 def _inside3d(P, cn, nv, x):
@@ -92,9 +153,9 @@ def _inside3d(P, cn, nv, x):
     return ok
 
 
-def _inside(P, cn, nv, x):
+def _inside(P, cn, nv, x, tol=1e-12):
     """Point dans le polygone (orienté trigonométrique, convexe ou non) : nombre
-    d'enroulement non nul, tolérance aux arêtes."""
+    d'enroulement non nul, tolérance aux arêtes (tol × longueur de l'arête)."""
     m = cn.shape[1]
     idx = np.arange(m)[None, :]
     valid = idx < nv[:, None]
@@ -109,29 +170,82 @@ def _inside(P, cn, nv, x):
     up = (ay <= 0) & (by > 0) & (cross > 0)
     down = (ay > 0) & (by <= 0) & (cross < 0)
     wind = np.sum(np.where(valid, up.astype(int) - down.astype(int), 0), axis=1)
-    on_edge = np.any(valid & (np.abs(cross) <= 1e-12 * scale ** 2 + 1e-300)
-                     & (ax * bx + ay * by <= 0), axis=1)
+    on_edge = np.any(valid & (np.abs(cross) <= tol * scale ** 2 + 1e-300)
+                     & (ax * bx + ay * by <= tol * scale ** 2), axis=1)
     return (wind != 0) | on_edge
 
 
+class Cells:
+    """Cellules qui contiennent des points fixes, et reconstruction en ces points.
+
+    Une ligne posée sur des faces (symétrie d'un maillage à nombre pair de mailles, bord
+    d'une zone poreuse) appartient à deux cellules, ou quatre et plus aux sommets : chacune
+    donne une valeur différente en O(h²). N'en garder qu'une rendait le choix arbitraire
+    (arrondi) : profil en dents de scie (filtre poreux 160 × 24, x = 3 : sauts de 8 % de
+    |U|max) et vitesse normale non nulle sur un plan de symétrie. Ici : leur moyenne. Hors
+    des faces, une seule cellule : valeur inchangée."""
+
+    def __init__(self, mesh, pts):
+        self.mesh = mesh
+        self.pts = np.asarray(pts, float).reshape(-1, getattr(mesh, "dim", 2))
+        self.cell = locate(mesh, self.pts)
+        self.ok = self.cell >= 0
+        self.i, self.c = containing(mesh, self.pts, self.cell)
+        self.n = np.maximum(np.bincount(self.i, minlength=len(self.pts)), 1)
+        self.d = self.pts[self.i] - mesh.cell_centers[self.c]
+
+    def mean(self, v):
+        """Moyenne par point de valeurs données par couple (point, cellule) ; hors : NaN."""
+        return np.where(self.ok, np.bincount(self.i, v, len(self.pts)) / self.n, np.nan)
+
+    def values(self, phi):
+        """Valeurs de cellule, sans gradient."""
+        return self.mean(np.asarray(phi)[self.c])
+
+    def rec(self, phi, grad):
+        """Reconstruction linéaire φ_P + ∇φ_P·(x − x_P)."""
+        return self.mean(phi[self.c] + np.sum(grad[self.c] * self.d, axis=1))
+
+    def slip_normals(self, slip):
+        """[(point, normale)] : points posés sur un plan de symétrie ou sur l'axe (slip :
+        indices de ces faces parmi les faces frontières). La cellule image contient aussi le
+        point : la moyenne avec elle annule la vitesse normale (remove_normal)."""
+        m = self.mesh
+        f = m.n_internal + np.asarray(slip, dtype=np.int64)
+        f = f[np.argsort(m.owner[f], kind="stable")]
+        first = np.searchsorted(m.owner[f], self.c, "left")
+        n = np.searchsorted(m.owner[f], self.c, "right") - first
+        out = []
+        for k in np.nonzero(n)[0]:
+            i = int(self.i[k])
+            for j in f[first[k]:first[k] + n[k]]:
+                size = m.magSf[j] ** (1.0 / (self.pts.shape[1] - 1))
+                if abs((self.pts[i] - m.face_centers[j]) @ m.nf[j]) <= 1e-9 * size:
+                    out.append((i, m.nf[j]))
+        return out
+
+    @staticmethod
+    def remove_normal(U, normals):
+        """U (n points, dim), modifié : composante selon chaque normale annulée."""
+        for i, n in normals:
+            U[i] -= (U[i] @ n) * n
+        return U
+
+
 class Sampler:
-    """Valeurs des champs du solveur en des points fixes (cellule + gradient)."""
+    """Valeurs des champs du solveur en des points fixes (cellules + gradient)."""
 
     def __init__(self, solver, pts):
         self.solver = solver
         self.dim = getattr(solver.mesh, "dim", 2)
-        self.pts = np.asarray(pts, float).reshape(-1, self.dim)
-        self.cell = locate(solver.mesh, self.pts)
-        self.ok = self.cell >= 0
-        c = np.where(self.ok, self.cell, 0)
-        self._c = c
-        self._d = self.pts - solver.mesh.cell_centers[c]
+        self.cells = Cells(solver.mesh, pts)
+        self.pts, self.cell, self.ok = self.cells.pts, self.cells.cell, self.cells.ok
+        kind = np.asarray(solver.backend.to_host(solver.kindU))
+        self._slip = self.cells.slip_normals(np.nonzero(kind == 2)[0])
 
     def _rec(self, phi, grad):
         h = self.solver.backend.to_host
-        phi, grad = np.asarray(h(phi)), np.asarray(h(grad))
-        v = phi[self._c] + np.sum(grad[self._c] * self._d, axis=1)
-        return np.where(self.ok, v, np.nan)
+        return self.cells.rec(np.asarray(h(phi)), np.asarray(h(grad)))
 
     def sample(self, fields=None) -> dict:
         """{nom: valeurs aux points} : Ux, Uy (, Uz), U_mag, p, variables de turbulence, T,
@@ -143,8 +257,8 @@ class Sampler:
         comps = ("Ux", "Uy", "Uz")[:self.dim]
         if any(want(k) for k in comps) or want("U_mag"):
             gU = s.grad_U(s.U)
-            for c, k in enumerate(comps):
-                out[k] = self._rec(s.U[:, c], gU[:, c, :])
+            U = np.stack([self._rec(s.U[:, c], gU[:, c, :]) for c in range(self.dim)], axis=1)
+            out.update(zip(comps, self.cells.remove_normal(U, self._slip).T))
             out["U_mag"] = np.sqrt(sum(out[k] ** 2 for k in comps))
         if want("p"):
             out["p"] = self._rec(s.p, fvm.grad(s.p, s.boundary_p(s.p)))
@@ -158,13 +272,11 @@ class Sampler:
             if want(k):
                 out[k] = self._rec(v, fvm.grad(v, s.boundary_scalar(k)))
         if s.rheology is not None and want("viscosity"):
-            vv = np.asarray(s.backend.to_host(s.nu_lam))
-            out["viscosity"] = np.where(self.ok, vv[self._c], np.nan)
+            out["viscosity"] = self.cells.values(s.backend.to_host(s.nu_lam))
         for k, v in s.mean_fields().items():
             if want(k):
                 # moyennes : valeur de la cellule (pas de gradient stocké)
-                vv = np.asarray(s.backend.to_host(v))
-                out[k] = np.where(self.ok, vv[self._c], np.nan)
+                out[k] = self.cells.values(s.backend.to_host(v))
         if fields is not None:
             out = {k: out[k] for k in fields if k in out}
         return out

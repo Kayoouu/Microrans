@@ -63,6 +63,96 @@ def test_locate_matches_matplotlib_on_triangles():
             p, radius=-1e-9)
 
 
+def test_locate_on_stretched_mesh_finds_every_interior_point():
+    """Mailles allongées, colonnes de largeurs différentes : près du bord d'une colonne
+    large, les 12 centres les plus proches sont tous dans la colonne étroite voisine. Avant :
+    ces points intérieurs étaient déclarés hors du domaine (NaN dans les profils : 123 points
+    sur 400 à x = −0.1667 pour plaque_plane_sa)."""
+    from microrans.mesh2d import Mesh2D
+    x, y = np.array([0.0, 1.0, 2.5, 3.5]), np.linspace(0.0, 0.1, 101)
+    n = lambda i, j: i * 101 + j                                         # noqa: E731
+    with pytest.warns(UserWarning, match="sans patch"):
+        m = Mesh2D(np.array([[a, b] for a in x for b in y]),
+                   [[n(i, j), n(i + 1, j), n(i + 1, j + 1), n(i, j + 1)]
+                    for i in range(3) for j in range(100)])
+    rng = np.random.default_rng(0)
+    X = rng.uniform([0.0, 0.0], [3.5, 0.1], (2000, 2))
+    c = locate(m, X)
+    assert np.all(c >= 0)
+    assert np.all(np.abs(X - m.cell_centers[c])[:, 1] <= 0.5e-3 + 1e-12)
+    assert np.array_equal(np.searchsorted(x, X[:, 0]), np.searchsorted(x, m.cell_centers[c, 0]))
+    assert np.all(locate(m, X + [0.0, 0.2]) == -1) and np.all(locate(m, X - [4.0, 0.0]) == -1)
+
+
+def test_points_on_faces_and_vertices_average_all_containing_cells():
+    """Point sur une face ou un sommet : moyenne des reconstructions de toutes les cellules
+    qui le contiennent. Avant : celle d'une seule cellule, choisie par l'arrondi."""
+    m = triangulate(Rectangle(0, 0, 1, 1), 0.2, max_iter=80)
+    s = Solver2D(m, 0.1, {p.name: {"type": "wall"} for p in m.patches})
+    C, ni = m.cell_centers, m.n_internal
+    s.p = np.sin(3 * C[:, 0]) * np.cos(2 * C[:, 1])
+    g = s.fvm.grad(s.p, s.boundary_p(s.p))
+
+    def rec(c, x):
+        return s.p[c] + np.sum(g[c] * (x - C[c]), axis=-1)
+    X = m.face_centers[:ni]
+    both = rec(m.owner[:ni], X), rec(m.neighbour, X)
+    assert np.max(np.abs(both[0] - both[1])) > 1e-3                      # le choix compte
+    v = Sampler(s, X).sample(["p"])["p"]
+    assert np.allclose(v, 0.5 * (both[0] + both[1]), rtol=0, atol=1e-14)
+    ex = [np.mean([rec(c, x) for c in range(m.n_cells) if i in m.cell_nodes[c, :m.cell_nv[c]]])
+          for i, x in enumerate(m.points)]
+    assert np.allclose(Sampler(s, m.points).sample(["p"])["p"], ex, rtol=0, atol=1e-14)
+    # à l'intérieur d'une cellule : valeur de cette cellule, sans changement
+    assert np.array_equal(Sampler(s, C).sample(["p"])["p"], s.p)
+
+
+def _filter(nx=80, ny=12):
+    return {"mesh": {"type": "rectangle", "x0": 0.0, "x1": 8.0, "y0": 0.0, "y1": 1.0,
+                     "nx": nx, "ny": ny, "names": {"left": "inlet", "right": "outlet",
+                                                   "bottom": "wall", "top": "wall"}},
+            "physics": {"nu": 0.01, "reference_velocity": 1.0},
+            "porous": [{"region": "rectangle", "x0": 3.0, "x1": 4.0, "y0": 0.0, "y1": 1.0,
+                        "darcy": 1000.0, "forchheimer": 10.0}],
+            "boundary": {"inlet": {"type": "inlet", "flow_rate": 1.0, "profile": "parabolic"},
+                         "outlet": {"type": "outlet"}, "wall": {"type": "wall"}},
+            "solver": {"max_iter": 2000, "tol": 1e-9},
+            "output": {"vtk": False, "plots": False}}
+
+
+def test_profiles_of_a_symmetric_flow_are_symmetric(tmp_path):
+    """Filtre poreux, écoulement symétrique par rapport à y = 0.5 (vérifié aux centres des
+    cellules) et ligne posée sur des faces : U_y = 0 sur l'axe (avant : 5.4e-3 |U|max, signe
+    au hasard) et profil symétrique à l'entrée du filtre x = 3 (avant : écart de 0.25 entre
+    U_x(y) et U_x(1 − y))."""
+    _, S = run_case(_filter(), out_dir=tmp_path, verbose=False, plot=False, return_solver=True)
+    C = S.mesh.cell_centers
+    j = locate(S.mesh, np.column_stack([C[:, 0], 1.0 - C[:, 1]]))
+    assert np.max(np.abs(S.U[:, 1] + S.U[j, 1])) < 1e-7
+    axis = Sampler(S, line_points((0.0, 0.5), (8.0, 0.5), 200)[1]).sample(["Uy"])["Uy"]
+    assert np.max(np.abs(axis)) < 1e-7
+    v = Sampler(S, line_points((3.0, 0.0), (3.0, 1.0), 200)[1]).sample(["Ux", "Uy", "p"])
+    assert np.max(np.abs(v["Ux"] - v["Ux"][::-1])) < 1e-6
+    assert np.max(np.abs(v["Uy"] + v["Uy"][::-1])) < 1e-6
+    assert np.max(np.abs(v["p"] - v["p"][::-1])) < 1e-6
+
+
+def test_radial_velocity_is_zero_on_the_axis():
+    """Axe de révolution (et plan de symétrie) : la vitesse normale est nulle. Avant :
+    reste de la reconstruction linéaire (3e-4 pour eolienne_disque_actuateur)."""
+    m = channel_mesh(2.0, 1.0, 8, 6)
+    s = Solver2D(m, 0.1, {"bottom": {"type": "axis"}, "top": {"type": "symmetry"}},
+                 axisymmetric=True, body_force=(1.0, 0.0))
+    x, r = m.cell_centers.T
+    s.U = np.column_stack([1.0 + r ** 2, r * (1 - r) * (x ** 2 - 1.0)])
+    _, pts = line_points((0.0, 0.0), (2.0, 0.0), 50)
+    for y in (0.0, 1.0):
+        v = Sampler(s, pts + [0.0, y]).sample(["Ux", "Uy", "U_mag"])
+        assert np.all(v["Uy"] == 0.0) and np.array_equal(v["U_mag"], np.abs(v["Ux"]))
+    # à l'intérieur : composante radiale conservée
+    assert np.max(np.abs(Sampler(s, pts + [0.0, 0.4]).sample(["Uy"])["Uy"])) > 0.1
+
+
 def test_line_profile_poiseuille_and_wall_values():
     """Reconstruction φ_P + ∇φ·d : profil parabolique à 0.8 % près avec 16 mailles (erreur
     d'une reconstruction linéaire dans la maille), valeurs de paroi ≈ 0 ; points hors
