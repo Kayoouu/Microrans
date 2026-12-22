@@ -255,6 +255,47 @@ seuil K = 0.05) :
 Test de non-régression : `test_implicit_cfl_cap_kept_during_transonic_startup` (échoue
 avec l'ancienne règle : 2 réductions en 120 itérations).
 
+### 3.6 Critères d'arrêt (mesuré le 2026-12-22)
+
+« Convergé » est annoncé dans deux cas :
+
+- **résidus** : les quatre résidus relatifs sont sous `tol` **et** chaque composante de
+  l'effort de chaque paroi est restée à `forces_check` = 1e-4 près (relatif) de sa valeur
+  actuelle sur le dernier quart des itérations. Tant que ce n'est pas le cas, le calcul continue (journal :
+  « résidus < tol, mais efforts encore en variation »). `forces_check = 0` : résidus seuls ;
+- **efforts stabilisés** (`monitor_tol`, facultatif) : même mesure avec le seuil
+  `monitor_tol`, sur les max(`monitor_window` = 200, un quart des itérations) dernières.
+
+Pas d'arrêt pendant la phase d'ordre 1 (`first_order_iter`).
+
+Mesure : 52 historiques (3 exemples ; NACA 0012 et 4412, M = 0.3 à 0.8, α = 0 à 5°,
+maillages de 442 à 12 288 cellules, Euler et laminaire ; cylindre, canal à bosse, plaque,
+rampe ; implicite, RK3, RK5), menés à des résidus de 1e-11 (quatre s'arrêtent entre 1e-10
+et 3e-7 ; cinq en cycle limite : moyenne du dernier dixième) ; critères appliqués après coup, 20
+calculs complets refaits (mêmes arrêts, à 2 itérations près). Erreur : écart relatif de C_d
+et C_l à la valeur finale.
+
+| Critère | Avant | Maintenant | Itérations (moyenne) |
+|---|---|---|---:|
+| `tol = 1e-5` | 22 cas sur 48 à plus de 1e-3 ; pire : C_d 2.1 %, C_l 1.4 % | ≤ 1e-4 (C_d et C_l) | × 1.69 |
+| `tol = 1e-6` (défaut) | 2 cas sur 47 à plus de 1e-3 (C_d d'Euler subsonique, 2.1e-3) | ≤ 3.3e-5 (C_d et C_l) | × 1.32 |
+| `monitor_tol` de 1e-3 à 1e-5 | erreur jusqu'à 114 × `monitor_tol` en RK3 (C_l −11 % à 1e-3), 780 × sur un cycle limite | ≤ 2.1 × `monitor_tol` ; pas de déclenchement sur les cycles limites | × 1.31 à 1.57 |
+
+Sur les exemples : NACA 317 → 387 itérations, plaque 266 → 347, rampe 722 (inchangé).
+
+Pourquoi un quart des itérations et pas une fenêtre fixe : la convergence demande 50
+itérations (rampe, implicite) à 45 000 (plaque 960 cellules, RK3). Sur 200 itérations d'un
+calcul RK3 lent, l'effort varie jusqu'à 17 fois moins que son erreur ; sur la moitié des
+itérations, un calcul implicite rapide double sa durée. Avec un huitième, un cycle limite
+(NACA M = 0.7, α = 4°, RK3, 96 × 32) est encore déclaré convergé à `monitor_tol = 1e-3`.
+
+Chaque composante est jugée relativement à elle-même (plancher : 3 % de l'effort de la paroi
+et un coefficient de 1e-3, pour la portance nulle d'un corps symétrique). Juger la norme de
+l'effort coûte 5 % d'itérations de moins, mais laisse jusqu'à 1.9e-4 d'erreur sur C_l.
+
+Limites : les champs loin des parois ne sont pas contrôlés. Sans paroi, seuls les résidus
+comptent.
+
 ## 4. Performances (un cœur)
 
 Machine de développement (4 cœurs logiques Intel Xeon 2.1 GHz virtualisés), un seul

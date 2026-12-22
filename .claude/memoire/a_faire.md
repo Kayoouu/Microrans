@@ -24,10 +24,11 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [x] S1 **Relaxation locale de la turbulence** (`relax_turb_cfl`, C26) + garde-fou
       `forces_check` par composante (C27) : fait le 22. Reste : 4e niveau de l'étude O / C
       (131 000 et 196 000 mailles, machine calme) ; durées du tableau § 5.5 à remesurer.
-- [ ] S1b `algorithm = "auto"` : couplé par défaut en 2D (NACA 65 it / 9 s contre 626 / 41 s de
-      CPU), SIMPLEC si transition, flottabilité, 3D ou plus de ~50 000 mailles ? À mesurer.
-- [ ] S2 Critère d'arrêt compressible (agent A rendu, en cours d'intégration, C30) ; et C31 :
-  `--continue` contourne `forces_check` en incompressible (NACA SIMPLEC : C_d faux de 1.6e-3).
+- [ ] S1b `algorithm = "auto"` (en cours) : couplé en 2D jusqu'à ~100 000 mailles, SIMPLEC si
+      transition, flottabilité, 3D, carte graphique ; **repli sur SIMPLEC si le couplé
+      diverge** (cylindre hybride SST Re 1e5 : diverge à l'it 3 à relax_U = 1 ; à 0.9 tient,
+      mais 4 s / it, refactorisé à chaque itération).
+- [x] S2 Critères d'arrêt : compressible (C30), `--continue` (C31), sauvegarde auto (C32), U21.
 - [x] S2a Profils et sondes (C28, agent B) : points intérieurs perdus, valeurs sur les faces.
 - [x] S2b Gradient axisymétrique dans le plan méridien (C29) : sphère 5 fois plus précise.
 - [ ] S3 Campagnes c1, c6, c7, c8 (dernières le 19 octobre) ; figures restantes regardées.

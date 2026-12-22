@@ -183,7 +183,7 @@ class Settings:
     nonorth_limit: float = 1.0
 
 
-def _forces_settled(hist, thr: float, window: int) -> bool:
+def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = False) -> bool:
     """Garde-fou de l'arrêt sur les résidus (C25) : chaque composante de l'effort de chaque
     paroi (hist : tableaux (parois, dim), un par itération) est restée à moins de thr de sa
     valeur actuelle, relativement à elle-même (au moins 3 % de l'effort de la paroi et 1e-3 ×
@@ -195,10 +195,15 @@ def _forces_settled(hist, thr: float, window: int) -> bool:
 
     Avant le 2026-12-22 : norme de l'effort, 100 itérations. Sur un profil, C_l ≈ 35 C_d
     cachait la dérive de C_d (maillage en C, SIMPLEC, convergence lente : C_d annoncé à
-    0.8 %, 12 288 cellules)."""
-    n = len(hist)
-    w = min(max(window, n // 5), n // 2)
-    if w < 1:
+    0.8 %, 12 288 cellules).
+
+    Calcul repris (C31) : total = nombre d'itérations depuis le début, hist = historique
+    relu ; full : départ de champs déjà calculés (balayage, multigrille, reprise sans
+    historique) : fenêtre entière exigée, n/2 ne vaut rien quand les résidus sont bas dès
+    la 1re itération."""
+    n = max(total, len(hist))
+    w = max(window, n // 5) if full else min(max(window, n // 5), n // 2)
+    if w < 1 or len(hist) <= w:
         return False
     F = hist[-1]
     norm = np.linalg.norm(F, axis=1, keepdims=True)
@@ -647,6 +652,8 @@ class Solver2D:
         self.dt = 0.0
         self.history: list[dict] = []
         self.residuals_now: dict = {}
+        self.force_history: list = []             # efforts des parois (garde-fou forces_check)
+        self.warm_start = False                   # départ de champs déjà calculés (C31)
         # reprise (fv2d/restart.py) : compteur global d'itérations, niveaux de temps
         # précédents, historique d'efforts du calcul repris
         self.iterations_total = 0
@@ -1678,7 +1685,16 @@ class Solver2D:
         converged = False
         forces = []
         guard = s.forces_check if s.forces_check and self.forces() else None
-        wall_forces = []                              # efforts par paroi (garde-fou)
+        # efforts par paroi (garde-fou), poursuivis d'un appel à l'autre et par une reprise
+        wall_forces = self.force_history
+        n_walls = len(self.forces()) if guard else 0
+        if wall_forces and len(wall_forces[-1]) != n_walls:
+            wall_forces.clear()
+        # sans l'historique depuis le début : fenêtre entière exigée. Le couplé converge en
+        # 10 à 100 itérations : 20 suffisent (NACA repris à 1.4e-4 : 1e-7)
+        full = len(wall_forces) < self.iterations_total or self.warm_start
+        coupled = s.algorithm.upper() == "COUPLED"
+        window = min(s.monitor_window, 20) if coupled and full else s.monitor_window
         held = False                                  # arrêt sur les résidus retenu (message)
         for it in range(1, max_iter + 1):
             self.residuals_now = {}
@@ -1703,7 +1719,6 @@ class Solver2D:
                 D_i = self.F_i - xp.sum(self.fvm.interp(self.U) * self.fvm.Si, axis=1)
                 D_b = self.F_b - xp.sum(self.boundary_U(self.U) * self.fvm.Sb, axis=1)
                 eqs = self._momentum(relax=s.relax_U)
-            coupled = s.algorithm.upper() == "COUPLED"
             for c, (diag, up, lo, rhs) in enumerate(eqs):
                 A = self.fvm.matrix(diag, up, lo)
                 gp = self.fvm.grad(self.p, self.boundary_p(self.p))[:, c] * self.fvm.V
@@ -1769,7 +1784,8 @@ class Solver2D:
             if callback and callback(self, it):
                 break                                  # arrêt demandé (interface graphique)
             if max(v for k, v in self.residuals_now.items()) < tol:
-                if guard is None or _forces_settled(wall_forces, guard, s.monitor_window):
+                if guard is None or _forces_settled(wall_forces, guard, window, full=full,
+                                                    total=self.iterations_total + it):
                     converged = True
                 elif verbose and not held:
                     held = True

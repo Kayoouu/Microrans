@@ -335,9 +335,9 @@ _SOLVER_DOC = {
     # communs
     "max_iter": "itérations maximales (stationnaire)",
     "tol": "critère de convergence sur les résidus",
-    "monitor_tol": "arrêt quand les efforts des parois ont varié de moins de monitor_tol (relatif) sur la fenêtre. Incompressible : chaque composante rapportée à elle-même ; erreur restante mesurée jusqu'à 2.8 × monitor_tol ; peut ne jamais se déclencher si une composante est nulle (corps symétrique) : arrêt alors sur tol. Compressible : écart rapporté à la plus grande composante (non mesuré)",
-    "monitor_window": "fenêtre (itérations) de monitor_tol",
-    "forces_check": "arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; défaut 1e-4 ; 0 : désactivé)",
+    "monitor_tol": "arrêt quand les efforts des parois ont varié de moins de monitor_tol (relatif) sur la fenêtre. Incompressible : chaque composante rapportée à elle-même ; erreur restante mesurée jusqu'à 2.8 × monitor_tol ; peut ne jamais se déclencher si une composante est nulle (corps symétrique) : arrêt alors sur tol. Compressible : écart maximal de chaque composante sur les max(monitor_window, it/4) dernières itérations ; erreur restante mesurée jusqu'à 2.1 × monitor_tol",
+    "monitor_window": "fenêtre (itérations) de monitor_tol ; compressible : au moins le quart des itérations faites",
+    "forces_check": "arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; compressible : le dernier quart des itérations ; défaut 1e-4 ; 0 : désactivé)",
     # compressible (fv2d/compressible.py, CompressibleSettings)
     "flux": "roe (défaut) | hllc", "order": "1 | 2 (défaut)",
     "limiter": "venkatakrishnan (défaut) | barth_jespersen | none",
@@ -351,7 +351,7 @@ _SOLVER_DOC = {
     "cfl_cuts": "implicite : divisions du plafond de CFL (défaut 3)",
     "linear_sweeps": "implicite : balayages SGS", "implicit_jacobian": "roe | rusanov",
     "linear_solver": "gmres (défaut) | sgs", "linear_iter": "gmres : itérations",
-    "linear_tol": "gmres : tolérance", "first_order_iter": "itérations d'ordre 1 au départ",
+    "linear_tol": "gmres : tolérance", "first_order_iter": "itérations d'ordre 1 au départ (sans arrêt possible pendant cette phase)",
     "viscous_factor": "coefficient du pas de temps visqueux",
 }
 

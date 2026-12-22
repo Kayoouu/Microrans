@@ -61,7 +61,7 @@ from .report import MODES, quality_text
 _SETTINGS = {"flux", "order", "limiter", "venkat_k", "limiter_freeze", "entropy_fix", "cfl",
              "steady_scheme", "cfl_max", "cfl_growth", "first_order_iter",
              "viscous_factor", "max_iter", "tol", "monitor_tol", "monitor_window",
-             "log_every", "linear_sweeps", "implicit_jacobian", "linear_solver",
+             "forces_check", "log_every", "linear_sweeps", "implicit_jacobian", "linear_solver",
              "linear_iter", "linear_tol", "cfl_adapt", "cfl_cuts"}
 
 
@@ -178,10 +178,13 @@ def save_checkpoint(solver, path, history=None, mode="steady") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     meta = {"steady": mode == "steady", "history": history or [],
             "res0": None if solver._res0 is None else [float(v) for v in solver._res0]}
+    iteration = solver.iterations_total          # périmé pendant un calcul (sauvegarde auto)
+    if mode == "steady" and solver.history:
+        iteration = max(iteration, int(solver.history[-1]["iteration"]))
     data = {"format": np.array(1), "compressible": np.array(1),
             "cell_centers": np.asarray(solver.mesh.cell_centers),
             "n_faces": np.array([solver.ni, solver.nb]), "Q": solver.Q,
-            "time": np.array(solver.time), "iteration": np.array(solver.iterations_total)}
+            "time": np.array(solver.time), "iteration": np.array(iteration)}
     if mode == "steady":
         # pilotage du CFL, limiteur gelé, tourbillon : reprise identique au calcul continu
         meta["state"], arrays = solver.restart_state()

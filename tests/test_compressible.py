@@ -284,6 +284,129 @@ def test_explicit_and_implicit_reach_same_solution():
     assert np.allclose(Si.W, Se.W, rtol=1e-5, atol=1e-5 * np.abs(Se.W).max(axis=0))
 
 
+def _naca(n_around, n_radial, mach, alpha, **solver):
+    """Exemple NACA 0012 (Euler, tourbillon de champ lointain) sur maillage réduit."""
+    from microrans.cli import examples_dir
+    from microrans.fv2d.compressible_case import build_compressible_solver
+    from microrans.mesh2d.builder import load_config
+    cfg = load_config(examples_dir() / "compressible_naca0012_transsonique.toml")
+    cfg["mesh"].update(n_around=n_around, n_radial=n_radial, first_height=0.384 / n_around)
+    cfg["flow"]["mach"], cfg["physics"]["angle_of_attack"] = mach, alpha
+    cfg["solver"].pop("monitor_tol")
+    cfg["solver"].update(solver)
+    return build_compressible_solver(cfg, examples_dir())
+
+
+def _cd_cl(S):
+    S._last = {}                                     # efforts de l'état final
+    F = sum(f["total"] for f in S.forces().values())
+    q, e = 0.5 * S.fs.rho * S.fs.speed ** 2, np.array([S.fs.u, S.fs.v]) / S.fs.speed
+    return float(F @ e / q), float(F @ [-e[1], e[0]] / q)
+
+
+def test_stop_on_residuals_waits_for_settled_forces(capsys):
+    """« Convergé » sur les résidus avec des efforts encore faux (comme C25) : NACA 0012,
+    M = 0.5, α = 2°, implicite, tol = 1e-5 : arrêt à 65 itérations, C_l à −1.7e-3 et C_d à
+    +1.4e-3 de leur valeur finale. Avec le garde-fou forces_check : 116 itérations, 2e-6."""
+    ref = _naca(64, 24, 0.5, 2.0, tol=1e-11)
+    assert ref.run_steady()
+    S = _naca(64, 24, 0.5, 2.0, tol=1e-5)
+    assert S.run_steady(verbose=True)
+    assert S.iterations < ref.iterations             # arrêt avant 1e-11 quand même
+    assert _cd_cl(S) == pytest.approx(_cd_cl(ref), rel=1e-4)
+    assert "forces_check" in capsys.readouterr().out
+    # désactivé : ancien critère, arrêt dès que les résidus passent sous tol
+    S0 = _naca(64, 24, 0.5, 2.0, tol=1e-5, forces_check=0.0)
+    assert S0.run_steady()
+    assert max(S0.history[-2][k] for k in ("rho", "rhoU", "rhoV", "rhoE")) >= 1e-5
+
+
+def test_monitor_tol_follows_slow_explicit_convergence():
+    """monitor_tol en RK3 : la fenêtre fixe de 200 itérations, comparée à ses deux bouts,
+    annonçait « convergé (efforts stabilisés) » à 1 100 itérations avec C_l à −2.5 % et C_d
+    à −3.1 % (48 × 16, M = 0.7, α = 4°, monitor_tol = 1e-3). Référence : résidus à 1e-9."""
+    S = _naca(48, 16, 0.7, 4.0, steady_scheme="rk3", cfl=2.0, tol=1e-30, monitor_tol=1e-3,
+              max_iter=6000)
+    assert S.run_steady() and S.converged == "forces"
+    cd, cl = _cd_cl(S)
+    assert cl == pytest.approx(0.647929, rel=2e-3)
+    assert cd == pytest.approx(0.0308423, rel=2e-3)
+
+
+def test_no_stop_during_first_order_phase():
+    """first_order_iter plus long que la convergence d'ordre 1 : le calcul s'arrêtait
+    « convergé » sur la solution d'ordre 1 (ici à 57 itérations, C_l −8.3 %, C_d × 6.7), sans
+    message."""
+    ref = _naca(48, 16, 0.5, 2.0, tol=1e-8)
+    assert ref.run_steady()
+    S = _naca(48, 16, 0.5, 2.0, tol=1e-6, first_order_iter=150)
+    assert S.run_steady() and S.iterations > 150
+    assert _cd_cl(S) == pytest.approx(_cd_cl(ref), rel=1e-4)
+
+
+def test_monitor_tol_without_wall_is_ignored():
+    """Sans paroi, l'effort relevé était 0 : « efforts stabilisés » dès la fin de la fenêtre,
+    résidus quelconques."""
+    S, _ = _ramp(8, "implicit")
+    bcs = {"inlet": {"type": "supersonic_inlet"}, "outlet": {"type": "supersonic_outlet"},
+           "top": {"type": "farfield"}, "ramp": {"type": "symmetry"}}
+    S = CompressibleSolver2D(S.mesh, S.gas, S.fs, bcs, CompressibleSettings(
+        cfl=1.0, cfl_max=2.0, steady_scheme="implicit", max_iter=400, tol=1e-6,
+        monitor_tol=1e-4, monitor_window=20))
+    assert S.run_steady() and S.converged is True
+    assert max(S.history[-1][k] for k in ("rho", "rhoU", "rhoV", "rhoE")) < 1e-6
+
+
+def test_forces_settled_window():
+    """Critère seul : convergence lente, extremum, cycle limite, effort qui s'annule, relevés
+    incomplets (reprise sans historique)."""
+    from microrans.fv2d.compressible import _forces_settled as settled
+    base = np.array([[1.0, 0.2], [0.0, 0.0]])        # 2e paroi : effort nul
+    slow = [base * (1 + np.exp(-k / 1000.0)) for k in range(15001)]
+    n = next(g for g in range(1000, 15001, 10) if settled(slow[:g], g, 1e-4, 0.0))
+    assert np.exp(-n / 1000.0) < 1e-4                # erreur restante < seuil
+    cycle = [base * (1 + 1e-2 * np.sin(2 * np.pi * k / 200)) for k in range(1001)]
+    assert np.allclose(cycle[1000], cycle[800]) and not settled(cycle, 1001, 1e-3, 0.0, 200)
+    zero = [base * np.exp(-k / 10.0) for k in range(401)]     # effort → 0 : plancher
+    assert not settled(zero, 401, 1e-4, 0.0) and settled(zero, 401, 1e-4, 1e-3)
+    assert not settled(slow[-1000:], 15001, 1e-4, 0.0)        # fenêtre de 3 751 relevés
+
+
+def test_stopping_point_unchanged_by_restart(tmp_path):
+    """Reprise pendant que le garde-fou retient l'arrêt : même itération d'arrêt et même état
+    au bit près que le calcul continu (historique des efforts dans le checkpoint)."""
+    from microrans.fv2d.compressible_case import load_checkpoint, save_checkpoint
+    kw = dict(tol=1e-4)
+    A = _naca(48, 16, 0.5, 2.0, **kw)
+    assert A.run_steady()
+    B = _naca(48, 16, 0.5, 2.0, **kw)
+    assert not B.run_steady(max_iter=A.iterations - 20)
+    assert max(B.history[-1][k] for k in ("rho", "rhoU", "rhoV", "rhoE")) < 1e-4
+    save_checkpoint(B, tmp_path / "c.npz", B.history)
+    C = _naca(48, 16, 0.5, 2.0, **kw)
+    assert load_checkpoint(C, tmp_path / "c.npz")["controller"] == "repris"
+    assert C.run_steady()
+    assert C.iterations_total == A.iterations_total
+    assert np.array_equal(C.Q, A.Q)
+
+
+def test_checkpoint_saved_during_a_steady_run_keeps_the_iteration(tmp_path):
+    """Sauvegarde automatique pendant le calcul : itération en cours (avant : celle du début
+    du calcul), et reprise identique au bit près."""
+    from microrans.fv2d.compressible_case import load_checkpoint, save_checkpoint
+
+    def cb(s, n):
+        if n == 20:
+            save_checkpoint(s, tmp_path / "c.npz", s.history)
+    A = _naca(48, 16, 0.5, 2.0)
+    A.run_steady(max_iter=30, callback=cb)
+    B = _naca(48, 16, 0.5, 2.0)
+    load_checkpoint(B, tmp_path / "c.npz")
+    assert B.iterations_total == 20
+    B.run_steady(max_iter=10)
+    assert np.array_equal(A.Q, B.Q) and B.iterations_total == 30
+
+
 def test_couette_flow_viscous_heating():
     # Couette compressible, μ constant : u = U y/h, T = T_w + Pr U²/(2 c_p) η(1 − η)
     # (White, « Viscous Fluid Flow », 3e éd., § 3-2 : Couette avec dissipation visqueuse)

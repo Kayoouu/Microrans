@@ -64,6 +64,45 @@ def test_steady_restart_exact_and_history_continues(tmp_path):
     assert [h["iteration"] for h in c.history] == list(range(1, a.iterations + 1))
 
 
+def test_restart_does_not_bypass_the_forces_guard(tmp_path):
+    """C31 : résidus < tol à 47 itérations, efforts stables à 93 seulement (cavité 16²). Un
+    calcul coupé entre les deux puis repris (--continue) s'arrêtait « convergé » au bout de
+    2 itérations (NACA SA, SIMPLEC : C_d faux de 1.6e-3). Même arrêt et même état que sans
+    coupure ; sans l'historique des efforts, fenêtre entière."""
+    a = _cavity(16)
+    assert a.run_steady(max_iter=500, tol=1e-4) and a.iterations > 60
+    b = _cavity(16)
+    assert not b.run_steady(max_iter=60, tol=1e-4)
+    save_checkpoint(b, tmp_path / "c.npz")
+    c = _cavity(16)
+    load_checkpoint(c, tmp_path / "c.npz")
+    assert c.run_steady(max_iter=500, tol=1e-4)
+    assert c.iterations_total == a.iterations_total and np.array_equal(a.U, c.U)
+    # champs seuls (balayage, multigrille) : pas d'historique
+    for algo, n in (("SIMPLEC", 100), ("coupled", 20)):
+        d = _cavity(16)
+        d.settings.algorithm = algo
+        load_checkpoint(d, tmp_path / "c.npz", fields_only=True)
+        assert d.run_steady(max_iter=500, tol=1e-4) and d.iterations > n
+
+
+def test_steady_autosave_keeps_the_iteration(tmp_path):
+    """Sauvegarde automatique (toutes les 5 min) pendant un calcul stationnaire : le numéro
+    de l'itération en cours, pas celui du début du calcul (avant : 0, donc une reprise après
+    une coupure renumérotait depuis 1 et history.csv avait des doublons)."""
+    def cb(s, n):
+        if n == 30:
+            save_checkpoint(s, tmp_path / "c.npz")
+    a = _cavity(16)
+    a.run_steady(max_iter=40, tol=1e-12, callback=cb)
+    b = _cavity(16)
+    load_checkpoint(b, tmp_path / "c.npz")
+    assert b.iterations_total == 30
+    b.run_steady(max_iter=10, tol=1e-12)
+    assert np.array_equal(a.U, b.U)
+    assert [h["iteration"] for h in b.history] == list(range(1, 41))
+
+
 def test_interpolation_onto_finer_mesh_speeds_up_convergence(tmp_path):
     """Démarrage d'un maillage fin depuis un calcul grossier (mapFields) : même solution,
     moins d'itérations (mesuré : 128² depuis 32², 508 itérations au lieu de 1135)."""

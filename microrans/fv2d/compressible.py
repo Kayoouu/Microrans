@@ -332,8 +332,20 @@ class CompressibleSettings:
     viscous_factor: float = 2.0           # C_v du pas de temps visqueux
     max_iter: int = 5000
     tol: float = 1e-6                     # chute relative des résidus (stationnaire)
-    monitor_tol: float | None = None      # arrêt sur efforts stabilisés (relatif)
+    # arrêt sur efforts stabilisés : écart maximal (relatif, voir _forces_settled) sur les
+    # max(monitor_window, it/4) dernières itérations. Mesuré (2026-12-22, 52 historiques,
+    # monitor_tol 1e-5 à 1e-3) : erreur restante ≤ 2.1 × monitor_tol. Avant (écart entre les
+    # deux bouts d'une fenêtre fixe de 200 it.) : jusqu'à 114 × en RK3 (convergence lente)
+    # et 780 × sur un cycle limite (NACA M = 0.7, α = 4° : « convergé », résidus à 6e-4)
+    monitor_tol: float | None = None
     monitor_window: int = 200
+    # garde-fou (comme l'incompressible, C25) : un arrêt sur les résidus (tol) n'est accepté
+    # que si chaque composante de l'effort de chaque paroi est restée à moins de forces_check
+    # (relatif) de sa valeur actuelle sur le dernier quart des itérations. Sans lui, à tol = 1e-5, C_d ou C_l
+    # à plus de 1e-3 de leur valeur finale dans 22 cas sur 48 (C_d jusqu'à 2 %), à 1e-6 dans
+    # 2 cas sur 47 (2e-3) ; avec : ≤ 1e-4, +32 % d'itérations en moyenne à tol = 1e-6
+    # (exemples : 317 → 387, 266 → 347, 722 inchangé). 0 : désactivé ; sans paroi : sans effet.
+    forces_check: float = 1e-4
     log_every: int = 100
 
     def __post_init__(self):
@@ -354,6 +366,28 @@ class CompressibleSettings:
         if int(self.order) not in (1, 2):
             raise ValueError("order : 1 ou 2.")
         self.order = int(self.order)
+
+
+def _forces_settled(hist, gi: int, thr: float, floor, window: int = 0) -> bool:
+    """Efforts stabilisés : sur les max(window, gi/4) dernières itérations, chaque composante
+    de l'effort de chaque paroi (hist : tableaux (parois, 2), un par itération) est restée à
+    moins de thr de sa valeur actuelle, relativement à elle-même (au moins 3 % de l'effort de
+    la paroi, 1e-3 × le plus grand, et floor : portance nulle d'un corps symétrique, effort
+    qui tend vers 0). Par composante, comme l'incompressible (C27) : la norme cache C_d
+    derrière C_l. Écart maximal sur toute la fenêtre, pas entre ses deux
+    bouts (extremum, cycle limite). Fenêtre proportionnelle à l'itération gi, pas fixe : la
+    convergence prend 50 itérations (implicite, rampe) à 45 000 (RK3, plaque plane) ; sur
+    200 itérations, un calcul RK3 varie 17 fois moins que son erreur. gi : itération globale,
+    donc un calcul repris sans son historique d'efforts attend une fenêtre complète."""
+    w = max(int(window), -(-gi // 4))
+    if len(hist) <= w:
+        return False
+    F = hist[-1]
+    n = np.linalg.norm(F, axis=1)[:, None]
+    lim = thr * np.maximum(np.maximum(np.abs(F), 0.03 * n), np.maximum(1e-3 * n.max(), floor))
+    if np.any(np.abs(hist[-1 - w] - F) >= lim):                      # rejet rapide
+        return False
+    return bool(np.all(np.abs(np.stack(hist[-1 - w:]) - F).max(axis=0) < lim))
 
 
 def canonical_bc(kind: str) -> str:
@@ -694,7 +728,7 @@ class CompressibleSolver2D:
         fs = self.fs
         ed = np.array([fs.u, fs.v]) / fs.speed
         el = np.array([-ed[1], ed[0]])
-        walls = [p for p, k in self.bc_types.items() if k in ("wall", "slip_wall")]
+        walls = self.walls
         lift = float(sum(f["total"] @ el for f in self.forces(walls).values())) if walls \
             else 0.0
         return lift / (fs.rho * fs.speed)
@@ -955,10 +989,17 @@ class CompressibleSolver2D:
         """Normes RMS des résidus par unité de volume (4 équations)."""
         return np.sqrt(np.mean((R / self.V) ** 2, axis=1))
 
+    @property
+    def walls(self) -> list:
+        """Noms des parois (adhérentes ou glissantes)."""
+        return [p for p, k in self.bc_types.items() if k in ("wall", "slip_wall")]
+
     def run_steady(self, max_iter=None, tol=None, verbose=False, log_every=None,
                    callback=None, monitor=None):
         """Marche en pseudo-temps (pas local) jusqu'à la chute des résidus de `tol`
-        (normalisés par leur maximum sur les 10 premières itérations)."""
+        (normalisés par leur maximum sur les 10 premières itérations), efforts des parois
+        stabilisés ([solver] forces_check), ou jusqu'à monitor_tol. Pas d'arrêt pendant la
+        phase d'ordre 1 (first_order_iter) : la solution d'ordre 1 n'est pas la réponse."""
         s = self.settings
         max_iter = int(max_iter or s.max_iter)
         tol = float(tol or s.tol)
@@ -970,7 +1011,12 @@ class CompressibleSolver2D:
         if s.steady_scheme == "implicit":
             from .compressible_implicit import ImplicitStepper
             stepper = ImplicitStepper(self)
-        forces_hist = []
+        walls = self.walls
+        forces_hist = []                         # efforts par paroi, un relevé par itération
+        # plancher : coefficient de 1e-3 (écart admis thr × 1e-3) ; amont au repos : 1e-6 p∞
+        floor = 1e-3 * max(0.5 * self.fs.rho * self.fs.speed ** 2, 1e-3 * self.fs.p) \
+            * np.array([[np.sum(self.magSb[self.patch_slices[w]])] for w in walls])
+        held = False                             # arrêt sur les résidus retenu (message)
         it = 0
         prev = None
         cfl_min = min(1.0, s.cfl)
@@ -998,8 +1044,11 @@ class CompressibleSolver2D:
                     self._vortex_update()              # Γ de l'itéré précédent
                 elif resume_gamma is not None:
                     self._vortex_apply(resume_gamma)   # reprise : Γ que l'itération aurait
-            R = self.residual(self.Q, order, gi, store=self._vortex is not None)
+            R = self.residual(self.Q, order, gi, store=self._vortex is not None or bool(walls))
             rel = self._relative(self.residual_norms(R))
+            if walls and order == s.order:
+                # efforts du même état que les résidus : flux aux parois déjà calculés
+                forces_hist.append(np.stack([f["total"] for f in self.forces(walls).values()]))
             if stepper is not None:
                 # CFL adaptatif : croît tant que les résidus baissent, réduit s'ils
                 # augmentent ; plafond divisé par 2 si les résidus stagnent (cycle limite
@@ -1051,26 +1100,25 @@ class CompressibleSolver2D:
                 print("  it %6d  " % gi + "  ".join(f"{k}={v:.2e}" for k, v in rec.items()
                                                      if k != "iteration")
                       + (f"  CFL={cfl:.3g}" if stepper is not None else ""))
-            if s.monitor_tol and gi % 10 == 0:
-                self._last = {}
-                fr = self.forces()
-                forces_hist.append(np.concatenate([f["total"] for f in fr.values()])
-                                   if fr else np.zeros(1))
-                w = max(s.monitor_window // 10, 1)
-                if len(forces_hist) > w and gi > s.first_order_iter + s.monitor_window:
-                    ref = max(float(np.max(np.abs(forces_hist[-1]))), 1e-300)
-                    if np.max(np.abs(forces_hist[-1] - forces_hist[-1 - w])) / ref \
-                            < s.monitor_tol:
-                        converged = "forces"
+            if s.monitor_tol and walls and order == s.order and _forces_settled(
+                    forces_hist, gi, s.monitor_tol, floor, s.monitor_window):
+                converged = "forces"
             # état du pilotage après cette itération (lu par une reprise, y compris depuis
             # une sauvegarde automatique faite dans le callback)
             self._ctrl = {"cfl": cfl, "cfl_cap": cfl_cap, "prev": prev, "best": best,
                           "since": since, "cuts": cuts, "path": path, "q_start": q_start,
-                          "forces_hist": forces_hist[-max(s.monitor_window // 10, 1) - 1:]}
+                          "forces_hist": forces_hist}
             if callback and callback(self, it):
                 break
-            if max(rel) < tol:
-                converged = True
+            if max(rel) < tol and order == s.order:
+                if not (s.forces_check and walls) or _forces_settled(
+                        forces_hist, gi, s.forces_check, floor):
+                    converged = True
+                elif verbose and not held:
+                    held = True
+                    print(f"  it {gi} : résidus < tol, mais efforts encore en variation "
+                          f"(> {s.forces_check:g} relatif) : poursuite ([solver] "
+                          f"forces_check)")
             if converged:
                 break
         if self._vortex is not None:
@@ -1090,7 +1138,7 @@ class CompressibleSolver2D:
         return bool(converged)
 
     # ------------------------------------------------------------------ état de reprise
-    _NOT_IN_SIGNATURE = ("max_iter", "tol", "monitor_tol", "log_every")
+    _NOT_IN_SIGNATURE = ("max_iter", "tol", "monitor_tol", "forces_check", "log_every")
 
     def _restart_signature(self) -> dict:
         """Réglages numériques, gaz et écoulement amont dont dépend l'état du pilotage :
@@ -1105,14 +1153,16 @@ class CompressibleSolver2D:
     def restart_state(self):
         """(métadonnées JSON, tableaux) à ajouter au checkpoint stationnaire pour une
         reprise identique au calcul continu : pilotage du CFL, normalisation des résidus,
-        limiteur gelé, circulation du tourbillon à l'itération suivante."""
+        limiteur gelé, circulation du tourbillon à l'itération suivante, historique des
+        efforts (critères d'arrêt)."""
         meta = {"res0_count": self._res0_count, "signature": self._restart_signature()}
         arrays = {}
         c = self._ctrl
         if c:
             meta["ctrl"] = {k: c[k] for k in ("cfl", "cfl_cap", "prev", "best", "since",
                                               "cuts", "path")}
-            meta["ctrl"]["forces_hist"] = [np.asarray(f).tolist() for f in c["forces_hist"]]
+            if c["forces_hist"]:
+                arrays["ctrl_forces"] = np.stack(c["forces_hist"])
             if c["q_start"] is not None:
                 arrays["ctrl_q_start"] = c["q_start"]
         if self._psi_frozen is not None:
@@ -1130,7 +1180,10 @@ class CompressibleSolver2D:
         self._res0_count = int(meta.get("res0_count", 10))
         if "ctrl" in meta:
             c = dict(meta["ctrl"])
-            c["forces_hist"] = [np.asarray(f, float) for f in c["forces_hist"]]
+            # absent (sauvegarde d'une version antérieure) ou parois changées : relevés neufs
+            F = arrays.get("ctrl_forces")
+            c["forces_hist"] = list(F) if F is not None and F.shape[1] == len(self.walls) \
+                else []
             c["q_start"] = arrays.get("ctrl_q_start")
             self._ctrl = c
         if "psi_frozen" in arrays:

@@ -115,6 +115,21 @@ def test_transition_example_roundtrip(win):
     assert win.cfg["solver"]["convection_turb"] == "linearUpwindLimited"
 
 
+def test_compressible_case_keeps_the_solver_defaults(win):
+    """Cas compressible sans tol ni max_iter : l'interface y mettait les défauts du formulaire
+    incompressible (1e-5, 3000) au lieu de ceux du solveur (1e-6, 5000)."""
+    from microrans.cli import examples_dir
+    from microrans.fv2d.compressible import CompressibleSettings
+    from microrans.mesh2d.builder import load_config
+    cfg = load_config(examples_dir() / "compressible_plaque_laminaire.toml")
+    cfg["solver"].pop("tol")
+    cfg["solver"].pop("max_iter", None)
+    win.load_cfg(cfg)
+    win._store_forms()
+    ref = CompressibleSettings()
+    assert (win.cfg["solver"]["tol"], win.cfg["solver"]["max_iter"]) == (ref.tol, ref.max_iter)
+
+
 def test_coupled_algorithm_roundtrip(win):
     from microrans.cli import examples_dir
     from microrans.mesh2d.builder import load_config

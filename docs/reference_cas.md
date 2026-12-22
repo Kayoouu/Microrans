@@ -421,11 +421,11 @@ Contenu libre, sous la forme `nom = valeur`.
 | `ddt_phi_coeff` | correction ddtCorr (défaut 1) | 1 |  | incompressible seulement |
 | `dt` | pas de temps (instationnaire) |  |  |  |
 | `entropy_fix` | correction d'entropie de Harten (défaut 0.1) |  | 0.1 | compressible seulement |
-| `first_order_iter` | itérations d'ordre 1 au départ |  | 0 | compressible seulement |
+| `first_order_iter` | itérations d'ordre 1 au départ (sans arrêt possible pendant cette phase) |  | 0 | compressible seulement |
 | `flux` | roe (défaut) \| hllc |  | `roe` | compressible seulement |
 | `fmg_levels` | démarrage multigrille : niveaux grossiers (défaut 0) |  |  | incompressible seulement |
 | `fmg_tol` | démarrage multigrille : tolérance des niveaux grossiers |  |  | incompressible seulement |
-| `forces_check` | arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; défaut 1e-4 ; 0 : désactivé) | 0.0001 |  | incompressible seulement |
+| `forces_check` | arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; compressible : le dernier quart des itérations ; défaut 1e-4 ; 0 : désactivé) | 0.0001 | 0.0001 |  |
 | `implicit_jacobian` | roe \| rusanov |  | `roe` | compressible seulement |
 | `limiter` | venkatakrishnan (défaut) \| barth_jespersen \| none |  | `venkatakrishnan` | compressible seulement |
 | `limiter_freeze` | limiteur gelé après N itérations (défaut 0 : jamais) |  | 0 | compressible seulement |
@@ -438,8 +438,8 @@ Contenu libre, sous la forme `nom = valeur`.
 | `max_dt` | pas de temps maximal si adjust_dt | aucun |  | incompressible seulement |
 | `max_iter` | itérations maximales (stationnaire) | 3000 | 5000 |  |
 | `mode` | steady (défaut) \| transient |  |  |  |
-| `monitor_tol` | arrêt quand les efforts des parois ont varié de moins de monitor_tol (relatif) sur la fenêtre. Incompressible : chaque composante rapportée à elle-même ; erreur restante mesurée jusqu'à 2.8 × monitor_tol ; peut ne jamais se déclencher si une composante est nulle (corps symétrique) : arrêt alors sur tol. Compressible : écart rapporté à la plus grande composante (non mesuré) | auto | auto |  |
-| `monitor_window` | fenêtre (itérations) de monitor_tol | 100 | 200 |  |
+| `monitor_tol` | arrêt quand les efforts des parois ont varié de moins de monitor_tol (relatif) sur la fenêtre. Incompressible : chaque composante rapportée à elle-même ; erreur restante mesurée jusqu'à 2.8 × monitor_tol ; peut ne jamais se déclencher si une composante est nulle (corps symétrique) : arrêt alors sur tol. Compressible : écart maximal de chaque composante sur les max(monitor_window, it/4) dernières itérations ; erreur restante mesurée jusqu'à 2.1 × monitor_tol | auto | auto |  |
+| `monitor_window` | fenêtre (itérations) de monitor_tol ; compressible : au moins le quart des itérations faites | 100 | 200 |  |
 | `n_corr` | corrections de pression (défaut 2) | 2 |  | incompressible seulement |
 | `n_nonorth` | corrections non orthogonales (défaut 1) | 1 |  | incompressible seulement |
 | `n_outer` | boucles externes PIMPLE (défaut 2) | 2 |  | incompressible seulement |

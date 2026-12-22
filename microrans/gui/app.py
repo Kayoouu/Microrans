@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout
 from .. import __version__
 from ..catalog import catalog, header
 from ..cli import examples_dir
-from ..fv2d.compressible import COMP_BC_TYPES
+from ..fv2d.compressible import COMP_BC_TYPES, CompressibleSettings
 from ..fv2d.solver import BC_TYPES, TIME_SCHEMES
 from ..linalg import SOLVERS
 from ..mesh2d.plot import patch_label
@@ -1043,6 +1043,11 @@ class MainWindow(QMainWindow):
         self.cfg = cfg
         ph = cfg.setdefault("physics", {})
         set_combo(self.nu_mode, "reynolds" if "reynolds" in ph and "nu" not in ph else "nu")
+        if self._compressible() and cfg.get("solver", {}).get("mode", "steady") == "steady":
+            # défauts du solveur compressible, pas ceux du formulaire (incompressible) : sans
+            # tol dans le fichier, l'interface calculait à 1e-5, la ligne de commande à 1e-6
+            for k in ("tol", "max_iter"):
+                cfg.setdefault("solver", {}).setdefault(k, getattr(CompressibleSettings, k))
         self.binder.load(cfg)
         self._load_bodies()
         self._load_extrude()

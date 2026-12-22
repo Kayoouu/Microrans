@@ -29,13 +29,19 @@ def save_checkpoint(solver, path, history=None) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     h = lambda a: _host(solver, a)                                        # noqa: E731
+    # sauvegarde pendant un calcul stationnaire : iterations_total n'est mis à jour qu'à la
+    # fin ; l'itération en cours est celle du dernier relevé (avant : compteur périmé, la
+    # reprise après une coupure renumérotait depuis le début du calcul interrompu)
+    iteration = getattr(solver, "iterations_total", 0)
+    if solver.steady and solver.history:
+        iteration = max(iteration, int(solver.history[-1]["iteration"]))
     data = {
         "format": np.array(FORMAT),
         "cell_centers": np.asarray(solver.mesh.cell_centers),
         "n_faces": np.array([solver.fvm.ni, solver.fvm.nb]),
         "U": h(solver.U), "p": h(solver.p), "F_i": h(solver.F_i), "F_b": h(solver.F_b),
         "time": np.array(solver.time), "dt": np.array(solver.dt),
-        "iteration": np.array(getattr(solver, "iterations_total", 0)),
+        "iteration": np.array(iteration),
         "meta": np.array(json.dumps({
             "model": solver.model_name, "steady": bool(solver.steady),
             "time_scheme": solver.settings.time_scheme,
@@ -64,6 +70,8 @@ def save_checkpoint(solver, path, history=None) -> Path:
         sc = hist.get("scalars") or []
         for k, v in (sc[lvl] if lvl < len(sc) else {}).items():
             data[f"hist{lvl}_scalar_{k}"] = h(v)
+    if solver.steady and solver.force_history:                # garde-fou forces_check (C31)
+        data["force_history"] = np.stack(solver.force_history)
     if getattr(solver, "averager", None) is not None:        # moyennes temporelles
         data.update(solver.averager.state())
     if hist.get("R"):                                         # AB2
@@ -142,6 +150,8 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
     A = solver.backend.asarray
     same = same_mesh(solver, d)
     exact = same and not fields_only
+    # arrêt stationnaire : sans l'historique des efforts, fenêtre entière exigée (C31)
+    solver.warm_start = not (exact and "force_history" in d)
     info = {"file": str(path),
             "mode": "exact" if exact else ("champs" if same else "interpolé"),
             "time": float(d["time"]), "iteration": int(d["iteration"]), "ignored": []}
@@ -178,6 +188,8 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
         solver.time, solver.dt = float(d["time"]), float(d["dt"])
         solver.iterations_total = int(d["iteration"])
         solver.history = list(meta.get("history") or []) if meta.get("steady") else []
+        if meta.get("steady") and "force_history" in d:
+            solver.force_history = list(d["force_history"])
         solver.series_restart = [] if meta.get("steady") else list(meta.get("history") or [])
         hist = {"U": [], "F": [], "state": [], "dt": [], "R": [], "T": [], "scalars": []}
         lvl = 0

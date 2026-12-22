@@ -464,7 +464,8 @@ deux côtés, écart affiché). Sélection d'un matériel Intel précis : `backe
   NACA 0012 SA, efforts encore à 0.6 à 1.3 % de leur valeur finale ; jugé par composante
   depuis le 22 décembre : la norme cachait la traînée d'un profil derrière sa portance, 35
   fois plus grande ; sur 11 calculs enregistrés, chaque composante à 7e-5 au plus de sa
-  valeur finale, contre 2e-3 avant ; +10 % d'itérations sur les exemples), ou sur la
+  valeur finale, contre 2e-3 avant ; +10 % d'itérations sur les exemples ; l'historique des
+  efforts suit le calcul dans une reprise, compressible : `docs/compressible.md`, § 3.6), ou sur la
   stabilisation des efforts (`monitor_tol` : chaque composante a varié de moins de
   `monitor_tol` entre les deux bouts de la fenêtre de 100 itérations). Mesuré le 19 octobre
   2026 sur 24 calculs enregistrés (exemples, points de polaire) : erreur restante jusqu'à

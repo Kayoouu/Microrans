@@ -3,6 +3,24 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-22 — Sprint, S2 : critères d'arrêt (C30 à C32, U21)
+
+- Agent A (compressible) : 4 causes de « convergé » à tort (voir C30). Intégré après relecture
+  avec un changement : critère **par composante** au lieu de la norme (cohérent avec C27).
+  Mesuré sur ses 52 historiques, dernier quart des itérations : norme : C_l à 1.9e-4 au pire,
+  × 1.26 à tol 1e-6 ; composante sans plancher absolu : 2 cas symétriques jamais arrêtés
+  (portance nulle attendue à 5e-9) ; composante + plancher (coefficient 1e-3) : ≤ 1e-4 à
+  tol 1e-4 et 1e-5, ≤ 3.3e-5 à 1e-6, × 1.32. Fenêtre it/5 : jusqu'à 6.4e-4 → écartée.
+  Calculs réels des exemples : 387 / 347 / 722 (émulé : 386 / 346 / 722).
+- C31, signalé par l'agent A : `--continue` contournait `forces_check`. NACA SA SIMPLEC coupé
+  à 359 it (résidus < tol) : « convergé » en 2 it, erreur 1.6e-3 ; fenêtres 10 / 20 / 50 /
+  100 : 5.9e-4 / 2.7e-4 / 8.3e-5 / 2.6e-5. Couplé : 20 it → 1e-7. Historique des efforts dans
+  le checkpoint ; `warm_start` : fenêtre entière.
+- C32, trouvé en testant C31 : sauvegarde automatique stationnaire avec `iterations_total`
+  périmé. U21 : défauts de l'interface en compressible.
+- `echoue_avant.py` confond deux tests de même nom dans deux fichiers : donner des noms
+  distincts.
+
 ## 2026-12-22 — Sprint, S2b : gradient axisymétrique (C29), plancher du garde-fou
 
 - Gradient de Green-Gauss axisymétrique : surfaces pondérées par r moins φ/r → plan

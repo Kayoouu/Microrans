@@ -188,7 +188,11 @@ les résidus n'est accepté que si chaque composante de l'effort de chaque paroi
 1e-4 près (relatif) de sa valeur sur les 100 dernières itérations (ou le dernier cinquième
 d'un calcul long) : sur un profil NACA 0012, `tol = 1e-5`
 seul laissait les efforts à 0.6 à 1.3 % de leur valeur finale. Un « NON CONVERGÉ » avec des
-résidus sous `tol` signifie donc que les efforts bougeaient encore : augmenter `max_iter`.
+résidus sous `tol` signifie donc que les efforts bougeaient encore : augmenter `max_iter`, ou
+poursuivre avec `--continue` (depuis le 22 décembre 2026, la reprise garde l'historique des
+efforts ; avant, elle s'arrêtait « convergée » au bout de 2 itérations, C_d du même profil
+encore faux de 1.6e-3). Départ d'un autre calcul (balayage, multigrille, sauvegarde plus
+ancienne) : fenêtre entière exigée, donc au moins 100 itérations (20 avec le solveur couplé).
 `forces_check = 0` revient à l'ancien critère (déconseillé).
 
 `monitor_tol` (arrêt quand les efforts ne bougent plus, journal : « convergé (efforts
@@ -198,6 +202,13 @@ précision de 1e-3 sur les efforts, régler `monitor_tol = 3e-4` (erreur mesuré
 plus sur 24 calculs). Il peut ne jamais se déclencher si une composante d'effort est nulle
 (C_l d'un corps symétrique : cylindre Re 20, de 1e-5 à 1e-3 ; canal 3D, seulement à 1e-3) :
 le calcul s'arrête alors sur `tol` ou à `max_iter`.
+
+En **compressible**, les deux critères portent sur une autre fenêtre : le dernier quart des
+itérations faites (au moins `monitor_window` = 200 pour `monitor_tol`), avec l'écart maximal
+de chaque composante. Erreur restante mesurée : 1e-4 au plus pour un arrêt sur `tol`
+(1e-5 ou 1e-6), 2.1 fois `monitor_tol` au plus (`docs/compressible.md`, § 3.6). Un calcul qui
+ne s'arrête plus alors que `monitor_tol` l'arrêtait avant : vérifier s'il oscille sans
+converger (efforts dans `history.csv`) ; c'est un cycle limite, pas une solution.
 
 ## 4. « Convergé », mais résultat douteux
 
