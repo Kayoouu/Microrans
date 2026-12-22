@@ -3,6 +3,25 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-22 — Sprint, S2b : gradient axisymétrique (C29), plancher du garde-fou
+
+- Gradient de Green-Gauss axisymétrique : surfaces pondérées par r moins φ/r → plan
+  méridien (`fvm.gSi`, `gSb`, `gV`). Étude d'ordre : ordre 2 dans les deux cas sur un champ
+  lisse (RMS), 1re rangée d'ordre 1 dans les deux cas mais erreur moitié moindre. Sphère
+  Re = 100, C_d à 256 / 1 024 / 4 096 / 16 384 cellules : avant 1.1596 / 1.1040 / 1.0916 /
+  1.0890 ; après 1.1012 / 1.0913 / 1.0889 / 1.0884 ; 36 864 : 1.0884. Variante « radiale
+  seulement » : 1.1404 / 1.1001 / 1.0909. Segmenté, couplé et Numba : même C_d à 7 chiffres.
+  Autres exemples axisymétriques : 2e-4 au plus.
+- Régression trouvée dans le lot S1 (ceab28b) : plancher de 1 % par composante trop strict,
+  SIMPLEC sur triangles et hybride (cylindre Re 20, portance nulle) jamais arrêté à 1 500 it.
+  Plancher 3 % : arrêt à 1 362 it, erreur 5e-5 ; aucun autre historique ne bouge sauf
+  naca_a10 (1 003 → 959 it, 2e-5). Le lot S1 ne l'avait pas vu : pas de cas à maillage non
+  structuré parmi les 11 historiques (ajouté : `triangles`).
+- Suite : 530 passés, 3 sautés (10.9 min, machine partagée avec 3 agents).
+- S1b, comparaison SIMPLEC / couplé (17 cas) : couplé 2.4 à 16 fois plus rapide sur 13 cas,
+  moins rapide sur 2 (convection naturelle ×0.9, lois de paroi ×0.7), et **diverge à l'it 3**
+  sur le cylindre hybride SST Re = 1e5 (`relax_U = 1`) : pas de défaut couplé sans repli.
+
 ## 2026-12-22 — Sprint, S2a : profils et sondes (C28)
 
 - Agent B (copie isolée), relu et contre-éprouvé (script indépendant, 20 000 points dans des

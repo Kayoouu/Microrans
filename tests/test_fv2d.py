@@ -159,6 +159,9 @@ def test_forces_settled_guard():
     # n'est que 6e-5 de la norme (maillage en C, SIMPLEC : « convergé » à 0.8 % près)
     foil = [np.array([[0.0123 * (1 + 2e-3 * 0.99 ** k), 0.4244]]) for k in range(101)]
     assert not _forces_settled(foil, 1e-4, 100)
+    # portance nulle qui bouge encore de 2e-6 de la traînée (cylindre sur triangles) : ignorée
+    cyl = [np.array([[1.113, 1.113e-6 * (-1) ** k]]) for k in range(101)]
+    assert _forces_settled(cyl, 1e-4, 100)
     # calcul long qui dérive lentement : la fenêtre suit (n/5)
     slow = [base * (1 + 0.05 * 0.999 ** k) for k in range(6001)]
     assert not _forces_settled(slow[:4001], 1e-4, 100)

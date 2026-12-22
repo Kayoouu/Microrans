@@ -24,7 +24,7 @@ Conditions aux limites physiques par patch (type, à la manière de SU2) :
 Les patches périodiques sont gérés par le maillage (pas de condition à donner).
 
 Axisymétrique (axisymmetric=True ; x = axe, y = rayon, sans rotation propre) : géométrie
-pondérée par r (voir fvm.py) ; terme circonférentiel de la contrainte visqueuse
+pondérée par r (voir fvm.py ; gradients dans le plan méridien) ; terme circonférentiel de la contrainte visqueuse
 −τ_θθ/r = −2 ν_eff u_r / r² (implicite) ; taux de déformation complété par (u_r / r)².
 
 Scalaires passifs (scalars = {nom: {diffusivity | schmidt, Sc_t, source, initial, scheme}}) :
@@ -186,8 +186,9 @@ class Settings:
 def _forces_settled(hist, thr: float, window: int) -> bool:
     """Garde-fou de l'arrêt sur les résidus (C25) : chaque composante de l'effort de chaque
     paroi (hist : tableaux (parois, dim), un par itération) est restée à moins de thr de sa
-    valeur actuelle, relativement à elle-même (au moins 1 % de l'effort de la paroi et 1e-3 ×
-    le plus grand, pour une composante ou une paroi sans effort). Fenêtre : window itérations,
+    valeur actuelle, relativement à elle-même (au moins 3 % de l'effort de la paroi et 1e-3 ×
+    le plus grand, pour une composante ou une paroi sans effort ; 1 % : cylindre sur
+    triangles jamais arrêté, sa portance nulle attendue à 2e-6 près). Fenêtre : window itérations,
     ou n/5 si le calcul est long, au plus n/2. Écart maximal sur toute la fenêtre, pas entre
     ses deux bouts : au passage d'un extremum, les deux bouts se rejoignent (polaire NACA,
     12° : 8e-5 entre les bouts, efforts encore à 1.3e-3 du final).
@@ -203,7 +204,7 @@ def _forces_settled(hist, thr: float, window: int) -> bool:
     norm = np.linalg.norm(F, axis=1, keepdims=True)
     if not norm.max() > 0:
         return True
-    scale = np.maximum(np.maximum(np.abs(F), 0.01 * norm), 1e-3 * norm.max())
+    scale = np.maximum(np.maximum(np.abs(F), 0.03 * norm), 1e-3 * norm.max())
     dev = np.abs(np.stack(hist[-1 - w:]) - F).max(axis=0)
     return bool(np.max(dev / scale) < thr)
 

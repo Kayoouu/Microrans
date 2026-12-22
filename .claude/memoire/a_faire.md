@@ -26,12 +26,10 @@ Plan (ordre ; cocher au fur et à mesure) :
       (131 000 et 196 000 mailles, machine calme) ; durées du tableau § 5.5 à remesurer.
 - [ ] S1b `algorithm = "auto"` : couplé par défaut en 2D (NACA 65 it / 9 s contre 626 / 41 s de
       CPU), SIMPLEC si transition, flottabilité, 3D ou plus de ~50 000 mailles ? À mesurer.
-- [ ] S2 Critère d'arrêt compressible (agent A, en cours).
+- [ ] S2 Critère d'arrêt compressible (agent A rendu, en cours d'intégration, C30) ; et C31 :
+  `--continue` contourne `forces_check` en incompressible (NACA SIMPLEC : C_d faux de 1.6e-3).
 - [x] S2a Profils et sondes (C28, agent B) : points intérieurs perdus, valeurs sur les faces.
-- [ ] S2b Gradient de Green-Gauss axisymétrique (trouvé par l'agent B) : dérivée radiale de la
-      1re rangée près de l'axe = 2.00 × l'exacte pour p ∝ r² (pondération par r ; vérifié à la
-      main), erreur absolue O(h), effet mesuré ≤ 1e-4 sur U_x. Un gradient dans le plan
-      méridien est exact sur ce cas : étude d'ordre, puis décider.
+- [x] S2b Gradient axisymétrique dans le plan méridien (C29) : sphère 5 fois plus précise.
 - [ ] S3 Campagnes c1, c6, c7, c8 (dernières le 19 octobre) ; figures restantes regardées.
 - [ ] S4 Question de l'utilisateur « Rust ou C / C++ ? » : mesuré le 22 : interpréteur
       ≈ 2 ms / it (3 % à 16 000 mailles, ≈ 10 % sur le NACA 8 000), solveurs linéaires

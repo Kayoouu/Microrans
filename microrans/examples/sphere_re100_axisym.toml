@@ -1,5 +1,6 @@
 # Sphère, Re = 100, calcul axisymétrique (x = axe, y = rayon) : ~2 s.
-# Référence : Cd = 1.085 (Fornberg 1988) ; microrans : 1.092 (4 096 cellules), 1.090 (9 216).
+# Référence : Cd = 1.085 (Fornberg 1988) ; microrans : 1.0889 (4 096 cellules), 1.0885
+# (9 216), 1.0884 (36 864).
 # Le maillage en O autour d'un disque est coupé à l'axe (cut_axis) : seule la moitié y > 0
 # est calculée, la coupe devient la frontière « axis ».
 # microrans run2d sphere_re100_axisym

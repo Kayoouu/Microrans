@@ -17,8 +17,7 @@ def _pipe(ny, nx=2, length=1.0, radius=1.0, grading=1.0, periodic=True):
 
 
 def test_gradient_of_constant_and_linear_fields():
-    """Gradient de Green-Gauss pondéré par r : exact pour les champs linéaires (la
-    contribution des faces latérales du secteur est incluse)."""
+    """Gradient de Green-Gauss axisymétrique : exact pour les champs constants et linéaires."""
     m = _pipe(8, 8, periodic=False)
     s = Solver2D(m, 0.1, {"axis": {"type": "axis"}, "wall": {"type": "wall"},
                           "inlet": {"type": "wall"}, "outlet": {"type": "wall"}},
@@ -181,3 +180,34 @@ def test_pipe_startup_transient_implicit_and_explicit():
         res[scheme, ny] = np.abs(s.U[:, 0] - ex).max() / ex.max()
     assert res["crankNicolson", 16] / res["crankNicolson", 32] > 3.6
     assert res["rk3", 32] == pytest.approx(res["crankNicolson", 32], rel=0.02)
+
+
+def test_gradient_in_the_meridional_plane():
+    """Gradient de Green-Gauss (2026-12-22) : exact pour φ = r² sur maillage uniforme, 1re
+    rangée comprise (avant, surfaces pondérées par r : 2 fois la valeur exacte près de l'axe,
+    quel que soit le maillage), et pour un champ linéaire."""
+    m = rectangle_mesh(0, 1, 0, 1, 6, 12, names={"left": "a", "right": "b", "bottom": "axis",
+                                                 "top": "w"})
+    s = Solver2D(m, 0.1, {"a": {"type": "wall"}, "b": {"type": "wall"},
+                          "axis": {"type": "axis"}, "w": {"type": "wall"}}, axisymmetric=True)
+    x, r = m.cell_centers.T
+    xb, rb = m.face_centers[m.n_internal:].T
+    phi, phib = r ** 2, np.where(rb < 1e-12, r[m.owner[m.n_internal:]] ** 2, rb ** 2)
+    g = s.fvm.grad(phi, phib)
+    ok = r < 1 - 1 / 12                                  # hors rangée de paroi
+    assert np.allclose(g[ok, 1], 2 * r[ok], rtol=1e-12) and np.allclose(g[:, 0], 0, atol=1e-12)
+    g = s.fvm.grad(3 * x + 2 * r, 3 * xb + 2 * rb)
+    assert np.allclose(g, [3.0, 2.0], rtol=1e-12)
+
+
+def test_sphere_drag_on_a_coarse_mesh(tmp_path):
+    """1 024 cellules : C_d à 0.3 % de la limite en maillage fin (1.0883 ; avant : 1.4 %)."""
+    from microrans.cli import examples_dir
+    from microrans.fv2d.case import run_case
+    from microrans.mesh2d.builder import load_config
+    c = load_config(examples_dir() / "sphere_re100_axisym.toml")
+    c["mesh"].update(n_around=c["mesh"]["n_around"] // 2, n_radial=c["mesh"]["n_radial"] // 2,
+                     first_height=2 * c["mesh"]["first_height"])
+    c["solver"]["algorithm"] = "coupled"
+    s = run_case(c, out_dir=tmp_path, verbose=False, plot=False)
+    assert s["converged"] and s["sphere"]["Cd"] == pytest.approx(1.0883, rel=0.005)

@@ -185,20 +185,19 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
 
     # --- blocs G (gradient de pression × V) : Σ p_f S_f, p_f = w p_P + (1 − w) p_N
     pa, pbeta, pg, pd = s.pressure_bc()
+    # axisymétrique : gradient du plan méridien (fvm.gSi, gV), V = r_P × aire
+    rP, rN, rb = ((fvm.radius[P], fvm.radius[N], fvm.radius[Pb]) if fvm.axisymmetric
+                  else (1.0, 1.0, 1.0))
     for c in range(2):
-        Sc = Si[:, c]
+        SP, SN, SB = rP * fvm.gSi[:, c], rN * fvm.gSi[:, c], rb * fvm.gSb[:, c]
         rows += [iP + c, iP + c, iN + c, iN + c]
         cols += [iP + 2, iN + 2, iP + 2, iN + 2]
-        vals += [w * Sc, (1 - w) * Sc, -w * Sc, -(1 - w) * Sc]
+        vals += [w * SP, (1 - w) * SP, -w * SN, -(1 - w) * SN]
         if nb:
             rows.append(3 * Pb + c)
             cols.append(3 * Pb + 2)
-            vals.append(pa * Sb[:, c])
-            rhs[c::3] -= np.bincount(Pb, pbeta * Sb[:, c], nc)
-        if fvm.axisymmetric:                           # faces latérales du secteur
-            rows.append(3 * cells + c)
-            cols.append(3 * cells + 2)
-            vals.append(-V * fvm._side[:, c])
+            vals.append(pa * SB)
+            rhs[c::3] -= np.bincount(Pb, pbeta * SB, nc)
 
     # --- continuité : Σ flux sortants = 0
     gradp = fvm.grad(p, s.boundary_p(p))

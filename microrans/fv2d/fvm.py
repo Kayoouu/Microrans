@@ -72,15 +72,16 @@ class FVM:
         self.Si, self.Sb = A(Sf[:ni]), A(Sf[ni:])
         self.magSb, self.nb_hat = A(magSf[ni:]), A(m.nf[ni:])
         self.V, self.dperp = A(V), A(m.d_perp_b)
+        # gradient de Green-Gauss : surfaces et volumes du plan méridien, même en
+        # axisymétrique. Avec les surfaces pondérées par r (jusqu'au 2026-12-22, moins le
+        # terme φ_P/r des faces latérales), la 1re rangée près de l'axe donnait 2 fois la
+        # dérivée radiale exacte de φ ∝ r² ; ordre 2 dans les deux cas, mais erreur 5 fois
+        # plus petite ici sur la traînée de la sphère Re = 100 (4 096 cellules : 0.31 → 0.06 %)
+        self.gSi, self.gSb, self.gV = self.Si, self.Sb, self.V
         if self.axisymmetric:
             self.radius = A(m.cell_centers[:, 1])
-            # Σ_f S_f / V (= ê_r / r_P) : faces latérales du secteur, pour le gradient
-            sx = np.bincount(P, Sf[:ni, 0], self.nc) - np.bincount(N, Sf[:ni, 0], self.nc)
-            sy = np.bincount(P, Sf[:ni, 1], self.nc) - np.bincount(N, Sf[:ni, 1], self.nc)
-            if self.nb:
-                sx = sx + np.bincount(m.owner[ni:], Sf[ni:, 0], self.nc)
-                sy = sy + np.bincount(m.owner[ni:], Sf[ni:, 1], self.nc)
-            self._side = A(np.column_stack([sx, sy]) / V[:, None])
+            self.gSi, self.gSb = A(m.Sf[:ni]), A(m.Sf[ni:])
+            self.gV = A(m.cell_volumes)
         self.rP = A(m.face_centers[:ni] - C[P])
         self.rN = A(m.face_centers[:ni] - (C[N] - m.shift))
         self.rows, self.cols = A(rows), A(cols)
@@ -105,6 +106,7 @@ class FVM:
             self._k_B = kernels.segments(m.owner[ni:], self.nc)
             self._k_M = kernels.segments(csr_pos.ravel(), self._csr_nnz)
             self.Si, self.Sb = np.ascontiguousarray(self.Si), np.ascontiguousarray(self.Sb)
+            self.gSi, self.gSb = np.ascontiguousarray(self.gSi), np.ascontiguousarray(self.gSb)
             self.w = np.ascontiguousarray(self.w, dtype=float)
 
     def zeros(self, *shape):
@@ -150,16 +152,11 @@ class FVM:
             ptr, fac, sgn = self._k_all
             self._k.green_gauss(ptr, fac, sgn, self.w, self.P, self.N,
                                 np.ascontiguousarray(phi), np.ascontiguousarray(phi_b, dtype=float),
-                                self.Si, self.Sb, self.V, self.ni, g)
-            if self.axisymmetric:
-                g = g - phi[:, None] * self._side
+                                self.gSi, self.gSb, self.gV, self.ni, g)
             return g
         pf = self.interp(phi)
-        g = self.xp.stack([self.sum_faces(pf * self.Si[:, k], phi_b * self.Sb[:, k])
-                           for k in range(self.dim)], axis=1) / self.V[:, None]
-        if self.axisymmetric:
-            g = g - phi[:, None] * self._side
-        return g
+        return self.xp.stack([self.sum_faces(pf * self.gSi[:, k], phi_b * self.gSb[:, k])
+                              for k in range(self.dim)], axis=1) / self.gV[:, None]
 
     def limit_grad(self, phi, grad, phi_b):
         """Limiteur de Barth-Jespersen (« cellLimited Gauss linear 1 » d'OpenFOAM) : le
