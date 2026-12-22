@@ -3,6 +3,31 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-22 — Sprint, S1 : relaxation locale de la turbulence (C26), garde-fou par composante (C27)
+
+- Reprise à la demande de l'utilisateur (« Continue un peu », puis sprint de 3 jours).
+  Conteneur neuf : Python 3.12, NumPy 2.5.5, SciPy 1.18.1 ; ruff 0.16.9 a d'autres règles par
+  défaut (299 signalements) → règles d'avant écrites dans pyproject.toml. Historiques du
+  17 octobre perdus avec l'ancien conteneur. Suite de référence sur 83054a7 : 477 + 14
+  ignorés (Qt sans libEGL), aucun échec.
+- Piste : étude O / C sans pseudo_cfl → solveur couplé : O à 1e-9 en 53 it, C bloqué. Turbulence
+  figée : 1e-14 en 50 it ; vitesse figée : ν̃ seule bloquée ; LU direct : pareil ; relax_turb 1 :
+  1e-14 en 30 it, mais calcul complet en cycle (O compris). D'où une borne locale.
+- Réglage (C niveau 0, couplé) : (CFL, vorticité) = (5, /5) 99 it ; (2, /2) 228 ; (10, /10) et
+  (20, /20) cycle ; sans vorticité cycle ; (10, /2.5) 86 ; **(20, /2.5) 72** ; O : 53 partout.
+- Suite de tests : k-ε relaminarisait (U_b 110 au lieu de 18.4) → échelle de temps ε/k (× 5)
+  essayée : bonne solution, aucun gain → k-ε exclu ; k-ω / SST : terme 5 β*ω ajouté.
+- Mesures avant / après : voir README § 5.4, § 5.5 ; SST en C 1 000+ → 226 it ; k-ω canal
+  1 454 → 1 210. Le test CPU / carte simulée en k-ω comparait un solveur de turbulence
+  itératif (1.2e-4) : direct des deux côtés → 3e-11.
+- C27 : trouvé parce que SIMPLEC en C s'annonçait « convergé » à C_d +0.8 %. 11 historiques,
+  8 variantes ; retenue : composante, max(100, it/5).
+- Étude O / C à 1e-9 : ordre apparent de C_l 5.9 (O) et 4.4 (C) : niveau grossier hors zone
+  asymptotique, pas une erreur d'itération.
+- `tools/dev/suite.py --parties N` : fichiers de test en parallèle.
+- Raté : le commit 97a9556 annonçait le plan du sprint, qui n'y était pas (commande bloquée en
+  entier par le hook) ; écrit dans ce lot.
+
 ## 2026-10-19 — Audit 3, partie 2 : `monitor_tol` mesuré ; campagnes du lundi
 
 - Relance quotidienne (03:53 UTC). Lundi : campagnes c1, c6, c7 (parallèle), puis c8 après

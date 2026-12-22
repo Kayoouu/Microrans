@@ -425,7 +425,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `flux` | roe (défaut) \| hllc |  | `roe` | compressible seulement |
 | `fmg_levels` | démarrage multigrille : niveaux grossiers (défaut 0) |  |  | incompressible seulement |
 | `fmg_tol` | démarrage multigrille : tolérance des niveaux grossiers |  |  | incompressible seulement |
-| `forces_check` | arrêt sur tol accepté seulement si les efforts des parois sont restés à moins de forces_check (relatif) de leur valeur sur min(monitor_window, it/2) itérations (défaut 1e-4 ; 0 : désactivé) | 0.0001 |  | incompressible seulement |
+| `forces_check` | arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; défaut 1e-4 ; 0 : désactivé) | 0.0001 |  | incompressible seulement |
 | `implicit_jacobian` | roe \| rusanov |  | `roe` | compressible seulement |
 | `limiter` | venkatakrishnan (défaut) \| barth_jespersen \| none |  | `venkatakrishnan` | compressible seulement |
 | `limiter_freeze` | limiteur gelé après N itérations (défaut 0 : jamais) |  | 0 | compressible seulement |
@@ -453,6 +453,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `relax_p` | sous-relaxation de la pression (défaut 1) | 1 |  | incompressible seulement |
 | `relax_scalar` | sous-relaxation des scalaires (défaut 1) | 1 |  | incompressible seulement |
 | `relax_turb` | sous-relaxation de la turbulence (défaut 0.8) | 0.8 |  | incompressible seulement |
+| `relax_turb_cfl` | stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C) | 20 |  | incompressible seulement |
 | `solver_U` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |
 | `solver_p` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |
 | `solver_turb` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |

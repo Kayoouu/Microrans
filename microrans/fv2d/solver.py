@@ -110,6 +110,14 @@ class Settings:
                                           # couplé : 1 (0.9 avec flottabilité)
     relax_p: float = 1.0                  # SIMPLE : ~0.3 ; SIMPLEC : 1
     relax_turb: float = 0.8
+    # relaxation locale de la turbulence (stationnaire, 2026-12-22) : la sous-relaxation
+    # implicite ajoute (1 − α)/α·a_P à la diagonale, soit un pas de pseudo-temps ∝ Δy²/ν_t dans
+    # les mailles minces ; le long de la coupure de sillage d'un maillage en C (4e-5 corde),
+    # la turbulence mettait des dizaines de milliers d'itérations à traverser le sillage.
+    # Ajout borné par V·(taux convectif / relax_turb_cfl + |rot U| / 2.5 + 5 β*·ω en k-ω) : la
+    # diffusion, linéaire et implicite, n'est plus freinée. Pas en k-ε : sans gain, et une
+    # borne trop faible relaminarise le canal (mesuré). 0 : sous-relaxation uniforme partout
+    relax_turb_cfl: float = 20.0
     # stationnaire pseudo-transitoire : pas de pseudo-temps global (remplace relax_U/relax_T ;
     # conseillé sur maillages très fins et étirés, voir README)
     pseudo_dt: float | None = None
@@ -134,12 +142,13 @@ class Settings:
     # corps symétrique : cylindre Re 20, de 1e-5 à 1e-3) : l'arrêt se fait alors sur tol
     monitor_tol: float | None = None
     monitor_window: int = 100
-    # garde-fou (C25, 2026-10-17) : un arrêt sur les résidus (tol) n'est accepté que si
-    # l'effort de chaque paroi est resté à moins de forces_check (relatif à sa norme) de sa
-    # valeur actuelle sur les min(monitor_window, it/2) dernières itérations. Sans lui,
-    # NACA 0012 SA à tol = 1e-5 : efforts encore à 0.6 % (repos) à 1.3 % (polaire) de leur
-    # valeur finale ; avec, 5e-5 au plus sur 17 exemples, 2 balayages et 3 cas couplés,
-    # +5 % d'itérations au total (sphère ×2.2). 0 : désactivé ; sans paroi : sans effet.
+    # garde-fou (C25, 2026-10-17 ; par composante depuis le 2026-12-22) : un arrêt sur les
+    # résidus (tol) n'est accepté que si chaque composante de l'effort de chaque paroi est
+    # restée à moins de forces_check (relatif) de sa valeur actuelle sur les monitor_window
+    # dernières itérations (it/5 si le calcul est long, it/2 s'il est court). Sans lui, NACA
+    # 0012 SA à tol = 1e-5 : efforts encore à 0.6 à 1.3 % de leur valeur finale ; avec, chaque
+    # composante à 7e-5 au plus sur 11 historiques (norme et 100 it, avant : 2e-3).
+    # 0 : désactivé ; sans paroi : sans effet.
     forces_check: float = 1e-4
     # solveurs linéaires (voir microrans.linalg) : auto | direct | amg | bicgstab | pyamg
     solver_p: str = "auto"                # auto : LU si < 20 000 cellules, sinon AMG + CG
@@ -175,21 +184,27 @@ class Settings:
 
 
 def _forces_settled(hist, thr: float, window: int) -> bool:
-    """Garde-fou de l'arrêt sur les résidus (C25) : sur les min(window, n/2) dernières
-    itérations, l'effort de chaque paroi (hist : tableaux (parois, dim), un par itération)
-    est resté à moins de thr de sa valeur actuelle, relativement à sa norme (au moins
-    1e-3 × la plus grande, pour une paroi sans effort). Écart maximal sur toute la fenêtre,
-    pas entre ses deux bouts : au passage d'un extremum, les deux bouts se rejoignent
-    (polaire NACA, 12° : 8e-5 entre les bouts, efforts encore à 1.3e-3 du final)."""
-    w = min(window, len(hist) // 2)
+    """Garde-fou de l'arrêt sur les résidus (C25) : chaque composante de l'effort de chaque
+    paroi (hist : tableaux (parois, dim), un par itération) est restée à moins de thr de sa
+    valeur actuelle, relativement à elle-même (au moins 1 % de l'effort de la paroi et 1e-3 ×
+    le plus grand, pour une composante ou une paroi sans effort). Fenêtre : window itérations,
+    ou n/5 si le calcul est long, au plus n/2. Écart maximal sur toute la fenêtre, pas entre
+    ses deux bouts : au passage d'un extremum, les deux bouts se rejoignent (polaire NACA,
+    12° : 8e-5 entre les bouts, efforts encore à 1.3e-3 du final).
+
+    Avant le 2026-12-22 : norme de l'effort, 100 itérations. Sur un profil, C_l ≈ 35 C_d
+    cachait la dérive de C_d (maillage en C, SIMPLEC, convergence lente : C_d annoncé à
+    0.8 %, 12 288 cellules)."""
+    n = len(hist)
+    w = min(max(window, n // 5), n // 2)
     if w < 1:
         return False
     F = hist[-1]
-    n = np.linalg.norm(F, axis=1)
-    if not n.max() > 0:
+    norm = np.linalg.norm(F, axis=1, keepdims=True)
+    if not norm.max() > 0:
         return True
-    scale = np.maximum(n, 1e-3 * n.max())
-    dev = np.linalg.norm(np.stack(hist[-1 - w:]) - F, axis=2).max(axis=0)
+    scale = np.maximum(np.maximum(np.abs(F), 0.01 * norm), 1e-3 * norm.max())
+    dev = np.abs(np.stack(hist[-1 - w:]) - F).max(axis=0)
     return bool(np.max(dev / scale) < thr)
 
 
@@ -399,8 +414,17 @@ class Ops2D:
 class Step2D:
     """Résolution implicite d'une équation de transport de turbulence en 2D."""
 
-    def __init__(self, solver: "Solver2D", a0: float, hist: dict, relax: float):
+    def __init__(self, solver: "Solver2D", a0: float, hist: dict, relax: float, flow=None):
         self.s, self.a0, self.hist, self.relax = solver, a0, hist, relax
+        self._bound = None
+        cfl = solver.settings.relax_turb_cfl
+        if relax < 1.0 and cfl and "eps" not in solver.state:
+            _, _, conv, _ = solver.courant(1.0)
+            omega = (solver.flow() if flow is None else flow).vorticity
+            rate = conv / cfl + solver.xp.abs(omega) / 2.5
+            if "omega" in solver.state:                # échelle de temps ε/k = β*·ω
+                rate = rate + 0.45 * solver.state["omega"]
+            self._bound = solver.fvm.V * rate
 
     def solve(self, name, gamma, source, sink, model=None):
         xp = self.s.xp
@@ -427,8 +451,11 @@ class Step2D:
             diag += self.a0 * V
             rhs -= self.hist[name] * V
         if self.relax < 1.0:
-            rhs += (1.0 - self.relax) / self.relax * diag * phi
-            diag = diag / self.relax
+            extra = (1.0 - self.relax) / self.relax * diag
+            if self._bound is not None:
+                extra = xp.minimum(extra, self._bound)
+            rhs += extra * phi
+            diag = diag + extra
         if s.wall_function and name == "omega":
             # valeur imposée dans les cellules pariétales (ligne de matrice remplacée)
             mask, val = s._omega_wall_cells()
@@ -1630,8 +1657,9 @@ class Solver2D:
     def _turbulence(self, a0=0.0, hist=None, relax=1.0):
         if not self.model.variables:
             return
-        step = Step2D(self, a0, hist or {}, relax)
-        new = self.model.update(self.state, self.flow(), step)
+        flow = self.flow()
+        step = Step2D(self, a0, hist or {}, relax, flow)
+        new = self.model.update(self.state, flow, step)
         self.state.update(new)
         self.update_nut()
 

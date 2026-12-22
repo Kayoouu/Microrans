@@ -1,14 +1,17 @@
-# État du projet (mis à jour le 2026-10-19)
+# État du projet (mis à jour le 2026-12-22)
 
 ## Où on en est
 
-- **EN PAUSE depuis le 2026-10-19** (demande de l'utilisateur : « On met en pause les
-  mises à jour pour l'instant ») : relance quotidienne `trig_01RCTjquBZw82GuKW83rPuSG`
-  désactivée (update_trigger, enabled = false). Ne rien reprendre sans nouvelle demande ;
-  pour reprendre : la réactiver (enabled = true), puis suivre a_faire.md.
+- **SPRINT de 3 jours en cours** (demande de l'utilisateur, 2026-12-22 18:05 → 12-25 18:05
+  UTC) : plan et environnement dans `a_faire.md`. Relance horaire
+  `trig_01TrXXmeT4ZjrjHyvbAdMRkA` ; fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`. L'ancienne relance
+  quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- Dernier lot : **audit 3 partie 2, `monitor_tol`** (2026-10-19) : mesuré sur 24
+- Dernier lot : **S1, relaxation locale de la turbulence** (2026-12-22, C26, C27) :
+  `relax_turb_cfl = 20` ; maillage en C convergé (couplé, 1e-9 en 71 à 113 it), canaux fins
+  sans O(N²), couplé NACA 109 → 65 it ; `forces_check` par composante, fenêtre it/5.
+  Avant : **audit 3 partie 2, `monitor_tol`** (2026-10-19) : mesuré sur 24
   historiques + 2 calculs réels : pas d'arrêt faussé par un extremum ; erreur restante
   jusqu'à 2.8 × monitor_tol ; ne se déclenche pas si une composante est nulle
   (cylindre) ; pas de changement de code, docs précisées. Campagnes c1, c6, c7, c8 sans

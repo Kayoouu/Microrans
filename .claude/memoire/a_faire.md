@@ -1,16 +1,48 @@
-# Liste de travail (ordre = priorité ; mise à jour le 2026-10-19 ; jalons A, B, C)
+# Liste de travail (ordre = priorité ; mise à jour le 2026-12-22 ; jalons A, B, C)
 
 Méthode pour chaque tâche : mesurer d'abord (profil, chiffres de départ), changer, mesurer
 côte à côte dans les mêmes conditions, tests, docs (README, chiffres), commit, CI verte,
 mémoire à jour, compte rendu. Une tâche à la fois. Si une tâche s'avère impossible ou
 inutile (mesure à l'appui), l'écrire dans le journal et passer à la suivante.
 
-## En cours
+## En cours — SPRINT de 3 jours (2026-12-22 18:05 → 2026-12-25 18:05 UTC)
 
-Rien — **travail en pause depuis le 2026-10-19 à la demande de l'utilisateur** (relance
-quotidienne désactivée). À la reprise : point 1 ci-dessous (reste de l'audit 3, partie 2 :
-étude O / C sans pseudo_cfl, critère d'arrêt compressible) ; le lundi suivant la reprise,
-campagnes c1, c6, c7, c8 d'abord.
+Demande de l'utilisateur (22 décembre) : « Je suis extrêmement intéressé à ce que tu donnes
+tout ce que tu peux sur l'outil en permanence, quite à épuiser les limites hebdomadaires et
+journalières et ce pendant 3 jours » ; « tu peux faire du multiagent pour avancer plus vite
+si besoin ». Lots enchaînés (pas de limite « 1 par jour »), relance horaire
+`trig_01TrXXmeT4ZjrjHyvbAdMRkA`, arrêt automatique le 25 à 18:05 UTC. Règles inchangées
+(mesures, tests, suite, CI ; demander avant : langage, architecture, releases, dépense).
+
+Environnement du conteneur neuf (à refaire s'il est encore remplacé) :
+`apt-get update && apt-get install -y libegl1 libgl1 libglu1-mesa libxkbcommon0
+libdbus-1-3 libfontconfig1` puis `uv venv --python /usr/bin/python3.12 <scratchpad>/venv` et
+`uv pip install --python <venv>/bin/python numpy scipy matplotlib pyamg pytest PySide6 numba`.
+Suite : `python tools/dev/suite.py --parties 3`.
+
+Plan (ordre ; cocher au fur et à mesure) :
+- [x] S1 **Relaxation locale de la turbulence** (`relax_turb_cfl`, C26) + garde-fou
+      `forces_check` par composante (C27) : fait le 22. Reste : 4e niveau de l'étude O / C
+      (131 000 et 196 000 mailles, machine calme) ; durées du tableau § 5.5 à remesurer.
+- [ ] S1b `algorithm = "auto"` : couplé par défaut en 2D (NACA 65 it / 9 s contre 626 / 41 s de
+      CPU), SIMPLEC si transition, flottabilité, 3D ou plus de ~50 000 mailles ? À mesurer.
+- [ ] S2 Critère d'arrêt compressible (agent A, en cours). Agent B rendu : solution symétrique,
+      artefact d'échantillonnage ; **points intérieurs déclarés hors du domaine** (`locate`,
+      NaN dans les profils des maillages étirés) : relu, à intégrer.
+- [ ] S2b Gradient de Green-Gauss axisymétrique (trouvé par l'agent B) : dérivée radiale de la
+      1re rangée près de l'axe = 2.00 × l'exacte pour p ∝ r², quel que soit le maillage.
+      Mesurer l'effet (sphère, tuyau, éolienne), corriger. Vitesse reconstruite sur une paroi
+      à loi de paroi non nulle (profils) : à signaler.
+- [ ] S3 Campagnes c1, c6, c7, c8 (dernières le 19 octobre) ; figures restantes regardées.
+- [ ] S4 Question de l'utilisateur « Rust ou C / C++ ? » : mesuré le 22 : interpréteur
+      ≈ 2 ms / it (3 % à 16 000 mailles, ≈ 10 % sur le NACA 8 000), solveurs linéaires
+      (C / C++) ≈ 40 %, Numba +13 à 18 % → pas de réécriture. Reste : noyau compilé d'essai
+      en 3D (10⁶) et multi-cœur, gain chiffré → décision de l'utilisateur.
+- [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
+      en cours) → décision de l'utilisateur (question posée le 22).
+- [ ] S6 Audit 4 complet (jalon A : 0 résultat faux silencieux).
+- [ ] S7 Jalon B : import de maillage 3D Gmsh (point 7 ci-dessous).
+- [ ] S8 Bilan du sprint, exécutables, docs.
 
 ## À faire
 
@@ -81,13 +113,6 @@ turbulence, viscoélasticité.
 
 ## Petits travaux
 
-- Docstring de microrans/fv2d/case.py (sorties [output]) : ajouter « tracées dans
-  probes.png » aux sondes (G2 ; au prochain commit qui touche microrans/).
-- Profils sur un plan ou un axe de symétrie (mesuré au lot G2) : U_z de la cavité cubique
-  4.3e-4 |U| sur ses lignes médianes (z = 0.5, sur des faces de mailles), U_y de l'éolienne
-  3e-4 sur l'axe, du filtre poreux 1.5e-3 sur l'axe ; nuls en théorie. Interpolation
-  (cellule d'un seul côté + gradient) ou solution non symétrique ? Mesurer aux centres de
-  part et d'autre.
 - Seuil du limiteur compressible par défaut (`venkat_k` 0.05) : remesurer Sod, rampe M = 2,
   plaque avec 0.1 et 0.3 ; changer le défaut seulement si ces cas restent bons (lot #30 :
   0.05 donne deux solutions stationnaires et biaise C_l sur le NACA).

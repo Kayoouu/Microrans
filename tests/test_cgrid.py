@@ -91,3 +91,39 @@ def test_cgrid_troubleshooting_quotes_real_messages():
     for quote, msg in (("Maillage en C : pas de bord de fuite pointu", str(blunt.value)),
                        ("le maillage en C entoure exactement un profil", str(many.value))):
         assert f"| `{quote}`" in doc and quote in msg
+
+
+def test_cgrid_with_segregated_solver_warns():
+    """SIMPLEC converge très lentement sur un maillage en C : le dire avant le calcul (avant :
+    « NON CONVERGÉ » après 3 min, sans conseil)."""
+    import copy
+
+    from microrans.cli import examples_dir
+    from microrans.fv2d.validate import check_case
+    from microrans.mesh2d.builder import load_config
+    c = copy.deepcopy(load_config(examples_dir() / "naca0012_sa.toml"))
+    c["mesh"].update(type="cgrid", n_wake=16)
+    assert any('algorithm = "coupled"' in w for w in check_case(c))
+    c["solver"]["algorithm"] = "coupled"
+    assert check_case(c) == []
+
+
+def test_cgrid_turbulence_converges(tmp_path):
+    """Maillage en C : la turbulence ne convergeait pas (ν̃ bloquée vers 1e-4, efforts qui
+    oscillent de 0.1 %, « NON CONVERGÉ » après 10 000 itérations), avec SIMPLEC comme avec le
+    couplé. Cause (2026-12-22) : sous-relaxation implicite ∝ a_P, soit un pas de pseudo-temps
+    ∝ Δy² dans les mailles de 4e-5 du sillage. Relaxation bornée localement
+    (relax_turb_cfl) : résidus à 1e-8 en une soixantaine d'itérations."""
+    import copy
+
+    from microrans.cli import examples_dir
+    from microrans.fv2d.case import run_case
+    from microrans.mesh2d.builder import load_config
+    c = copy.deepcopy(load_config(examples_dir() / "naca0012_sa.toml"))
+    c["mesh"].update(type="cgrid", n_around=64, n_radial=32, first_height=4e-5, n_wake=16)
+    c["solver"].pop("monitor_tol", None)
+    c["solver"].update(algorithm="coupled", max_iter=150, tol=1e-8)
+    s = run_case(c, out_dir=tmp_path, verbose=False, plot=False)
+    assert s["converged"] and s["iterations"] < 120, s["iterations"]
+    assert s["airfoil"]["Cl"] == pytest.approx(0.41100, abs=2e-4)
+    assert s["airfoil"]["Cd"] == pytest.approx(0.015393, abs=2e-5)

@@ -305,6 +305,7 @@ _SOLVER_DOC = {
     "relax_U": "sous-relaxation de la vitesse (défaut auto)",
     "relax_p": "sous-relaxation de la pression (défaut 1)",
     "relax_turb": "sous-relaxation de la turbulence (défaut 0.8)",
+    "relax_turb_cfl": "stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C)",
     "relax_T": "sous-relaxation de la température (défaut 0.9)",
     "relax_scalar": "sous-relaxation des scalaires (défaut 1)",
     "pseudo_dt": "pas de pseudo-temps (stationnaire pseudo-transitoire)",
@@ -336,7 +337,7 @@ _SOLVER_DOC = {
     "tol": "critère de convergence sur les résidus",
     "monitor_tol": "arrêt quand les efforts des parois ont varié de moins de monitor_tol (relatif) sur la fenêtre. Incompressible : chaque composante rapportée à elle-même ; erreur restante mesurée jusqu'à 2.8 × monitor_tol ; peut ne jamais se déclencher si une composante est nulle (corps symétrique) : arrêt alors sur tol. Compressible : écart rapporté à la plus grande composante (non mesuré)",
     "monitor_window": "fenêtre (itérations) de monitor_tol",
-    "forces_check": "arrêt sur tol accepté seulement si les efforts des parois sont restés à moins de forces_check (relatif) de leur valeur sur min(monitor_window, it/2) itérations (défaut 1e-4 ; 0 : désactivé)",
+    "forces_check": "arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; défaut 1e-4 ; 0 : désactivé)",
     # compressible (fv2d/compressible.py, CompressibleSettings)
     "flux": "roe (défaut) | hllc", "order": "1 | 2 (défaut)",
     "limiter": "venkatakrishnan (défaut) | barth_jespersen | none",
@@ -811,6 +812,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
     if kind == INC:
         for k in ("relax_U", "relax_p", "relax_turb", "relax_T", "relax_scalar"):
             V.num("solver", sc, k, gt=0, le=1)
+        V.num("solver", sc, "relax_turb_cfl", ge=0)
         for k in ("n_outer", "n_corr", "n_nonorth"):
             V.num("solver", sc, k, ge=1, integer=True)
         for k in ("max_co", "pseudo_cfl", "pseudo_dt", "max_dt"):
@@ -1075,6 +1077,15 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True) -> list[
                     and mesh_type not in schema.keys[k].types)}, schema, [])
     if values and not c.errors:                   # structure lisible : valeurs
         _check_values(cfg, kind, mesh_type, mesh_only, c.errors, c.warnings)
+        sc = cfg.get("solver") if isinstance(cfg.get("solver"), dict) else {}
+        if (mesh_type == CGRID and kind == INC and not mesh_only and sc
+                and str(sc.get("mode", "steady")).lower() == "steady"
+                and str(sc.get("algorithm", "SIMPLEC")).lower() != "coupled"):
+            c.warnings.append("Maillage en C : SIMPLE / SIMPLEC y convergent très lentement "
+                              "(vitesse freinée dans les mailles très minces du sillage). "
+                              "Conseil : [solver] algorithm = \"coupled\" (NACA 0012, "
+                              "12 288 cellules : résidus à 1e-9 en une centaine "
+                              "d'itérations).")
         big = _size_warning(cfg.get("mesh"), mesh_type) if isinstance(cfg.get("mesh"),
                                                                       dict) else None
         if big:

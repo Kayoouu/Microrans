@@ -64,9 +64,11 @@ def test_turbulent_nonorthogonal_open_domain(model):
                                   "outlet": {"type": "outlet"}, "side": {"type": "symmetry"},
                                   "body": {"type": "wall"}}, model=model, initial_U=(1, 0),
                         settings=st)
-    # solveurs directs : même arithmétique des deux côtés (l'AMG utilise Gauss-Seidel sur
-    # CPU et Chebyshev sur GPU, d'où des itérés intermédiaires légèrement différents)
-    c, g = _pair(build, lambda s: s.run_steady(max_iter=25, tol=1e-12), solver_p="direct")
+    # solveurs directs, pression et turbulence : même arithmétique des deux côtés (l'AMG utilise
+    # Gauss-Seidel sur CPU et Chebyshev sur GPU, d'où des itérés intermédiaires légèrement
+    # différents ; turbulence itérative, rtol 0.1 : écart de 1.2e-4 sur k en k-ω, 3e-11 ici)
+    c, g = _pair(build, lambda s: s.run_steady(max_iter=25, tol=1e-12), solver_p="direct",
+                 solver_turb="direct")
     assert np.max(np.abs(c.U - g.U)) < 1e-6
     for k in c.state:
         assert np.max(np.abs(c.state[k] - g.state[k])) <= 1e-6 * np.max(np.abs(c.state[k]))

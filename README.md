@@ -456,10 +456,13 @@ deux côtés, écart affiché). Sélection d'un matériel Intel précis : `backe
 
 - **Stationnaire** : SIMPLEC (relaxation U auto 0.9 / 0.7 selon la non-orthogonalité),
   tolérance de pression relâchée (0.01) ; arrêt sur les résidus normalisés (`tol`),
-  accepté seulement si l'effort de chaque paroi est resté à `forces_check` = 1e-4 près
-  (relatif) de sa valeur sur les 100 dernières itérations (garde-fou du 17 octobre 2026 :
-  à `tol = 1e-5` seul, NACA 0012 SA, efforts encore à 0.6 à 1.3 % de leur valeur finale ;
-  avec lui, 5e-5 au plus sur tous les exemples, +5 % d'itérations au total), ou sur la
+  accepté seulement si chaque composante de l'effort de chaque paroi est restée à
+  `forces_check` = 1e-4 près (relatif) de sa valeur sur les 100 dernières itérations, ou sur
+  le dernier cinquième d'un calcul long (garde-fou du 17 octobre 2026 : à `tol = 1e-5` seul,
+  NACA 0012 SA, efforts encore à 0.6 à 1.3 % de leur valeur finale ; jugé par composante
+  depuis le 22 décembre : la norme cachait la traînée d'un profil derrière sa portance, 35
+  fois plus grande ; sur 11 calculs enregistrés, chaque composante à 7e-5 au plus de sa
+  valeur finale, contre 2e-3 avant ; +10 % d'itérations sur les exemples), ou sur la
   stabilisation des efforts (`monitor_tol` : chaque composante a varié de moins de
   `monitor_tol` entre les deux bouts de la fenêtre de 100 itérations). Mesuré le 19 octobre
   2026 sur 24 calculs enregistrés (exemples, points de polaire) : erreur restante jusqu'à
@@ -469,14 +472,17 @@ deux côtés, écart affiché). Sélection d'un matériel Intel précis : `backe
   d'effort est nulle (C_l d'un corps symétrique : cylindre Re 20, de 1e-5 à 1e-3) : l'arrêt
   se fait alors sur `tol`.
 - **Maillages très fins et étirés** : la sous-relaxation implicite équivaut à un pas de
-  pseudo-temps local ∝ Δy²/ν près des parois, d'où O(N²) itérations (canal Re_τ = 395 :
-  1 250 itérations à 96 cellules, 4 900 à 192, > 8 000 à 384 — le solveur linéaire n'y est
-  pour rien, testé avec l'AMG). Option `pseudo_cfl` (pas local fondé sur le seul Courant
-  convectif, comme SU2) + `relax_turb = 1` : 111 itérations (0.8 s) à 384 cellules. **Mais**
-  mesuré sur les cas externes (cavité, cylindre, plaques, NACA, convection naturelle) elle
-  converge plus lentement que SIMPLEC relaxé : elle reste une option, pas le défaut. Le
-  solveur couplé (§ 5.5) fait mieux en laminaire, mais pas quand ce sont les équations de
-  turbulence qui limitent la convergence.
+  pseudo-temps local ∝ Δy²/ν dans les mailles minces, d'où O(N²) itérations. Réglé pour la
+  **turbulence** le 22 décembre 2026 (`relax_turb_cfl = 20`) : l'ajout à la diagonale est
+  borné par V·(taux convectif / 20 + |rot U| / 2.5, + 5 β*ω en k-ω) ; la diffusion, linéaire
+  et implicite, n'est plus freinée. Avec le solveur couplé (§ 5.5, qui n'a pas ce frein sur
+  la vitesse), le nombre d'itérations ne dépend presque plus du maillage — canal Re_τ = 395,
+  `tol = 1e-6`, 96 / 192 / 384 mailles : SA 53 / 34 / 48 itérations (avant : 187 / 546 /
+  plus de 1 500), SST 137 / 176 / 209 (avant : 209 / 439 / 1 331), mêmes débits à 4e-4 près.
+  Avec SIMPLEC, la vitesse reste freinée (1 371 itérations à 96 mailles) : prendre le couplé.
+  Pas de borne en k-ε : elle n'y gagne rien et, trop faible, elle laisse le canal
+  **relaminariser**. L'option `pseudo_cfl` (pas local fondé sur le seul Courant convectif,
+  comme SU2) reste disponible ; elle converge plus lentement que SIMPLEC sur les cas externes.
 - **Thermique / Boussinesq** : la force est évaluée **aux faces** dans le flux de Rhie-Chow et
   la condition de pression pariétale vaut ∂p/∂n = f·n (`fixedFluxPressure`) : une cavité
   stablement stratifiée reste au repos (|U| < 1e-6 ; 15 avec un gradient de pression nul, d'où
@@ -546,6 +552,11 @@ non orthogonal retiré, garde-fou `forces_check` ; avant : 834 it., 37.4 s contr
 11.7 s) ; SIMPLEC et couplé y donnent le même C_d (0.012658) et C_l à 1e-5 près. Le
 garde-fou ajoute aussi des itérations au couplé quand il converge vite (cylindre 19 → 27,
 NACA 80 → 109).
+
+Depuis la relaxation locale de la turbulence (22 décembre 2026, § 5.4), itérations du couplé
+avec les réglages des exemples : NACA 109 → 65, plaque plane SA 181 → 79, transition T3A
+590 → 395 (SIMPLEC : 531 → 397), lois de paroi 153 → 145 ; SIMPLEC : NACA 636 → 626, plaque SA
+363 → 405 ; efforts identiques à 5e-6 près. Durées du tableau non remesurées depuis.
 
 **Ce qu'il faut en retenir :**
 - **Laminaire** : 2 à 27 fois plus rapide, et le gain **augmente avec le maillage**.
@@ -623,7 +634,7 @@ quasi nul : ~0.1 %). Valeurs de cette section remesurées après la correction l
 | idem, **lois de paroi**, y⁺ ≈ 90 (2 688 cellules), SA / SST / k-ω | C_f(x = 0.97) | 0.00278 / 0.00273 / 0.00288 | idem |
 | Canal Re_τ = 2000, **lois de paroi**, 1re cellule à y⁺ ≈ 50 (24 cellules), SA / SST / k-ω | U_b / U_b résolu (1D, y⁺ = 0.2) | −2.3 % / +3.5 % / −0.5 % | même modèle résolu ; y⁺ ≈ 25 : −3.6 / +4.8 / −0.3 % |
 | NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes | C_l ; C_d | 0.432 ; 0.0127 (R = 300 : 0.438 ; 0.0123 ; avant la correction C24 du 14 octobre 2026 : 0.433 ; 0.0125 à R = 30) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
-| idem, maillage en C (expérimental, 12 288 cellules) contre O-grid (8 192), 128 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01227 (0.00349) ; 0.4246 — O : 0.01267 (0.00384) ; 0.4321 (15 octobre 2026, `nonorth_limit = 0.5`) | pas de référence embarquée ; sillage proche mal résolu en O (§ 8, point 6) |
+| idem, maillage en C (expérimental, 12 288 cellules) contre O-grid (8 192), 128 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01225 (0.00344) ; 0.4244 — O : 0.01266 (0.00382) ; 0.4322 (22 décembre 2026, résidus à 1e-9) | pas de référence embarquée ; sillage proche mal résolu en O (§ 8, point 6) |
 | NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; remesurée le 17 octobre 2026, 6 216 itérations ; effet de C24, calculs menés à convergence : C_d +0.4 % à 0°, +2.2 % à 10°, +3.4 % à 14°, C_l −0.2 à −0.8 %) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1081 /° ; \|C_m\| < 0.008 (0.0074 à 14°) ; C_l(−α) = −C_l(α) à 6e-5 près ; C_l(0) = −3e-7 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
 | Cylindre Re = 20, écoulement incliné de 30° | C_d (axes écoulement) | écart 0.01 % avec 0° | invariance exacte |
 | Canal, débit imposé (plan / axisymétrique 360°) | débit en sortie | exact à 1e-9 | conservation |
@@ -957,27 +968,29 @@ redonne l'ancien fichier texte, identique octet pour octet.
    plaque plane SST 5 % sous les corrélations.
 6. **Maillages** : triangles purs → traînée 3.6 % plus forte que l'hybride à tailles égales ;
    DistMesh lent au-delà de ~15 000 cellules. **Maillage en C** (`type = "cgrid"`,
-   expérimental) : profils à bord de fuite fermé ou pointu seulement. Sur le NACA 0012
-   (α = 4°, Re = 1e6, SA, 128 mailles sur le profil ; mesures des 10 et 11 octobre 2026), les
-   résidus descendent lentement, mais régulièrement (ν̃ divisé par 2 environ toutes les
-   2 500 itérations ; cause non établie) : « NON CONVERGÉ » avec les 3 000 itérations et
-   `tol = 1e-5` de l'exemple. `relax_turb = 0.5` aide un peu (ν̃ 4.8e-5 au lieu de 8.8e-5 à
-   3 000 itérations). Les efforts, eux, varient de moins de 0.05 % entre 3 000 et 6 000
-   itérations. Écart avec l'O-grid, qui reste à 3 finesses (64 à 256 mailles sur le
-   profil) et à R = 30, 100, 300 : C_l 1.6 à 1.8 % plus bas, C_d 2.8 à 4.1 % plus bas
-   (traînée de pression 7 à 14 % plus basse, frottement égal à 0.6 % près ;
-   `tools/validation/naca_o_c.py`, 15 octobre 2026, avec l'ancien défaut
-   `nonorth_limit = 0.5`, et `naca_domaine.py`, 16 octobre, sans limiteur). Cause la plus
-   probable : le sillage proche, que l'O-grid ne résout pas. Sur le segment x = 1.1
+   expérimental) : profils à bord de fuite fermé ou pointu seulement ; **prendre
+   `algorithm = "coupled"`** (avertissement sinon). Jusqu'au 22 décembre 2026, il ne
+   convergeait pas (« NON CONVERGÉ » après 10 000 itérations) : la sous-relaxation bloquait la
+   turbulence dans les mailles de 4e-5 corde du sillage (§ 5.4). Depuis, NACA 0012, α = 4°,
+   Re = 1e6, SA, R = 30, résidus à 1e-9 en 71 / 113 / 98 itérations (SIMPLEC, 12 288 cellules :
+   résidus à 1e-5 après 2 600 itérations, C_d encore à 0.8 % de sa valeur finale). Étude en maillage refaite avec des
+   calculs tous convergés à 1e-9 (64 / 128 / 256 mailles sur le profil) :
+
+   | Maillage | Cellules | C_l | C_d | dont pression |
+   |---|---|---|---|---|
+   | O | 2 048 / 8 192 / 32 768 | 0.4192 / 0.4322 / 0.4324 | 0.01589 / 0.01266 / 0.01225 | 0.00726 / 0.00382 / 0.00345 |
+   | C | 3 072 / 12 288 / 49 152 | 0.4110 / 0.4244 / 0.4250 | 0.01539 / 0.01225 / 0.01190 | 0.00678 / 0.00344 / 0.00312 |
+
+   Les deux familles ne se rejoignent pas : au plus fin, C_l 1.7 % et C_d 2.8 % plus bas en C.
+   Ordre apparent de C_l : 5.9 en O, 4.4 en C, pour un schéma d'ordre 2 : ce n'est pas une
+   erreur d'itération (calculs convergés), le niveau le plus grossier est hors de la zone
+   asymptotique ; **aucune bande GCI n'est donc publiable** sur C_l. Cause la plus probable
+   de l'écart : le sillage proche, que l'O-grid ne résout pas. Sur le segment x = 1.1
    (0.1 corde derrière le bord de fuite), |y| ≤ 0.15 : vitesse minimale 0.84 / 0.87 / 0.87
    sur les 3 maillages en O (8, 11, 16 cellules traversées) contre 0.75 / 0.59 / 0.59 en C
-   (14, 75, 146 cellules) ; en O, C_l ne bouge plus (0.4321 → 0.4324, ordre apparent 5.8)
-   alors que le sillage n'est pas résolu : convergence apparente trompeuse. Le maillage en
-   C est donc probablement le plus juste pour C_l et C_d ; ce n'est pas démontré, faute de
-   référence (données NASA TMR inaccessibles depuis l'environnement de développement, 10 au
-   12 octobre 2026 : pas de comparaison TMR, validation partielle). L'écart de C_d avec
-   `pseudo_cfl = 20` noté ici auparavant (0.7 %, attribué à un arrêt sur `monitor_tol`)
-   venait en fait de C24 : la solution convergée dépendait du pseudo-temps. Frontières
+   (14, 75, 146 cellules) (15 octobre 2026). Le maillage en C est donc probablement le plus
+   juste ; ce n'est pas démontré, faute de référence (données NASA TMR inaccessibles depuis
+   l'environnement de développement : pas de comparaison TMR, validation partielle). Frontières
    périodiques (`[mesh] periodic`) : maillages rectangle, multi-blocs et pavé seulement (et
    faces z d'une extrusion) ; pour un maillage importé (Gmsh, SU2), en O, en triangles ou
    hybride, la clé est ignorée avec un avertissement.

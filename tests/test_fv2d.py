@@ -155,6 +155,13 @@ def test_forces_settled_guard():
     # passage par un extremum : les deux bouts de la fenêtre se rejoignent, pas le milieu
     bump = [base * (1 + 1e-2 * np.sin(np.pi * k / 20)) for k in range(41)]
     assert np.allclose(bump[-1], bump[20]) and not _forces_settled(bump, 1e-4, 20)
+    # traînée cachée par la portance (profil, C_l ≈ 35 C_d) : 0.2 % de dérive de la traînée
+    # n'est que 6e-5 de la norme (maillage en C, SIMPLEC : « convergé » à 0.8 % près)
+    foil = [np.array([[0.0123 * (1 + 2e-3 * 0.99 ** k), 0.4244]]) for k in range(101)]
+    assert not _forces_settled(foil, 1e-4, 100)
+    # calcul long qui dérive lentement : la fenêtre suit (n/5)
+    slow = [base * (1 + 0.05 * 0.999 ** k) for k in range(6001)]
+    assert not _forces_settled(slow[:4001], 1e-4, 100)
 
 
 def test_nonorthogonal_mesh_residuals_converge():
