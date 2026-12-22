@@ -301,7 +301,7 @@ _SOLVER_CASE = {
 }
 _SOLVER_DOC = {
     # incompressible (fv2d/solver.py, Settings)
-    "algorithm": "SIMPLE | SIMPLEC (défaut) | coupled",
+    "algorithm": "stationnaire : auto (défaut : couplé en 2D, SIMPLEC en 3D, avec flottabilité ou transition, sur carte graphique, au-delà de 100 000 mailles ou si le couplé diverge) | coupled | SIMPLEC | SIMPLE",
     "relax_U": "sous-relaxation de la vitesse (défaut auto)",
     "relax_p": "sous-relaxation de la pression (défaut 1)",
     "relax_turb": "sous-relaxation de la turbulence (défaut 0.8)",
@@ -818,7 +818,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         for k in ("max_co", "pseudo_cfl", "pseudo_dt", "max_dt"):
             V.num("solver", sc, k, gt=0)
         V.num("solver", sc, "fmg_levels", ge=0, integer=True)
-        V.choice("solver", sc, "algorithm", ("SIMPLE", "SIMPLEC", "coupled"))
+        V.choice("solver", sc, "algorithm", ("auto", "SIMPLE", "SIMPLEC", "coupled"))
         V.choice("solver", sc, "wall_treatment", ("resolved", "wall_function"), lower=False)
         for k in ("convection_U", "convection_turb", "convection_T"):
             V.choice("solver", sc, k, ("upwind", "linearUpwind", "linearUpwindLimited"),
@@ -1080,7 +1080,7 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True) -> list[
         sc = cfg.get("solver") if isinstance(cfg.get("solver"), dict) else {}
         if (mesh_type == CGRID and kind == INC and not mesh_only and sc
                 and str(sc.get("mode", "steady")).lower() == "steady"
-                and str(sc.get("algorithm", "SIMPLEC")).lower() != "coupled"):
+                and str(sc.get("algorithm", "auto")).lower() in ("simple", "simplec")):
             c.warnings.append("Maillage en C : SIMPLE / SIMPLEC y convergent très lentement "
                               "(vitesse freinée dans les mailles très minces du sillage). "
                               "Conseil : [solver] algorithm = \"coupled\" (NACA 0012, "

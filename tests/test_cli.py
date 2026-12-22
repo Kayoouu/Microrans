@@ -172,6 +172,7 @@ U = [1.0, 0.0]
 [boundary.walls]
 type = "wall"
 [solver]
+algorithm = "SIMPLEC"
 max_iter = 1000000
 tol = 1e-30
 """)

@@ -176,9 +176,10 @@ voisines. `upwind` : valeur de la cellule amont (robuste, précision d'ordre 1, 
 robuste sur maillage déformé). `[solver] convection_U`.
 
 **SIMPLE, SIMPLEC, couplé** — algorithmes qui résolvent ensemble vitesse et pression en
-stationnaire : SIMPLE et SIMPLEC (défaut) les résolvent l'un après l'autre et corrigent ;
-couplé (`algorithm = "coupled"`) les résout en un seul système : beaucoup moins
-d'itérations, nombre presque indépendant de la taille du maillage. Sur les cas mesurés
+stationnaire : SIMPLE et SIMPLEC les résolvent l'un après l'autre et corrigent ; couplé
+(`algorithm = "coupled"`) les résout en un seul système : beaucoup moins d'itérations,
+nombre presque indépendant de la taille du maillage. Par défaut (`"auto"`) : couplé en 2D,
+SIMPLEC en 3D, avec flottabilité ou transition. Sur les cas mesurés
 (README, § 5.5), il est 1,4 à 27 fois plus rapide, sauf pour la transition SST-γ et la
 convection naturelle où il est un peu plus lent ; mémoire mesurée de 0,3 Go
 (16 000 cellules) à 1,65 Go (160 000 cellules).

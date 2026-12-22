@@ -24,10 +24,14 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [x] S1 **Relaxation locale de la turbulence** (`relax_turb_cfl`, C26) + garde-fou
       `forces_check` par composante (C27) : fait le 22. Reste : 4e niveau de l'étude O / C
       (131 000 et 196 000 mailles, machine calme) ; durées du tableau § 5.5 à remesurer.
-- [ ] S1b `algorithm = "auto"` (en cours) : couplé en 2D jusqu'à ~100 000 mailles, SIMPLEC si
-      transition, flottabilité, 3D, carte graphique ; **repli sur SIMPLEC si le couplé
-      diverge** (cylindre hybride SST Re 1e5 : diverge à l'it 3 à relax_U = 1 ; à 0.9 tient,
-      mais 4 s / it, refactorisé à chaque itération).
+- [x] S1b `algorithm = "auto"` : couplé en 2D jusqu'à 100 000 mailles, SIMPLEC si transition,
+      flottabilité, 3D, carte graphique ; repli sur SIMPLEC si le couplé diverge ; pas de
+      pseudo-temps h/u_τ en canal périodique SA.
+- [ ] S1c **C33, mailleur (résultat faux silencieux)** : dans un grand domaine, la taille
+      demandée sur un petit corps n'est pas vue (triangles / hybride) : NACA 2412 à 200 cordes,
+      C_d +45 %. Correction prête dans scratchpad `mail/` (points de départ par blocs, `h_min`
+      mesuré sur les corps) ; il faut AUSSI des points serrés au nez (cosinus ou courbure) :
+      0.01417 → 0.01102 (maillage en O : 0.01135).
 - [x] S2 Critères d'arrêt : compressible (C30), `--continue` (C31), sauvegarde auto (C32), U21.
 - [x] S2a Profils et sondes (C28, agent B) : points intérieurs perdus, valeurs sur les faces.
 - [x] S2b Gradient axisymétrique dans le plan méridien (C29) : sphère 5 fois plus précise.

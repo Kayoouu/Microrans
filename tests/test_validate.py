@@ -159,7 +159,7 @@ _BAD = [
     (_set(("physics", "angle_of_attack"), "dix"), "[physics] angle_of_attack = 'dix' : nombre "
                                                   "attendu"),
     (_set(("solver", "algorithm"), "PISO"), "[solver] algorithm = 'PISO' inconnu. Choix : "
-                                            "SIMPLE, SIMPLEC, coupled"),
+                                            "auto, SIMPLE, SIMPLEC, coupled"),
     (_set(("solver", "convection_U"), "linearupwind"), "vouliez-vous dire « linearUpwind » ?"),
     (_set(("physics", "model_options"), {"ft3": True}), "option inconnue pour le modèle"),
     (_pop(("boundary", "lid", "type")), "[boundary.lid] type manquant"),

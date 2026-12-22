@@ -39,8 +39,9 @@ def test_coarsen_config():
 
 
 def test_fmg_same_solution_fewer_fine_iterations(tmp_path):
-    ref = run_case(_cavity(64), out_dir=tmp_path / "a", verbose=False, plot=False)
     cfg = _cavity(64)
+    cfg["solver"]["algorithm"] = "SIMPLEC"          # couplé : 15 itérations, rien à gagner
+    ref = run_case(cfg, out_dir=tmp_path / "a", verbose=False, plot=False)
     cfg["solver"]["fmg_levels"] = 2
     s = run_case(cfg, out_dir=tmp_path / "b", verbose=False, plot=False)
     assert [lv["n_cells"] for lv in s["fmg"]["levels"]] == [256, 1024]

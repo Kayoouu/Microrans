@@ -133,6 +133,9 @@ flux aux faces, niveaux de temps de BDF2/AB2, Δt adaptatif, historique ; en com
 stationnaire, aussi le pilotage du CFL implicite, le limiteur gelé et la circulation du
 tourbillon de champ lointain) : un calcul interrompu puis repris donne un résultat
 identique au bit près (tests ; campagne 7 de `docs/audit_utilisateur.md` sur les exemples).
+Seule exception, le solveur **couplé** : sa factorisation, réutilisée d'une itération à
+l'autre, n'est pas sauvegardée ; NACA 0012 coupé à 20 itérations sur 40 : C_d à 1.3e-6 près
+(écart relatif), vitesses à 4e-5 au plus, et même solution une fois convergé.
 Si les réglages du solveur compressible ou l'écoulement amont changent à la reprise, le
 pilotage du CFL repart de zéro (comme un nouveau calcul). Sur un
 **autre maillage**, les champs sont interpolés (comme `mapFields` d'OpenFOAM) : cavité 128²
@@ -273,7 +276,7 @@ scalars = { c = 1.0 }      # valeur imposée (défaut 0 en entrée, flux nul ail
 restart = "results/grossier/checkpoint.npz"   # optionnel : repartir d'un calcul
 [solver]
 mode = "transient"         # steady | transient
-algorithm = "SIMPLEC"      # stationnaire : SIMPLEC | SIMPLE | coupled (couplé, § 5.5)
+algorithm = "auto"         # stationnaire : auto (§ 5.5) | coupled | SIMPLEC | SIMPLE
 time_scheme = "auto"       # auto | euler | backward | crankNicolson | rk1..rk4 | ab2
 dt = 0.01
 t_end = 10.0
@@ -456,7 +459,8 @@ deux côtés, écart affiché). Sélection d'un matériel Intel précis : `backe
 
 ### 5.4 Autres choix
 
-- **Stationnaire** : SIMPLEC (relaxation U auto 0.9 / 0.7 selon la non-orthogonalité),
+- **Stationnaire** : couplé ou SIMPLEC, choisi automatiquement (§ 5.5 ; SIMPLEC :
+  relaxation U auto 0.9 / 0.7 selon la non-orthogonalité),
   tolérance de pression relâchée (0.01) ; arrêt sur les résidus normalisés (`tol`),
   accepté seulement si chaque composante de l'effort de chaque paroi est restée à
   `forces_check` = 1e-4 près (relatif) de sa valeur sur les 100 dernières itérations, ou sur
@@ -572,9 +576,40 @@ avec les réglages des exemples : NACA 109 → 65, plaque plane SA 181 → 79, t
   (SIMPLEC 153 / 1.6 s), 10⁶ (96²) 120 it. / 10.3 s (SIMPLEC 124 / 5.1 s).
 - **Mémoire** : factorisation LU, ~1 Go pour 100 000 cellules ; comparable à SIMPLEC
   jusqu'à ~40 000 cellules, au-delà plus gourmand.
-- **Défaut** : SIMPLEC reste l'algorithme par défaut (validé depuis plus longtemps,
-  compatible cartes graphiques) ; le couplé est **conseillé pour le laminaire et le
-  turbulent sans transition**.
+- **Défaut** (`algorithm = "auto"`, depuis le 22 décembre 2026 ; avant : SIMPLEC) : couplé
+  en 2D ; SIMPLEC en 3D, sur carte graphique, avec flottabilité ou transition, au-delà de
+  100 000 mailles, ou si `relax_p` est imposé. Le journal et `summary.json` disent lequel a
+  servi et pourquoi. **Si le couplé diverge, le calcul repart de l'état initial avec
+  SIMPLEC** (demandé explicitement, il signale la divergence sans la contourner).
+
+Comparaison qui fonde ce choix (22 décembre 2026, 17 cas, réglages des exemples, calculs
+faits l'un après l'autre sur une machine partagée : rapports de durée indicatifs) :
+
+| Cas | Cellules | SIMPLEC (it.) | Couplé (it.) | Durée SIMPLEC / couplé |
+|---|---:|---:|---:|---:|
+| Cavité Re = 100 | 4 096 | 416 | 15 | 16 |
+| Cylindre Re = 20 en O / triangles / hybride | 6 144 / 20 507 / 21 393 | 246 / 1 362 / 1 566 | 27 / 35 / 31 | 4.8 / 10 / 14 |
+| Profil et volet Re = 100 (`mesh_naca_multi`) | 17 880 | 2 142 | 39 | 22 |
+| Sphère, tuyau chauffé, éolienne, filtre poreux | 2 880 à 7 200 | 139 à 225 | 18 à 28 | 3.2 à 6.2 |
+| Mélange (scalaires), sang (Carreau) | 5 120, 2 400 | 201, 125 | 84, 33 | 2.4, 2.7 |
+| NACA 0012 SA, plaque SA | 8 192, 7 168 | 664, 446 | 65, 79 | 4.8, 3.2 |
+| Tuyau turbulent SST | 128 | 3 062 | 184 | 14 |
+| Plaque SST, lois de paroi | 2 688 | 231 | 171 | **0.7** |
+| Convection naturelle Ra = 10⁵ (SIMPLEC choisi) | 2 304 | 99 | 79 | **0.9** |
+| Cylindre hybride SST, Re = 10⁵ | 21 393 | non convergé | **diverge à la 3e** → SIMPLEC | — |
+
+Efforts des deux algorithmes, une fois convergés : écart de 3e-5 au plus. Avec les lois de
+paroi le couplé reste choisi : 3 s de plus sur la plaque, mais 147 et 367 itérations sur un
+canal périodique (Re_τ = 2 000, SA et SST) où SIMPLEC n'a pas convergé en 3 000. Le démarrage
+multigrille (`fmg_levels = 2`) reste utile : NACA 0012 SA 65 → 42 itérations (15.4 → 8.9 s),
+plaque SA 79 → 50 (10.7 → 8.5 s), cylindre Re = 20 sans gain.
+
+**Canal ou tuyau périodique poussé par une force de volume, avec Spalart-Allmaras** : le couplé
+seul tourne en rond dès Re_τ = 1 000 parois résolues (résidu 6e-3 après 1 500 itérations), et
+SIMPLEC n'y a pas convergé en 800. `"auto"` ajoute alors un pas de pseudo-temps d'une
+demi-hauteur divisée par u_τ (`pseudo_dt`, affiché dans le journal), sauf si `relax_U`,
+`pseudo_dt` ou `pseudo_cfl` est imposé : 165 à 337 itérations de Re_τ = 180 à 5 000 ; pas
+convergé en 600 à Re_τ = 20 000. Les autres modèles convergent sans (150 à 760 itérations).
 
 ### 5.6 Écoulements compressibles (`[physics] compressible = true`)
 
@@ -972,7 +1007,7 @@ redonne l'ancien fichier texte, identique octet pour octet.
 6. **Maillages** : triangles purs → traînée 3.6 % plus forte que l'hybride à tailles égales ;
    DistMesh lent au-delà de ~15 000 cellules. **Maillage en C** (`type = "cgrid"`,
    expérimental) : profils à bord de fuite fermé ou pointu seulement ; **prendre
-   `algorithm = "coupled"`** (avertissement sinon). Jusqu'au 22 décembre 2026, il ne
+   `algorithm = "coupled"`** (choisi par défaut ; avertissement avec SIMPLEC). Jusqu'au 22 décembre 2026, il ne
    convergeait pas (« NON CONVERGÉ » après 10 000 itérations) : la sous-relaxation bloquait la
    turbulence dans les mailles de 4e-5 corde du sillage (§ 5.4). Depuis, NACA 0012, α = 4°,
    Re = 1e6, SA, R = 30, résidus à 1e-9 en 71 / 113 / 98 itérations (SIMPLEC, 12 288 cellules :

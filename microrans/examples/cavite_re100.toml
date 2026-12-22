@@ -24,8 +24,7 @@ type = "wall"
 
 [solver]
 mode = "steady"
-algorithm = "SIMPLEC"
-relax_U = 0.9
+algorithm = "auto"         # couplé pression-vitesse ici : 15 itérations (SIMPLEC : 416)
 max_iter = 2000
 tol = 1e-6
 

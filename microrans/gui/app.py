@@ -789,8 +789,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(box)
         self.box_steady, f = _form("Stationnaire : SIMPLE / SIMPLEC / couplé")
         f.addRow("Algorithme", B.combo(("solver", "algorithm"), [
-            ("SIMPLEC", "SIMPLEC (recommandé)"), ("SIMPLE", "SIMPLE"),
-            ("coupled", "Couplé pression-vitesse (CPU)")], "SIMPLEC"))
+            ("auto", "Automatique (recommandé)"), ("coupled", "Couplé pression-vitesse (CPU)"),
+            ("SIMPLEC", "SIMPLEC"), ("SIMPLE", "SIMPLE")], "auto"))
         f.addRow(_note("Couplé : vitesse et pression résolues ensemble. Mesuré : 2 à 27 fois "
                        "plus rapide en laminaire (plus le maillage est fin, plus le gain est "
                        "grand), 1,4 à 5 fois en turbulent ; plus lent en transition (SST-γ), "
@@ -2634,6 +2634,9 @@ class MainWindow(QMainWindow):
         self._start(job, self._run_done, "Calcul en cours…", self._on_progress)
 
     def _on_progress(self, rec):
+        if self.history and rec.get("iteration", 0) and \
+                rec["iteration"] <= self.history[-1].get("iteration", 0):
+            self.history.clear()              # repli du couplé sur SIMPLEC : calcul repris au début
         self.history.append(rec)
         steady, max_iter, t_end = self._run_meta
         self.progress.setRange(0, 1000)

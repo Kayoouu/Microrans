@@ -103,6 +103,8 @@ def test_cgrid_with_segregated_solver_warns():
     from microrans.mesh2d.builder import load_config
     c = copy.deepcopy(load_config(examples_dir() / "naca0012_sa.toml"))
     c["mesh"].update(type="cgrid", n_wake=16)
+    assert check_case(c) == []                                   # "auto" : couplé
+    c["solver"]["algorithm"] = "SIMPLEC"
     assert any('algorithm = "coupled"' in w for w in check_case(c))
     c["solver"]["algorithm"] = "coupled"
     assert check_case(c) == []

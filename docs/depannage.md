@@ -174,10 +174,12 @@ code de sortie vaut 1.
    l'interface).
 2. Si les résidus baissent encore : continuer avec `--continue` ou « Continuer le calcul
    précédent », qui ajoutent `max_iter` itérations.
-3. Si les résidus baissent lentement : essayer l'algorithme couplé
-   (`[solver] algorithm = "coupled"`). Mesuré sur les exemples (README, § 5.5) : 2 à 27 fois
-   moins de temps, sauf pour la transition SST-γ et la convection naturelle, où il est un
-   peu plus lent.
+3. Si les résidus baissent lentement : regarder la ligne « Algorithme » en tête du calcul. Avec
+   SIMPLEC en 2D (demandé dans un ancien fichier de cas), passer à `[solver] algorithm =
+   "auto"` ou `"coupled"` : mesuré sur les exemples (README, § 5.5), 2 à 27 fois moins de
+   temps, sauf pour la transition SST-γ et la convection naturelle, où il est un peu plus
+   lent. « le solveur couplé a divergé… reprise… avec SIMPLEC » : repli automatique, le
+   résultat est celui de SIMPLEC ; si les deux divergent, voir § 2.
 4. Si les résidus stagnent ou oscillent sans baisser, l'écoulement réel est peut-être
    instationnaire : essayer `mode = "transient"`. L'inverse n'est pas vrai : un calcul
    stationnaire peut converger alors que l'écoulement réel est instationnaire (§ 4).

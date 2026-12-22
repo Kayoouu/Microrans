@@ -188,7 +188,7 @@ def _cyl_cfg(dim, alpha=0.0, nz=1, **extra):
            "boundary": {"cylinder": {"type": "wall"},
                         "farfield": {"type": "farfield", "U": [1.0, 0.0] + z}},
            "initial": {"U": [1.0, 0.0] + z},
-           "solver": {"max_iter": 400, "tol": 1e-8},
+           "solver": {"max_iter": 400, "tol": 1e-8, "algorithm": "SIMPLEC"},   # celui du 3D
            "output": {"probes": [[2.0, 0.3] + [0.25] * (dim - 2)], "moment_center": [0.25, 0.0],
                       "lines": [{"name": "wake", "start": [0.6, 0.0] + [0.25] * (dim - 2),
                                  "end": [4.0, 0.0] + [0.25] * (dim - 2), "n": 10}]}}

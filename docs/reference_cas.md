@@ -407,7 +407,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | Clé | Signification | Défaut (incompressible) | Défaut (compressible) | S'applique à |
 |---|---|---|---|---|
 | `adjust_dt` | pas de temps adaptatif (défaut false) | false |  | incompressible seulement |
-| `algorithm` | SIMPLE \| SIMPLEC (défaut) \| coupled | `SIMPLEC` |  | incompressible seulement |
+| `algorithm` | stationnaire : auto (défaut : couplé en 2D, SIMPLEC en 3D, avec flottabilité ou transition, sur carte graphique, au-delà de 100 000 mailles ou si le couplé diverge) \| coupled \| SIMPLEC \| SIMPLE | `auto` |  | incompressible seulement |
 | `backend` | cpu (défaut) \| cuda \| rocm \| intel | `cpu` |  | incompressible seulement |
 | `cfl` | nombre CFL |  | 0.8 | compressible seulement |
 | `cfl_adapt` | implicite : réduction du CFL si le résidu croît |  | 1.2 | compressible seulement |

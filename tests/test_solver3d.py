@@ -97,7 +97,8 @@ def test_periodic_turbulent_channel_3d_identical_to_2d(model):
         z = (0.0,) * (m.dim - 2)
         S = Solver2D(m, 1 / re_tau, walls, model=model, body_force=(1.0, 0.0) + z,
                      initial_U=(15.0, 0.0) + z,
-                     turbulence_inflow={"intensity": 0.05, "viscosity_ratio": 50.0})
+                     turbulence_inflow={"intensity": 0.05, "viscosity_ratio": 50.0},
+                     settings=Settings(algorithm="SIMPLEC"))      # celui du 3D
         assert S.run_steady(max_iter=4000, tol=1e-6)
         ub.append(np.sum(S.U[:, 0] * m.cell_volumes) / np.sum(m.cell_volumes))
     assert ub[1] == pytest.approx(ub[0], rel=1e-5)      # mesuré : 1.9e-7 (sa), 3.0e-6
@@ -141,7 +142,7 @@ def _pair(m2, bcs2, nu):
                 if "U" in v:
                     v["U"] = list(v["U"]) + [0.0]
             bcs["back"] = bcs["front"] = {"type": "symmetry"}
-        S = Solver2D(m, nu, bcs, settings=Settings(max_iter=3000, tol=1e-7))
+        S = Solver2D(m, nu, bcs, settings=Settings(max_iter=3000, tol=1e-7, algorithm="SIMPLEC"))
         S.run_steady()
         out.append(S)
     return out

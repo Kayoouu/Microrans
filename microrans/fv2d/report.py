@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 MODES = {"steady": "stationnaire", "transient": "instationnaire"}
+ALGORITHMS = {"COUPLED": "couplé pression-vitesse", "SIMPLEC": "SIMPLEC", "SIMPLE": "SIMPLE"}
 MODELS = {"laminar": "laminaire", "sa": "Spalart-Allmaras", "ke": "k-ε", "kw": "k-ω",
           "sst": "k-ω SST", "sst_gamma": "k-ω SST + transition γ", "euler": "Euler (non "
           "visqueux)"}
@@ -15,7 +16,7 @@ _DONE = {"mode", "model", "n_cells", "axisymmetric", "nu", "reference_velocity",
          "dynamic_pressure", "final_residuals", "time", "steps", "steps_this_run",
          "totals_initial", "totals_final", "viscosity", "porous", "actuator_disks", "scalars",
          "probes", "lines", "animation", "restart", "fmg", "warnings", "dimension",
-         "reference_area"}
+         "reference_area", "algorithm", "algorithm_choice"}
 
 
 def quality_text(mesh) -> list[str]:

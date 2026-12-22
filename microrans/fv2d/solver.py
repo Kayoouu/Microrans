@@ -45,7 +45,7 @@ poussée (et couple, avec swirl) répartie dans une zone mince (hélice, éolien
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -105,7 +105,9 @@ def canonical_time_scheme(name: str) -> str:
 @dataclass
 class Settings:
     """Paramètres numériques (valeurs par défaut raisonnables pour débuter)."""
-    algorithm: str = "SIMPLEC"            # SIMPLE | SIMPLEC | coupled (stationnaire)
+    # auto (couplé en 2D sauf exceptions, voir _choose_algorithm) | SIMPLE | SIMPLEC | coupled
+    # (stationnaire ; sans effet en instationnaire)
+    algorithm: str = "auto"
     relax_U: float | None = None          # None = auto : 0.9 (maillage ~orthogonal) / 0.7 ;
                                           # couplé : 1 (0.9 avec flottabilité)
     relax_p: float = 1.0                  # SIMPLE : ~0.3 ; SIMPLEC : 1
@@ -181,6 +183,19 @@ class Settings:
     # implicite) ; sans limiteur : résidus à 1e-12, stable sur les 5 cas de
     # tools/validation/nonorth_limiteur.py (jusqu'à 78°).
     nonorth_limit: float = 1.0
+
+
+# algorithm = "auto" : au-delà, SIMPLEC (factorisation LU : ~1 Go à 100 000 cellules)
+AUTO_COUPLED_MAX = 100_000
+
+
+def _copy_fields(v):
+    """Copie d'un champ, d'un dictionnaire de champs ou d'une liste ; None : autre chose."""
+    if isinstance(v, np.ndarray):
+        return v.copy()
+    if isinstance(v, dict) and all(isinstance(x, np.ndarray) for x in v.values()):
+        return {k: x.copy() for k, x in v.items()}
+    return list(v) if isinstance(v, list) else None
 
 
 def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = False) -> bool:
@@ -510,7 +525,7 @@ class Solver2D:
         self.nu = float(nu)
         self.nu_lam = self.nu                 # viscosité moléculaire (champ si non newtonien)
         self.rheology = None
-        self.settings = settings or Settings()
+        self.settings = replace(settings) if settings else Settings()      # copie : complétés
         self.scalar_specs = self._scalar_specs(scalars or {})
         # rotation propre : u_θ transportée comme un scalaire particulier (même stockage :
         # reprise, historique, sondes, moyennes et animations sans code supplémentaire)
@@ -575,10 +590,19 @@ class Solver2D:
         fvm = self.fvm
         self.backend, self.xp = fvm.backend, fvm.xp
         xp = self.xp
+        self.algorithm_choice = None              # choix automatique : raison, repli
+        self._it_now = 0
+        if self.settings.algorithm.lower() == "auto":
+            self.settings.algorithm, self.algorithm_choice = self._choose_algorithm(
+                canonical_name(model))
         if self.settings.algorithm.upper() == "COUPLED" and self.backend.is_gpu:
             raise ValueError("[solver] algorithm = \"coupled\" : CPU seulement (backend = "
                              "\"cpu\") ; sur carte graphique, utiliser SIMPLEC.")
-        if self.settings.relax_U is None:
+        self._auto_relax_U = self.settings.relax_U is None
+        self._auto_pseudo_dt = False
+        if self.algorithm_choice and self.settings.algorithm == "coupled":
+            self._choose_pseudo_dt(canonical_name(model), boundaries)
+        if self._auto_relax_U:
             if self.settings.algorithm.upper() == "COUPLED":
                 # couplé : la solution ne dépend pas de relax_U (voir coupled.py) ; 1
                 # converge le plus vite sur les cas d'exemple, sauf avec la flottabilité
@@ -587,10 +611,7 @@ class Solver2D:
                 buoyant = self.energy is not None and bool(self.energy.get("beta"))
                 self.settings.relax_U = 0.9 if buoyant else 1.0
             else:
-                # SIMPLEC à 0.9 peut diverger sur maillage très non orthogonal (triangles,
-                # hybride)
-                nonorth = mesh.quality()["non_orthogonality_max_deg"]
-                self.settings.relax_U = 0.9 if nonorth < 30.0 else 0.7
+                self.settings.relax_U = self._segregated_relax_U()
         kindU_h, U_fixed_h, kindP_h = self._setup_bc()
         self.U_ref, self.U_ref_source, self.U_ref_warning = choose_reference_velocity(
             reference_velocity, mesh, boundaries, self.axisymmetric)
@@ -1672,8 +1693,81 @@ class Solver2D:
         self.update_nut()
 
     # ------------------------------------------------------------------ stationnaire
+    def _segregated_relax_U(self) -> float:
+        """SIMPLEC à 0.9 peut diverger sur maillage très non orthogonal (triangles, hybride)."""
+        return 0.9 if self.mesh.quality()["non_orthogonality_max_deg"] < 30.0 else 0.7
+
+    def _choose_algorithm(self, model: str) -> tuple[str, str]:
+        """[solver] algorithm = "auto" : (algorithme, raison). Couplé en 2D : même solution
+        que SIMPLEC, 2 à 16 fois plus rapide sur 14 des 17 cas comparés (README, § 5.5) ;
+        SIMPLEC là où il n'apporte rien (flottabilité, transition) ou n'existe pas."""
+        for reason, on in (
+                ("3D", self.dim == 3), ("carte graphique", self.backend.is_gpu),
+                ("transition", model == "sst_gamma"),
+                ("flottabilité", self.energy is not None and bool(self.energy.get("beta"))),
+                ("relax_p imposé", self.settings.relax_p != Settings.relax_p),
+                (f"plus de {AUTO_COUPLED_MAX} mailles", self.fvm.nc > AUTO_COUPLED_MAX)):
+            if on:
+                return "SIMPLEC", f"automatique : {reason}"
+        return "coupled", "automatique"
+
+    def _choose_pseudo_dt(self, model: str, boundaries: dict) -> None:
+        """Canal ou tuyau poussé par une force de volume f, Spalart-Allmaras : à ν_t figée, le
+        couplé donne d'un coup la vitesse d'équilibre, ν_t la suit avec retard, et le calcul
+        tourne en rond dès Re_τ = 1000 (résidu 6e-3 après 1 500 itérations ; SIMPLEC : pas
+        convergé en 800). Un pas de pseudo-temps d'une demi-hauteur h / u_τ (h = V / A_paroi,
+        u_τ² = f h) converge en 165 à 337 itérations de Re_τ = 180 à 5 000, quelle que soit la
+        maille en x. Autres modèles : convergent sans (150 à 760 itérations)."""
+        s = self.settings
+        if (model != "sa" or callable(self.body_force) or s.pseudo_dt or s.pseudo_cfl
+                or s.relax_U is not None):
+            return
+        f = float(np.linalg.norm(np.asarray(self.body_force, float)))
+        wall = [p for p in self.mesh.patches
+                if str(boundaries.get(p.name, {}).get("type", p.type)).lower() == "wall"]
+        area = sum(float(self.fvm.magSb[p.start - self.fvm.ni:][:p.size].sum()) for p in wall)
+        if f > 0 and area > 0:
+            s.pseudo_dt = float(np.sqrt(self.fvm.V.sum() / (area * f)))
+            self._auto_pseudo_dt = True
+            self.algorithm_choice += (" ; pseudo-temps de pas h/u_τ = "
+                                      f"{s.pseudo_dt:.3g} : écoulement poussé par une force")
+
     def run_steady(self, max_iter=None, tol=None, verbose=False, log_every=50, callback=None,
                    probes=None):
+        """Calcul stationnaire. Couplé choisi par algorithm = "auto" : s'il diverge, reprise
+        depuis l'état initial avec SIMPLEC (cylindre hybride, SST, Re = 10⁵ : le couplé diverge
+        à la 3e itération, SIMPLEC tient). Couplé demandé explicitement : divergence signalée."""
+        args = dict(max_iter=max_iter, tol=tol, verbose=verbose, log_every=log_every,
+                    callback=callback, probes=probes)
+        if self.algorithm_choice is None or self.settings.algorithm != "coupled":
+            return self._run_steady(**args)
+        start = {k: c for k, v in self.__dict__.items() if (c := _copy_fields(v)) is not None}
+        t0 = time.perf_counter()
+        try:
+            return self._run_steady(**args)
+        except (FloatingPointError, RuntimeError, MemoryError) as e:    # LU : singulière, mémoire
+            n = self._it_now
+            what = "divergé" if isinstance(e, FloatingPointError) else f"échoué ({e})"
+        for k, v in start.items():
+            setattr(self, k, v)
+        self._coupled_lin = None
+        self.settings.algorithm = "SIMPLEC"
+        if self._auto_relax_U:
+            self.settings.relax_U = self._segregated_relax_U()
+        if self._auto_pseudo_dt:
+            self.settings.pseudo_dt = None
+        self.algorithm_choice = f"automatique : le couplé a {what} à l'itération {n}"
+        if verbose:
+            print(f"  le solveur couplé a {what} à l'itération {n} : reprise depuis l'état initial "
+                  f"avec SIMPLEC ([solver] algorithm = \"auto\")")
+        lost = time.perf_counter() - t0
+        try:
+            return self._run_steady(**args)
+        finally:
+            self.wall_time = getattr(self, "wall_time", 0.0) + lost
+
+    def _run_steady(self, max_iter=None, tol=None, verbose=False, log_every=50, callback=None,
+                    probes=None):
         xp = self.xp
         s = self.settings
         max_iter = max_iter or s.max_iter
@@ -1698,6 +1792,7 @@ class Solver2D:
         held = False                                  # arrêt sur les résidus retenu (message)
         for it in range(1, max_iter + 1):
             self.residuals_now = {}
+            self._it_now = self.iterations_total + it
             if s.pseudo_dt or s.pseudo_cfl:
                 # Pseudo-transitoire. La sous-relaxation implicite équivaut à un pas de
                 # pseudo-temps local ∝ V/a_P, donc ∝ Δy²/ν près des parois : convergence en
@@ -1737,6 +1832,8 @@ class Solver2D:
                     coupled_step(self, eqs, a0=a0)
                 else:
                     coupled_step(self, eqs, relax=s.relax_U)
+                if self._blown_up():         # avant la turbulence (matrice de NaN : erreur brute)
+                    raise FloatingPointError(_diverged(f"à l'itération {it}"))
             else:
                 pseudo = bool(s.pseudo_dt or s.pseudo_cfl)
                 self._pressure_correction(

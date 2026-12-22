@@ -11,14 +11,16 @@ from microrans.fv2d.restart import load_checkpoint, save_checkpoint
 from microrans.mesh2d import rectangle_mesh
 
 
-def _cavity(n=16, scheme="backward", model="laminar", energy=None, adjust=False):
+def _cavity(n=16, scheme="backward", model="laminar", energy=None, adjust=False,
+            algorithm="SIMPLEC"):
     m = rectangle_mesh(0, 1, 0, 1, n, n, names={"left": "walls", "right": "walls",
                                                 "bottom": "walls", "top": "lid"})
     bc = {"lid": {"type": "wall", "U": [1.0, 0.0]}, "walls": {"type": "wall"}}
     if energy:
         bc["lid"]["T"], bc["walls"]["T"] = 1.0, 0.0
     return Solver2D(m, 0.01 if model == "laminar" else 1e-4, bc, model=model, energy=energy,
-                    settings=Settings(time_scheme=scheme, adjust_dt=adjust, max_co=0.8),
+                    settings=Settings(time_scheme=scheme, adjust_dt=adjust, max_co=0.8,
+                                      algorithm=algorithm),
                     reference_velocity=1.0)
 
 
@@ -62,6 +64,19 @@ def test_steady_restart_exact_and_history_continues(tmp_path):
     assert np.array_equal(a.U, c.U)
     assert c.iterations_total == a.iterations_total
     assert [h["iteration"] for h in c.history] == list(range(1, a.iterations + 1))
+
+
+def test_coupled_restart_same_solution(tmp_path):
+    """Couplé : la factorisation réutilisée n'est pas sauvegardée, donc reprise à la tolérance
+    du solveur linéaire près et non au bit près (README, § 3) ; même nombre d'itérations."""
+    a, b, c = (_cavity(24, algorithm="coupled") for _ in range(3))
+    a.run_steady(max_iter=14, tol=1e-30)
+    b.run_steady(max_iter=6, tol=1e-30)
+    save_checkpoint(b, tmp_path / "c.npz")
+    load_checkpoint(c, tmp_path / "c.npz")
+    c.run_steady(max_iter=8, tol=1e-30)
+    assert c.iterations_total == 14 and np.abs(a.U - c.U).max() < 1e-6
+    assert [h["iteration"] for h in c.history] == list(range(1, 15))
 
 
 def test_restart_does_not_bypass_the_forces_guard(tmp_path):
@@ -148,6 +163,7 @@ U = [1.0, 0.0]
 type = "wall"
 [solver]
 mode = "%s"
+algorithm = "SIMPLEC"
 max_iter = 40
 tol = 1e-12
 dt = 0.05

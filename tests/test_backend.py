@@ -17,7 +17,8 @@ register_fake_gpu()
 def _pair(build, run, **settings):
     out = {}
     for be in ("cpu", "fakegpu"):
-        s = build(Settings(backend=be, **settings))
+        # même algorithme des deux côtés (auto : couplé sur CPU, SIMPLEC sur carte graphique)
+        s = build(Settings(backend=be, algorithm="SIMPLEC", **settings))
         if be == "fakegpu":
             assert isinstance(s.U, DeviceArray) and isinstance(s.fvm.V, DeviceArray)
         with warnings.catch_warnings():

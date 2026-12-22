@@ -61,7 +61,7 @@ import numpy as np
 
 from ..mesh2d.builder import PRESETS, build_mesh, extrude_from
 from ..mesh2d.io import write_vtk
-from .report import MODES, quality_text
+from .report import ALGORITHMS, MODES, quality_text
 from .restart import load_checkpoint, save_checkpoint
 from .sampling import Sampler, TimeAverage, parse_points, write_lines
 from .solver import Settings, Solver2D, choose_reference_velocity
@@ -293,6 +293,9 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
         print(f"Cas {dim}D : {solver.mesh.n_cells} cellules, modèle {solver.model.label}, "
               f"ν = {solver.nu:.4g}, U_ref = {Uref:.4g} ({solver.U_ref_source}), "
               f"{MODES.get(mode, mode)}")
+        if mode == "steady":
+            print(f"Algorithme : {ALGORITHMS[solver.settings.algorithm.upper()]}"
+                  + (f" ({solver.algorithm_choice})" if solver.algorithm_choice else ""))
         print("\n".join(quality_text(solver.mesh)))
     t0 = time.perf_counter()
     summary = {"mode": mode, "model": solver.model_name, "n_cells": solver.mesh.n_cells,
@@ -348,6 +351,9 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
             return callback(s, n) if callback else None
         ok = solver.run_steady(verbose=verbose, log_every=sc.get("log_every", 100),
                                callback=cb_steady, probes=probe_rec if sampler else None)
+        summary["algorithm"] = solver.settings.algorithm
+        if solver.algorithm_choice:
+            summary["algorithm_choice"] = solver.algorithm_choice
         summary.update(converged=bool(ok), iterations=solver.iterations_total,
                        iterations_this_run=solver.iterations)
         hist = solver.history

@@ -3,6 +3,24 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-22 — Sprint, S1b : `algorithm = "auto"`
+
+- Comparaison SIMPLEC / couplé sur 17 cas (tableau README § 5.5) : 14 gains de 2.4 à 22,
+  lois de paroi 0.7, convection naturelle 0.9, cylindre hybride SST Re 1e5 : couplé diverge à
+  l'it 3 (relax_U = 1). SIMPLEC mené à convergence sur triangles / hybride / multi (1 362 /
+  1 566 / 2 142 it) : mêmes efforts à 1.6e-5 près.
+- Repli : copie de l'état initial, reprise avec SIMPLEC ; résultat identique au bit près au
+  SIMPLEC direct sur le vrai cas (hybride SST, 40 it).
+- Trouvé par la suite (24 échecs, tous examinés) : 23 tests supposaient SIMPLEC ; 1 vraie
+  faiblesse : canal périodique SA, couplé en cycle (résidu 6e-3 à 1 500 it dès Re_τ = 1 000).
+  `pseudo_cfl` : dépend de la maille en x → pas global h/u_τ : 165 à 337 it, Re_τ 180 à 5 000 ;
+  à 20 000, rien ne converge en 600 it (ni pas 5, 2, 1, 0.5).
+- Reprise en couplé : pas au bit près (factorisation non sauvegardée) : NACA C_d à 1.3e-6.
+- Multigrille avec le couplé : NACA 65 → 42 it, plaque SA 79 → 50.
+- Prototype d'interface (agent D) rendu : patch `scratchpad/patches/D_assistant.patch`, 4
+  captures envoyées à l'utilisateur ; NON intégré (décision de l'utilisateur). Son constat
+  « hybride C_d +50 % » a mené à C33 : un défaut du mailleur, pas du solveur.
+
 ## 2026-12-22 — Sprint, S2 : critères d'arrêt (C30 à C32, U21)
 
 - Agent A (compressible) : 4 causes de « convergé » à tort (voir C30). Intégré après relecture
