@@ -3,6 +3,27 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint, S1d : éventail du bord de fuite (C36)
+
+- Cause : `_normals(smooth=5)`, 5 passes sur n points : l'éventail du bord de fuite garde 5
+  rangées quel que soit n. Correction : passes = 0.005 n² (largeur 5 % des points) en O ; en
+  hybride, lissage jusqu'à 2 × `surface_angle` entre deux lignes (39° avant).
+- Arbitrages, avant → après : Re 100 (NACA 2412, 4°) C_l 0.287 → 0.248 (C : 0.246) ;
+  Re 1e6 (0012, 4°) 0.4324 / 0.01225 → 0.4243 / 0.01194 (C : 0.4250 / 0.01190) ; Re 2e6 (2412,
+  3°) hybride 0.5504 → 0.5417, raffiné 0.5406, O 0.5388 ; Re 6e6 (0012, 10°) O 1.0951 /
+  0.01334 → 1.0742 / 0.01265 (C : 1.0709 / 0.01230 ; CFL3D 1.0909 à M = 0.15).
+- **Transsonique : 0.3333 → 0.3524** (référence 0.3529). Le lot 30 avait « expliqué » l'écart
+  de 4.5 % par la géométrie de la référence et le seuil du limiteur, avec des mesures justes
+  mais toutes sur la même famille de maillage : les deux effets étaient amplifiés par le défaut
+  (4 % → 1.3 % ; 5 % → 0.15 %). Une « référence » lue dans un résumé (0.333) avait servi de
+  confirmation. À retenir : ne pas changer de référence pour retrouver son résultat ; tester une
+  autre famille de maillage d'abord.
+- Deux tests figeaient des valeurs de l'ancien maillage (l'un affirmait l'effet du limiteur) :
+  récrits. Suite : 2 échecs attendus au premier passage, tout passe au second.
+- NASA TMR : miroir public tmbwg.github.io (dépôt GitHub tmbwg/turbmodels) trouvé, mais hôtes et
+  ajout du dépôt refusés ici : à autoriser par l'utilisateur.
+- Outil : `suite.py -h` lançait pytest au lieu d'afficher l'aide : corrigé.
+
 ## 2026-12-22 — Sprint, S1c : mailleur (C33, C34, C35)
 
 - Départ : agent D, « hybride C_d +50 % » sur un NACA. Une cause supposée (pas constant au

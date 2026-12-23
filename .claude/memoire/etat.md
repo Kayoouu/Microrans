@@ -1,4 +1,4 @@
-# État du projet (mis à jour le 2026-12-22)
+# État du projet (mis à jour le 2026-12-23)
 
 ## Où on en est
 
@@ -8,7 +8,8 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- Lots du sprint (22 décembre ; détail : `journal.md`) : S1c mailleur (C33 à C35,
+- Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : S1d éventail du bord de fuite
+  (C36 : maillages en O et hybride) ; S1c mailleur (C33 à C35,
   `surface_angle`) ; S1b `algorithm = "auto"` ; S2 critères d'arrêt (C30 à C32) ; S2b gradient
   axisymétrique (C29) ; S2a profils et sondes (C28).
   Avant : **S1, relaxation locale de la turbulence** (2026-12-22, C26, C27) :
@@ -53,7 +54,7 @@
 | Calcul complet 10⁶ cellules, 10 it (E2, côte à côte) | 375 s → 195 s (préparation 254 s → 78 s) |
 | Distance à la paroi 2D, 490 000 cellules | 91 s → 2.7 s |
 | NACA 0012 Euler M = 0.8, exemple (venkat_k 0.3), résidus < 1e-8 | 192 × 64 : 452 it, 50 s ; 384 × 128 : 868 it, 409 s (avant, K 0.05 : 1 011 it / 112 s ; ~13 min) |
-| Même cas, C_l ; C_d (384 × 128, bord de fuite fermé) | 0.3333 ; 0.02178 (référence hp-DG lue dans un résumé : 0.333 ; 0.02135) |
+| Même cas après C36 (23 déc.), C_l ; C_d (384 × 128, bord de fuite fermé) | 0.3524 ; 0.02266 (référence atelier High-Order CFD, lue dans un extrait : 0.3529 ; 0.02275) ; ancien 0.3333 faux |
 
 Préparation 3D maintenant dominée par la construction du maillage (~35 s à 10⁶) ; un
 calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1.5 h.
@@ -107,9 +108,9 @@ calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1
   le 2026-10-14 (chiffres publiés à remesurer, G1 partie 2).
 
 - Un calcul = un cœur (BLAS limité à 1 fil depuis F1) ; SIMPLE lent sur maillages fins étirés.
-- NACA 0012 transsonique : ancien « −4.5 % » expliqué (référence d'une autre géométrie +
-  seuil du limiteur) ; restent C_d +2 % et une valeur citée de Vassberg & Jameson (≈ 0.347,
-  bord de fuite pointu) 3.7 % au-dessus, non vérifiable ici (articles bloqués par le proxy).
+- NACA 0012 transsonique : l'« explication » du lot 30 était fausse ; l'écart venait du maillage
+  en O (C36). Références lues seulement dans des extraits (articles bloqués par le proxy).
+- Profil en O : 256 mailles autour pour C_d à 0.5 % ; à 128 (exemples), +2.5 %.
 - Transition γ validée seulement sur plaques sans gradient de pression.
 - 3D : pas de mailleur général ni d'import 3D.
 

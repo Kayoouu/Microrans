@@ -30,10 +30,9 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [x] S1c Mailleur : tailles ignorées près d'un petit corps (C33 : hybride et petites zones de
       raffinement ; triangles purs autour d'un corps non touchés), courbure du corps
       (`surface_angle`), triangles plats au bord (C34), géométrie loin de l'origine (C35).
-- [ ] S1d **C36, maillage en O (résultat faux silencieux)** : éventail du sillage de 5 rangées
-      quel que soit n : C_l +16 % à Re = 100, C_d +5 % à Re 2e6. Lissage des normales ∝ n²
-      (essais : scratchpad `hyb/lisse.py`, `lisse_t.py`) ; remesurer exemples NACA, polaire, GCI,
-      transsonique, chiffres du README ; ellipse touchée aussi ; cylindre non.
+- [x] S1d **C36, éventail du bord de fuite** (résultat faux silencieux) : maillage en O et couches
+      hybrides ; O et C s'accordent (0.2 à 0.3 %) ; transsonique : C_l 0.3524 (réf. 0.3529) ;
+      chiffres du README remesurés. Reste : GCI du NACA en 4 niveaux si machine calme.
 - [ ] S1e Campagne `tools/audit/c18_invariances.py` (translation, rotation, miroir, échelle,
       vitesse) : écrite, à lancer sur tous les cas ; SIMPLEC : comparer à convergence.
 - [x] S2 Critères d'arrêt : compressible (C30), `--continue` (C31), sauvegarde auto (C32), U21.
@@ -63,7 +62,7 @@ des points d'audit : `docs/audit_utilisateur.md` ; campagnes à relancer après 
 Usages : TP, projets d'étudiants, études paramétriques 2D laminaire / RANS sur cas
 classiques. **Atteint quand** : un audit complet ne trouve plus aucun résultat faux
 silencieux, l'étude GCI (faite le 2026-10-09) et le maillage en C (fait du 10 au 12
-octobre ; comparaison NASA TMR impossible depuis l'environnement, écrite au README) sont
+octobre ; O et C réconciliés le 23 décembre, C36 ; NASA TMR : hôtes refusés par le réseau) sont
 faits. Côté
 utilisateur (je ne peux pas le faire) : publier une release, faire essayer l'exécutable
 Windows par un humain sur un vrai PC (jamais fait : la CI vérifie seulement qu'il démarre).

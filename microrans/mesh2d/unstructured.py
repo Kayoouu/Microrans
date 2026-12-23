@@ -17,7 +17,7 @@ from scipy.spatial import Delaunay
 from ..stop import check_stop
 from .geometry import Polygon, Shape, signed_area
 from .mesh import Mesh2D
-from .ogrid import _normals
+from .ogrid import _normals, fan_normals
 
 
 def surface_sizes(curve: np.ndarray, h_surface: float, angle: float, growth: float,
@@ -383,7 +383,10 @@ def inflation_layers(body: Shape, n_layers: int, first_height: float, ratio: flo
         surface_curve(body, h_surface, surface_angle, growth)
     if signed_area(curve) < 0:
         curve = curve[::-1]
-    nrm = _normals(curve, normal_smoothing)
+    # C36 : éventail du bord de fuite et des coins aussi fin que surface_angle le demande
+    # (5 passes : 39° entre deux lignes au bord de fuite, quel que soit le maillage)
+    nrm = fan_normals(curve, 2.0 * surface_angle) if surface_angle and not n_surface else \
+        _normals(curve, normal_smoothing)
     t = first_height * (ratio ** np.arange(n_layers + 1) - 1) / (ratio - 1) if ratio != 1 else \
         first_height * np.arange(n_layers + 1)
     return curve[:, None] + t[None, :, None] * nrm[:, None], float(t[-1])

@@ -76,6 +76,9 @@ def par_fichiers(copie, base, parties) -> tuple[int, str]:
 
 
 def main(args) -> int:
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
     parties = 1
     if args[:1] == ["--parties"]:
         parties, args = int(args[1]), args[2:]

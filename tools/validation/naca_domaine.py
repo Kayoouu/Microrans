@@ -3,10 +3,7 @@ du domaine (rayon R du champ lointain) sur C_l et C_d, maillage en O et maillage
 
 Maillage de l'exemple (128 mailles sur le profil, 1re maille 2e-5, 32 mailles de sillage en
 C) ; R = 30, 100, 300 avec 64, 70, 76 mailles radiales (même raison de progression, 1.22).
-Réglages du solveur de l'exemple sauf relax_turb = 0.5 (le maillage en C converge mieux :
-résidu de ν̃ 4.8e-5 à 3 000 itérations contre 8.8e-5 avec 0.8), sans arrêt sur les efforts :
-3 000 itérations, puis 3 000 de plus ; l'écart entre les deux relevés mesure l'erreur
-d'itération.
+Solveur couplé, résidus à 1e-9, sans arrêt sur les efforts.
 
     python tools/validation/naca_domaine.py <dossier> [R …]
     (variable d'environnement KINDS = "ogrid" ou "cgrid" : un seul des deux maillages)
@@ -35,21 +32,13 @@ KINDS = os.environ.get("KINDS", "ogrid cgrid").split()
 def run(kind, R):
     c = copy.deepcopy(load_config(examples_dir() / "naca0012_sa.toml"))
     c["mesh"].update(type=kind, farfield_radius=R, n_radial=N_RADIAL[R])
-    c["solver"].update(max_iter=3000, monitor_tol=None, tol=1e-12, relax_turb=0.5,
+    c["solver"].update(algorithm="coupled", max_iter=1000, monitor_tol=None, tol=1e-9,
                        log_every=100000)
     t0 = time.perf_counter()
-    s, solver = run_case(c, out_dir=OUT / f"{kind}_R{R:g}", verbose=False, plot=False,
-                         return_solver=True)
+    s = run_case(c, out_dir=OUT / f"{kind}_R{R:g}", verbose=False, plot=False)
     a = s["airfoil"]
-    first = {"Cd": a["Cd"], "Cl": a["Cl"], "Cd_pression": a["Cd_pressure"]}
-    f1 = solver.forces()["airfoil"]["total"].copy()
-    solver.run_steady(max_iter=3000)
-    f2 = solver.forces()["airfoil"]["total"]
-    # écoulement amont selon x (l'incidence est celle du profil) : C_d ∝ F_x, C_l ∝ F_y
-    second = {"Cd": a["Cd"] * float(f2[0] / f1[0]), "Cl": a["Cl"] * float(f2[1] / f1[1])}
-    last = solver.history[-1]
-    r = {"cellules": solver.mesh.n_cells, "it3000": first, "it6000": second,
-         "residus_6000": {k: float(v) for k, v in last.items() if k != "iteration"},
+    r = {"cellules": s["n_cells"], "Cd": a["Cd"], "Cl": a["Cl"], "Cd_pression": a["Cd_pressure"],
+         "converge": s["converged"], "iterations": s["iterations"],
          "temps_s": round(time.perf_counter() - t0, 1)}
     print(f"== {kind} R = {R:g} : {r}", flush=True)
     return r

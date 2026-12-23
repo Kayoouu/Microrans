@@ -16,10 +16,36 @@ def _normals(curve: np.ndarray, smooth: int = 5) -> np.ndarray:
     t = np.roll(curve, -1, axis=0) - np.roll(curve, 1, axis=0)
     t /= np.linalg.norm(t, axis=1)[:, None]
     n = np.column_stack([t[:, 1], -t[:, 0]])      # normale extérieure (contour CCW)
-    for _ in range(smooth):
+    return _smooth(n, smooth)
+
+
+def _smooth(n: np.ndarray, passes: int) -> np.ndarray:
+    for _ in range(passes):
         n = 0.25 * np.roll(n, 1, axis=0) + 0.5 * n + 0.25 * np.roll(n, -1, axis=0)
         n /= np.linalg.norm(n, axis=1)[:, None]
     return n
+
+
+def fan_smoothing(n: int) -> int:
+    """Passes de lissage des normales pour un contour de n points : largeur du lissage (écart
+    type √(passes / 2)) = 5 % des points, quel que soit n.
+
+    C36 : avec un nombre fixe de passes (5), l'éventail qui couvre le sillage d'un bord de fuite
+    comptait toujours 5 rangées de mailles ; raffiner ne réduisait pas l'erreur (NACA 2412,
+    Re = 100 : C_l 0.287 à 128 comme à 256 points, contre 0.246 en maillage en C)."""
+    return max(5, round(0.005 * n * n))
+
+
+def fan_normals(curve: np.ndarray, max_angle: float) -> np.ndarray:
+    """Normales lissées jusqu'à ce que deux lignes voisines fassent au plus `max_angle` degrés
+    (éventail d'un bord de fuite ou d'un coin) ; au moins 5 passes, au plus fan_smoothing(n)
+    (contour qui tourne déjà plus par point : le lissage n'y peut rien)."""
+    limit = np.cos(np.radians(max_angle))
+    nrm, done, most = _normals(curve, 5), 5, min(fan_smoothing(len(curve)), 20_000)
+    while done < most and np.min(np.sum(nrm * np.roll(nrm, -1, axis=0), axis=1)) < limit:
+        step = min(max(done // 8, 1), most - done)
+        nrm, done = _smooth(nrm, step), done + step
+    return nrm
 
 
 def geometric_layers(n: int, first: float, total: float) -> np.ndarray:
@@ -43,7 +69,7 @@ def geometric_layers(n: int, first: float, total: float) -> np.ndarray:
 def o_grid(body: Shape, n_around: int = 128, n_radial: int = 64, farfield_radius: float = 20.0,
            first_height: float = 1e-3, center=None, wall_name: str | None = None,
            farfield_name: str = "farfield", index_blend: float = 0.5,
-           normal_smoothing: int = 5, curve: np.ndarray | None = None) -> Mesh2D:
+           normal_smoothing: int | None = None, curve: np.ndarray | None = None) -> Mesh2D:
     """Maillage en O.
 
     farfield_radius : rayon absolu du cercle extérieur (centré sur le centre du corps).
@@ -52,6 +78,7 @@ def o_grid(body: Shape, n_around: int = 128, n_radial: int = 64, farfield_radius
         uniformément sur le cercle ; 0.5 évite que le resserrement des points du corps
         (bords d'attaque/de fuite d'un profil) se propage jusqu'au champ lointain et croise
         les normales extrudées.
+    normal_smoothing : passes de lissage des normales (défaut : fan_smoothing).
     """
     xb = np.asarray(curve, float) if curve is not None else body.boundary_curve(n=n_around)
     if signed_area(xb) < 0:
@@ -65,7 +92,7 @@ def o_grid(body: Shape, n_around: int = 128, n_radial: int = 64, farfield_radius
                          "(utiliser le maillage non structuré ou hybride).")
     theta = ang[0] + (1 - index_blend) * (ang - ang[0]) + index_blend * 2 * np.pi * np.arange(n) / n
     outer = c + farfield_radius * np.column_stack([np.cos(theta), np.sin(theta)])
-    nrm = _normals(xb, normal_smoothing)
+    nrm = _normals(xb, fan_smoothing(n) if normal_smoothing is None else normal_smoothing)
     L = np.linalg.norm(outer - xb, axis=1)
     eta = geometric_layers(n_radial, first_height / L.mean(), 1.0)
     blend = 3 * eta ** 2 - 2 * eta ** 3

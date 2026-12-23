@@ -324,13 +324,14 @@ def test_stop_on_residuals_waits_for_settled_forces(capsys):
 def test_monitor_tol_follows_slow_explicit_convergence():
     """monitor_tol en RK3 : la fenêtre fixe de 200 itérations, comparée à ses deux bouts,
     annonçait « convergé (efforts stabilisés) » à 1 100 itérations avec C_l à −2.5 % et C_d
-    à −3.1 % (48 × 16, M = 0.7, α = 4°, monitor_tol = 1e-3). Référence : résidus à 1e-9."""
+    à −3.1 % (48 × 16, M = 0.7, α = 4°, monitor_tol = 1e-3 ; maillage d'avant C36). Référence :
+    résidus à 1e-10 en implicite, 1e-9 en RK3 (même solution à 1e-7 près)."""
     S = _naca(48, 16, 0.7, 4.0, steady_scheme="rk3", cfl=2.0, tol=1e-30, monitor_tol=1e-3,
               max_iter=6000)
     assert S.run_steady() and S.converged == "forces"
     cd, cl = _cd_cl(S)
-    assert cl == pytest.approx(0.647929, rel=2e-3)
-    assert cd == pytest.approx(0.0308423, rel=2e-3)
+    assert cl == pytest.approx(0.645618, rel=2e-3)
+    assert cd == pytest.approx(0.0309442, rel=2e-3)
 
 
 def test_no_stop_during_first_order_phase():
@@ -562,11 +563,11 @@ def test_implicit_cfl_cap_kept_during_transonic_startup():
     assert max(s.history[-1][k] for k in ("rho", "rhoU", "rhoV", "rhoE")) < 1e-2
 
 
-def test_transonic_example_limiter_threshold_matches_unlimited_solution():
-    """Tâche #30 : NACA 0012, M = 0.8, 96 × 32. Avec le seuil de Venkatakrishnan par défaut
-    (K = 0.05), le limiteur agit hors du choc : C_l = 0.3139 en implicite, 0.3162 en RK3
-    (deux solutions stationnaires), contre 0.3308 sans limiteur. L'exemple utilise K = 0.3 :
-    même solution que sans limiteur (mesuré : 0.33076 / 0.33082 ; RK3 identique)."""
+def test_transonic_example_lift_independent_of_limiter_threshold():
+    """NACA 0012, M = 0.8, 96 × 32 : C_l = 0.3440 (exemple), 0.3441 sans limiteur, 0.3436 avec
+    le seuil de Venkatakrishnan par défaut (K = 0.05) ; 0.349 sur le maillage en C équivalent.
+    Avant C36 (bord de fuite du maillage en O couvert par 5 rangées de mailles) : 0.3308, et
+    0.3139 avec K = 0.05, écart attribué à tort au limiteur (tâche #30)."""
     from microrans.cli import examples_dir
     from microrans.fv2d.compressible_case import build_compressible_solver
     from microrans.mesh2d.builder import load_config
@@ -585,8 +586,8 @@ def test_transonic_example_limiter_threshold_matches_unlimited_solution():
     ex = load_config(examples_dir() / "compressible_naca0012_transsonique.toml")
     assert ex["solver"]["venkat_k"] == 0.3
     assert cl["exemple"] == pytest.approx(cl["sans limiteur"], abs=3e-4)
-    assert cl["sans limiteur"] == pytest.approx(0.3308, abs=5e-4)
-    assert cl["K = 0.05"] < 0.32
+    assert cl["sans limiteur"] == pytest.approx(0.3441, abs=5e-4)
+    assert cl["K = 0.05"] == pytest.approx(cl["sans limiteur"], abs=1e-3)
 
 
 def test_unphysical_state_gives_measured_tips(tmp_path):
