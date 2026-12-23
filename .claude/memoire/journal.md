@@ -3,6 +3,50 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint : C58 (k, ω, ε résolus partout ; départ de k-ε) et κ automatique
+
+- Point de départ : la borne de C56 avec « accord des gradients » (ci-dessous) faisait diverger k-ε au banc
+  et échouer k-ω à 96 mailles. Cinq variantes de borne (sans autre changement) : k-ε converge en 346
+  à 1 021 itérations vers des C_d de 0.01249 à 0.01317. Conclusion : la borne n'était pas la cause.
+- **Cause de fond (aussi celle de C40)** : tolérance linéaire 0.1 sur la norme globale, dominée par ω ≈ 1e7
+  aux parois ; ω faux de 97 % ailleurs. Système mis à l'échelle maille par maille → trois bornes
+  différentes donnent la même solution à 0.06 % : retour à la plus simple, |Δφ| + min(φ).
+- **k-ε, départ** : ν_t s'emballant servait de déclencheur ; sans cela, le départ uniforme de C39 oscille
+  ou décolle. Niveau du départ (12 essais, 48 et 64 mailles) : un seul converge, 0.2 / 1000, par hasard.
+  Départ depuis SST (100 itérations) : converge partout. 20 itérations de SST ou 40 de k-ω ne suffisent pas.
+- Conséquence : k-ε converge avec SIMPLEC (734 it) et en maillage en C (430), déclarés
+  impossibles jusque-là.
+- **κ = 1/3 sur tétraèdres et triangles** : moins bon que 0 (README § 5.4), vu en remesurant les lignes
+  « tétraèdres » du README ; C55 n'avait été mesuré que sur quadrangles et hexaèdres. → `"auto"`.
+- Leçon : un correctif qui « marche » sur un cas et déplace le défaut sur un autre (deux fois dans C56)
+  = chercher la cause en amont, comparer l'étape à une solution de référence (ici le solveur direct).
+
+## 2026-12-23 — Sprint : C55 (précision à maillage donné) et C56 (turbulence non orthogonale)
+
+- **C55**, suite de la remarque sur RK3 dans C54. Quatre changements : χ = `rhie_chow` (0.25 sur
+  quadrangles / hexaèdres, 1 ailleurs), `kappa` = 1/3 pour U et T, `wall_order = 2`, ν non newtonienne aux
+  faces. κ = 0 serait 5 fois meilleur sur la cavité Re 1000, κ = 0.5 sur le profil : 1/3 est un compromis.
+- SIMPLEC avec χ < 1 : oscillations de pression amorties 7 fois trop lentement → filtre
+  `_damp_oscillations` (gain 6 ; stable jusqu'à 11 en théorie, divergence mesurée à 16).
+- **Paroi d'ordre 2 : la part implicite est nécessaire.** Tout en explicite : couplé 2 fois plus lent ET
+  Crank-Nicolson divergent (cylindre Re 100, t = 1.4). Un quart en implicite : couplé rapide, mais CN
+  diverge encore (t = 1.95). 0.75/d (le vrai coefficient) : stable. Vu par le cylindre long, pas par la
+  suite. Toutes les mesures commencées ont été refaites.
+- Contrôle : anciens réglages = anciens résultats au bit près (4 cas, `np.array_equal`).
+- **C56**, trouvé par la campagne c24 (solutions manufacturées, sources recodées) : la borne de C40
+  tronquait la diffusion de k, ω, ε. Essais autour du NACA k-ε 48 : borne 0.8 du flux ou aucune → diverge
+  (ε → 0 près de la paroi, ν_t s'emballe) ; borne |Δφ| + c·min(φ), c de 0.1 à 1 : converge et mêmes
+  efforts à 48, 64 et 96 mailles, mais k-ω s'emballe à 128 (ω vidé dans une maille isolée), vu au
+  banc : cause trouvée ensuite, C58. Première version : terme de frontière appliqué aussi aux parois → diverge.
+- **k-ε sur profil : plusieurs solutions prouvées** (reprises croisées, 1e-10) : C_d 0.0162 / 0.0175 à 48
+  mailles ; seul change l'endroit où le modèle devient turbulent. Diverge à 192 mailles (avant aussi).
+- **Cavité rhéofluidifiante n = 0.5** : deux solutions discrètes dans les coins (|U| < 1e-4), prouvé de
+  la même façon ; le test ne compare ν qu'où |U| > 1e-4.
+- `convection_turb` d'ordre 2 sur le NACA : C_d change de 0.2 à 0.5 %, SST ne converge plus (64 mailles),
+  SA 2.5 fois plus lent à 64 : `upwind` reste le défaut.
+- Première version de c24 : maillage 3D « déplacé » identique au régulier (géométrie non recalculée) :
+  toujours vérifier qu'une variante de maillage change bien le résultat.
+
 ## 2026-12-23 — Sprint, audit 4 : c23, C54 (intégration en temps)
 
 - Point de départ : ordre en temps de chaque physique avec un gradient de pression (les tests

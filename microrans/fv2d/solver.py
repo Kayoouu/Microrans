@@ -58,7 +58,9 @@ BC_TYPES = ("wall", "inlet", "outlet", "symmetry", "farfield", "axis", "pressure
 # Schémas en temps. Limites de stabilité des schémas explicites (convection linearUpwind) :
 # co_max = Courant convectif (mesuré sur le tourbillon de Taylor-Green advecté, avec marge :
 # instabilité observée à 1.04 / 1.31 / 1.47 / 1.66 / 0.73 pour rk1..rk4 / ab2 ; rk1 est de
-# plus faiblement instable en convection pure), dn_max = nombre de diffusion (théorie :
+# plus faiblement instable en convection pure ; en théorie (von Neumann, 1D), linearUpwind :
+# 1.00 / 1.17 / 1.38 / 0.49 pour rk2 / rk3 / rk4 / ab2, kappa = 1/3 : 0.87 / 1.62 / 1.74 /
+# 0.58), dn_max = nombre de diffusion (théorie :
 # intervalle réel de stabilité / 2 : 2, 2, 2.51, 2.79, 1).
 TIME_SCHEMES = {
     "euler": dict(kind="implicit", order=1, label="Euler implicite (PIMPLE)"),
@@ -66,7 +68,7 @@ TIME_SCHEMES = {
     "crankNicolson": dict(kind="implicit", order=2, label="Crank-Nicolson (PIMPLE)"),
     "rk1": dict(kind="explicit", order=1, co_max=0.5, dn_max=1.0, stages=1,
                 label="Euler explicite + projection"),
-    "rk2": dict(kind="explicit", order=2, co_max=1.0, dn_max=1.0, stages=2,
+    "rk2": dict(kind="explicit", order=2, co_max=0.85, dn_max=1.0, stages=2,
                 label="RK2 (Heun, SSP) + projection"),
     "rk3": dict(kind="explicit", order=3, co_max=1.2, dn_max=1.25, stages=3,
                 label="RK3 SSP (Shu-Osher) + projection"),
@@ -125,9 +127,13 @@ class Settings:
     # conseillé sur maillages très fins et étirés, voir README)
     pseudo_dt: float | None = None
     pseudo_cfl: float | None = None
-    convection_U: str = "linearUpwind"    # upwind | linearUpwind | linearUpwindLimited
+    # upwind | linearUpwind | linearUpwindLimited | kappa : (1 − κ)·linearUpwind + κ·centré
+    convection_U: str = "kappa"
     convection_turb: str = "upwind"
-    convection_T: str = "linearUpwind"
+    convection_T: str = "kappa"
+    # auto : 1/3 entre deux quadrangles ou hexaèdres, 0 (linearUpwind) ailleurs, où κ > 0 n'apporte
+    # rien ou nuit (Poiseuille, tétraèdres, Re = 1000 : erreur × 5 et plus de convergence)
+    convection_kappa: float | str = "auto"
     # température. 1 converge 3 à 5 fois plus vite en convection naturelle (de Vahl Davis,
     # SIMPLEC : Ra = 10³ 452 → 153 itérations, 10⁵ 264 → 85, 10⁶ 650 → 124, même Nu) mais
     # diverge sur une stratification stable (Ra = 10⁵, test_energy) : 0.9 par défaut avec
@@ -165,6 +171,11 @@ class Settings:
     max_co: float = 1.0                   # Courant visé si adjust_dt
     max_dt: float = float("inf")
     cn_theta: float = 0.5                 # Crank-Nicolson : 0.5 (ordre 2), >0.5 plus dissipatif
+    # facteur χ de la dissipation de Rhie-Chow, c = χ·D(V/a_P) à l'état stationnaire (C55).
+    # "auto" : 0.25 dans les quadrangles et hexaèdres, 1 dans les triangles, prismes, tétraèdres
+    rhie_chow: float | str = "auto"
+    # frottement (et flux) aux parois résolues : 2 = parabole, 1 = (φ_P − φ_paroi)/d (C55)
+    wall_order: int = 2
     ddt_phi_coeff: float | None = 1.0     # correction ddtCorr (None = coefficient OpenFOAM)
     # traitement pariétal : resolved (y⁺ ≲ 1, défaut) | wall_function (loi de Spalding,
     # y⁺ ≈ 1 à 300 ; SA, k-ω, SST — pas le k-ε Launder-Sharma bas-Reynolds)
@@ -196,7 +207,7 @@ class Settings:
 # équations dont l'inconnue doit rester positive (FVM.assemble, monotone). La correction non
 # orthogonale explicite rendait ω et ε négatifs près des parois (ils y varient en 1/d²), donc
 # ramenés à leur plancher, et ν_t s'emballait : k-ω et k-ε divergeaient autour du NACA de
-# l'exemple, k-ε sur tétraèdres (C40)
+# l'exemple, k-ε sur tétraèdres (C40) ; bornée comme dans FVM.assemble (C56)
 POSITIVE = ("k", "eps", "omega")
 # relaxation locale, Spalart-Allmaras : part du taux S/ν̃ de la source explicite dans la borne.
 # Une itération ne peut alors multiplier ν̃ que par 1 + 1/0.2 = 6 au plus. Sans elle, c_b2|∇ν̃|²
@@ -204,6 +215,8 @@ POSITIVE = ("k", "eps", "omega")
 # divergence à la 28e itération (R = 100 cordes) ou la 20e (α = 14°). Pas en k-ω ni en SST : k et
 # ω, freinés différemment, faisaient diverger k-ω sur le NACA de l'exemple
 SOURCE_RATE = 0.2
+# k-ε stationnaire : itérations de SST au départ (× 4 avec SIMPLEC), start_from_sst
+SST_START = 100
 # algorithm = "auto" : au-delà, SIMPLEC (factorisation LU : ~1 Go à 100 000 cellules)
 AUTO_COUPLED_MAX = 100_000
 
@@ -256,7 +269,7 @@ def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = 
 def _diverged(when: str, steady: bool = True) -> str:
     """Message de divergence avec des pistes (stationnaire : dans l'ordre d'efficacité
     observé, ex. mesh_naca_multi : upwind stable, relax_U = 0.5 et pseudo_cfl divergent)."""
-    tips = ('démarrer en convection_U = "upwind", puis repasser en linearUpwind et poursuivre '
+    tips = ('démarrer en convection_U = "upwind", puis repasser en kappa et poursuivre '
             "(--continue, ou « Continuer le calcul précédent ») ; qualité du maillage (ligne "
             "« Maillage » en tête du calcul) ; conditions aux limites ; sous-relaxations plus "
             "faibles" if steady else
@@ -360,6 +373,7 @@ class FlowField2D:
         self.U = U
         self.gradU = gradU               # gradU[:, i, j] = ∂u_i/∂x_j
         self._d2 = None
+        self.W, self.radius = None, getattr(solver.fvm, "radius", None)
 
     def _wall_override(self, val):
         """Lois de paroi : dans les cellules pariétales, le gradient de Green-Gauss (vitesse
@@ -380,14 +394,14 @@ class FlowField2D:
             s2 = 2 * g[:, 0, 0] ** 2 + 2 * g[:, 1, 1] ** 2 + (g[:, 0, 1] + g[:, 1, 0]) ** 2
         else:                                     # 2 S_ij S_ij = ½ Σ (g_ij + g_ji)²
             s2 = 0.5 * xp.sum((g + xp.swapaxes(g, 1, 2)) ** 2, axis=(1, 2))
-        fvm = self.solver.fvm
+        fvm, W, r = self.solver.fvm, self.W, self.radius
         if fvm.axisymmetric:
-            s2 = s2 + 2 * (self.U[:, 1] / fvm.radius) ** 2      # S_θθ = u_r / r
+            s2 = s2 + 2 * (self.U[:, 1] / r) ** 2      # S_θθ = u_r / r
         gw = self._swirl_grad()
         if gw is not None:
             # 2 S_xθ² + 2 S_rθ² (× 2) : S_xθ = ½ ∂u_θ/∂x, S_rθ = ½ (∂u_θ/∂r − u_θ/r)
-            W = self.solver.scalars["U_theta"]
-            s2 = s2 + gw[:, 0] ** 2 + (gw[:, 1] - W / fvm.radius) ** 2
+            W = self.solver.scalars["U_theta"] if W is None else W
+            s2 = s2 + gw[:, 0] ** 2 + (gw[:, 1] - W / r) ** 2
         return self._wall_override(xp.sqrt(s2))
 
     def _swirl_grad(self):
@@ -489,7 +503,8 @@ class Step2D:
         diag, up, lo, rhs = fvm.assemble(s.F_i, s.F_b, gam_i, gam_b, bc, grad_phi=grad,
                                          scheme=scheme, bounded=s.steady, phi=phi,
                                          nonorth_limit=s.settings.nonorth_limit,
-                                         grad_conv=gconv, monotone=name in POSITIVE)
+                                         grad_conv=gconv, monotone=name in POSITIVE,
+                                         tangent=True, walls=s.is_wall)
         V = fvm.V
         rhs += xp.asarray(source) * V
         diag += xp.asarray(sink) * V
@@ -513,8 +528,23 @@ class Step2D:
             rhs = xp.where(mask, diag * val, rhs)
         A = fvm.matrix(diag, up, lo)
         s.residuals_now[name] = normalized_residual(A, phi, rhs, s.freestream.get(name, 0.0))
-        new = s.fvm.lin.solve(A, rhs, phi, s.settings.solver_turb,
-                              rtol=0.1 if s.steady else 1e-4, tag=name)
+        rtol = 0.1 if s.steady else 1e-4
+        if name in POSITIVE:
+            # φ = taille·y, équation de chaque maille divisée par diag·taille : la tolérance porte
+            # sur l'erreur relative de chaque maille. Sur A·φ = b, elle porte sur la norme de b, donc
+            # sur les mailles de paroi (ω : 1e7, contre 1 au bord de la couche limite) : ω y tombait
+            # à son plancher, ν_t montait à 1e6 ν et k-ω ou k-ε divergeaient (C58). Tolérance 0.01 :
+            # temps + 2 % par itération, 8 % d'itérations en moins qu'à 0.1 (NACA, k-ω, 128 mailles)
+            size = xp.maximum(phi, (rhs - fvm._sum(fvm.P, up * phi[fvm.N])
+                                    - fvm._sum(fvm.N, lo * phi[fvm.P])) / diag)
+            size = xp.maximum(size, 1e-300)
+            row = 1.0 / (diag * size)
+            A = fvm.matrix(xp.ones_like(diag), up * size[fvm.N] * row[fvm.P],
+                           lo * size[fvm.P] * row[fvm.N])
+            new = size * fvm.lin.solve(A, rhs * row, phi / size, s.settings.solver_turb,
+                                       rtol=min(rtol, 0.01), tag=name)
+        else:
+            new = fvm.lin.solve(A, rhs, phi, s.settings.solver_turb, rtol=rtol, tag=name)
         floor = s.model.floors.get(name)
         if floor is not None:
             new = xp.maximum(new, floor)
@@ -651,6 +681,7 @@ class Solver2D:
         self.model.d = self.backend.asarray(self.model.d)
         self.model.wall_nodes = self.backend.asarray(self.model.wall_nodes)
         self.wall_function = self.settings.wall_treatment == "wall_function"
+        self._setup_accuracy()
         if self.settings.wall_treatment not in ("resolved", "wall_function"):
             raise ValueError("wall_treatment : 'resolved' ou 'wall_function'.")
         if self.wall_function and self.model_name == "ke":
@@ -698,6 +729,7 @@ class Solver2D:
                 gref = self.U_ref / max(max(bb[dim + k] - bb[k] for k in range(dim)), 1e-300)
             self.rheology = Rheology(spec, float(gref))
             self.nu_lam = xp.full(nc, self.rheology.nu_ref)
+            self.nu_face = xp.full(self.fvm.ni, self.rheology.nu_ref)
             self.nu_wall = xp.where(self.backend.asarray(self.is_wall), self.rheology.nu_ref,
                                     self.nu_wall)
         self.steady = True
@@ -705,6 +737,7 @@ class Solver2D:
         self.dt = 0.0
         self.history: list[dict] = []
         self.residuals_now: dict = {}
+        self.start_solver = None                 # départ de k-ε (start_from_sst)
         self.force_history: list = []             # efforts des parois (garde-fou forces_check)
         self.warm_start = False                   # départ de champs déjà calculés (C31)
         # reprise (fv2d/restart.py) : compteur global d'itérations, niveaux de temps
@@ -890,9 +923,9 @@ class Solver2D:
             if D < 0.0:
                 raise ValueError(f"Scalaire '{name}' : diffusivité négative.")
             scheme = sp.get("scheme", "linearUpwindLimited")
-            if scheme not in ("upwind", "linearUpwind", "linearUpwindLimited"):
+            if scheme not in ("upwind", "linearUpwind", "linearUpwindLimited", "kappa"):
                 raise ValueError(f"Scalaire '{name}' : scheme = upwind | linearUpwind | "
-                                 f"linearUpwindLimited (reçu {scheme}).")
+                                 f"linearUpwindLimited | kappa (reçu {scheme}).")
             out[name] = {"diffusivity": D, "Sc_t": float(sp.get("Sc_t", 0.7)),
                          "source": sp.get("source", 0.0), "initial": sp.get("initial", 0.0),
                          "scheme": scheme}
@@ -1149,13 +1182,43 @@ class Solver2D:
             d[sl] = t / dp[sl]
         return a, b, g, d
 
-    def turbulent_start(self, intensity=0.05, viscosity_ratio=10.0):
+    def start_from_sst(self, callback=None, verbose=False):
+        """k-ε stationnaire : départ depuis quelques itérations de SST (start_solver, donné par
+        case.build_solver) : k identique, ε = 0.09 k ω.
+
+        Launder-Sharma a plusieurs solutions stationnaires autour d'un profil, selon le champ de
+        départ : départ uniforme, NACA 0012 de l'exemple, 64 mailles : C_d de 0.0107 à 0.0154, ou
+        pas de convergence du tout, sans ordre selon le niveau choisi. Depuis SST, la même
+        solution (couche limite turbulente) pour 80 à 200 itérations de départ (C58)."""
+        build, self.start_solver = self.start_solver, None
+        t0 = time.perf_counter()
+        n = SST_START if self.settings.algorithm.upper() == "COUPLED" else 4 * SST_START
+        try:
+            s = build()
+            s.settings.algorithm = self.settings.algorithm
+            s.run_steady(max_iter=n, tol=1e-6, callback=callback)
+        except (FloatingPointError, RuntimeError, MemoryError) as e:
+            self.turbulent_start()
+            what = f"SST a échoué ({e}) : départ d'un champ uniforme fortement turbulent"
+        else:
+            for k in ("U", "p", "F_i", "F_b", "T"):
+                if getattr(s, k, None) is not None:
+                    setattr(self, k, getattr(s, k).copy())
+            for k, v in s.scalars.items():
+                self.scalars[k] = v.copy()
+            k, omega = s.state["k"], s.state["omega"]
+            self.state = {"k": k.copy(), "eps": 0.09 * k * omega}
+            what = f"{s.iterations} itérations de SST"
+        if verbose:
+            print(f"  départ k-ε : {what} ({time.perf_counter() - t0:.1f} s)")
+
+    def turbulent_start(self, intensity=0.2, viscosity_ratio=1000.0):
         """k-ε stationnaire : départ d'un champ fortement turbulent (l'entrée garde ses valeurs).
 
         Launder-Sharma a deux solutions stationnaires sur une couche limite, turbulente et
         laminaire, et la seconde est trouvée sans bruit quand le champ de départ est peu
         turbulent : plaque plane, Re = 5e6, 960 mailles, turbulence de l'exemple : C_d = 0.0008
-        au lieu de 0.0066, « convergé » (C39)."""
+        au lieu de 0.0066, « convergé » (C39). Repli de start_from_sst."""
         ti = self.turbulence_inflow
         for k, v in self.model.freestream_values(self.U_ref, max(ti["intensity"], intensity), max(
                 ti["viscosity_ratio"], viscosity_ratio)).items():
@@ -1518,7 +1581,7 @@ class Solver2D:
         fvm, s = self.fvm, self.settings
         W = self.scalars["U_theta"]
         nu_eff = self.nu_lam + self.nut
-        gam_i = fvm.interp(nu_eff)
+        gam_i = self._nu_faces()
         gam_b = xp.where(self.is_wall, self.nu_wall, nu_eff[fvm.Pb])
         bc = self.scalar_bc_coeffs("U_theta")
         Wb = fvm.face_values(W, bc[0] * W[fvm.Pb] + bc[1], bc[0] != 0.0)
@@ -1587,8 +1650,9 @@ class Solver2D:
             phib = xp.where(a != 0.0, a * phi[fvm.Pb] + b
                             + xp.sum(G[fvm.Pb] * fvm.skew.tb, axis=1), phib)
         flux = self.F_b * phib - gam_b * fvm.magSb * (g * phi[fvm.Pb] + d)
-        if fvm.skew is not None:
-            flux = flux - gam_b * fvm.magSb * fvm.tangent_dn((a, b, g, d), G)
+        dn = self._foot_dn((a, b, g, d), phi, self.boundary_scalar(name))
+        if dn is not None:
+            flux = flux - gam_b * fvm.magSb * dn
         k = 2.0 * np.pi if self.axisymmetric else 1.0
         out = {}
         for p in self.mesh.patches:
@@ -1607,6 +1671,36 @@ class Solver2D:
     def shear_rate(self):
         return self.flow().strain
 
+    def _face_shear_rate(self):
+        """γ̇ aux faces internes : gradient interpolé, dérivée entre les deux centres remplacée par
+        la différence compacte."""
+        xp, fvm = self.xp, self.fvm
+        d = fvm.rP - fvm.rN
+        d2 = xp.sum(d * d, axis=1)
+
+        def compact(phi, grad):
+            g = fvm.interp(grad)
+            jump = phi[fvm.N] - phi[fvm.P] - xp.sum(g * d, axis=1)
+            return g + (jump / d2)[:, None] * d
+        G = self.grad_U(self.U)
+        f = FlowField2D(self, fvm.interp(self.U), xp.stack(
+            [compact(self.U[:, c], G[:, c, :]) for c in range(self.dim)], axis=1))
+        if fvm.axisymmetric:
+            f.radius = xp.maximum(xp.asarray(self.mesh.face_centers[:fvm.ni, 1]), 1e-300)
+        if self.swirl:
+            W = self.scalars["U_theta"]
+            f._gw = compact(W, fvm.grad(W, self.boundary_scalar("U_theta")))
+            f.W = fvm.interp(W)
+        return f.strain
+
+    def _nu_faces(self):
+        """ν + ν_t aux faces internes. Fluide non newtonien : ν(γ̇) évaluée à la face. L'interpolée
+        de ν(γ̇) des cellules (avant C55) est trop forte : canal, n = 0.5, 64 mailles, débit
+        −0.14 % ; à la face : −0.03 %."""
+        if self.rheology is None:
+            return self.fvm.interp(self.nu_lam + self.nut)
+        return self.nu_face + self.fvm.interp(self.nut)
+
     def _update_viscosity(self):
         """ν = ν(γ̇) au champ de vitesse courant (sous-relaxé en stationnaire : relax) ;
         aux parois, ν au taux de cisaillement pariétal |ΔU_t/d − ((∇U)ᵀ·n)_t|, u_θ comprise."""
@@ -1619,6 +1713,8 @@ class Solver2D:
             return                      # départ uniforme : aucun cisaillement à lire, ν = ν(γ̇_ref)
         new = rh(self.shear_rate(), xp)
         self.nu_lam = self._relax_viscosity("cells", self.nu_lam, new)
+        self.nu_face = self._relax_viscosity("faces", self.nu_face,
+                                             rh(self._face_shear_rate(), xp))
         n = fvm.nb_hat
         du = self.U[fvm.Pb] - self.U_fixed
         dn = self._foot_dn_U()
@@ -1664,7 +1760,7 @@ class Solver2D:
         self._update_total_pressure()
         self._update_viscosity()
         nu_eff = self.nu_lam + self.nut
-        gam_i = fvm.interp(nu_eff)
+        gam_i = self._nu_faces()
         gam_b = xp.where(self.is_wall, self.nu_wall, nu_eff[fvm.Pb])
         gradU = self.grad_U(U)
         gUf = fvm.interp(gradU)
@@ -1803,6 +1899,9 @@ class Solver2D:
             if rel < 1.0:
                 phiHbyA_i = phiHbyA_i + (1.0 - rel) * D_i
                 phiHbyA_b = phiHbyA_b + xp.where(self.kindP == 0, (1.0 - rel) * D_b, 0.0)
+            if _active(self.chi - 1.0):
+                phiHbyA_i = phiHbyA_i + rhie_chow((self.chi - 1.0) * rAU)
+                phiHbyA_b = phiHbyA_b + rhie_chow_b((self.chi - 1.0) * rAU)
         elif steady_ref is not None:
             # pseudo-temps a0 par cellule (pseudo_cfl) : le coefficient varie d'une cellule
             # à l'autre, la forme de Majumdar ne serait pas exacte ; terme explicite qui
@@ -1810,7 +1909,7 @@ class Solver2D:
             # non orthogonale différée : 1 + a0·V/a_P, faible aux pseudo_cfl usuels).
             a0 = steady_ref[1]
             aP0 = aP - (a0 * V if _active(a0) else 0.0)
-            c = V / aP0 - rAU
+            c = self.chi * V / aP0 - rAU
             phiHbyA_i = phiHbyA_i + rhie_chow(c)
             phiHbyA_b = phiHbyA_b + rhie_chow_b(c)     # faces à pression imposée
         rAtU = rAU
@@ -1834,17 +1933,17 @@ class Solver2D:
         if ddt_corr is not None and a0t is None:
             phiHbyA_i = phiHbyA_i + fvm.interp(rAU) * ddt_corr
         elif ddt_corr is not None:
-            # c = F − U_f·S suit sa propre équation, r₀ dc/dt + c = D(r₀), r₀ = V/a_P sans le
-            # terme en temps : c (1 + r₀ a_c) = D(r₀) + r₀·ddt. Avec r_AU (terme en temps
+            # c = F − U_f·S suit sa propre équation, r₀ dc/dt + c = D(χ r₀), r₀ = V/a_P sans le
+            # terme en temps : c (1 + r₀ a_c) = D(χ r₀) + r₀·ddt. Avec r_AU (terme en temps
             # compris) interpolé, le point fixe et l'ordre dépendaient de Δt dès que a_P varie
             # d'une cellule à l'autre, et aux sorties (C54)
             a0, theta, ac = a0t
             r0 = theta * V / xp.maximum(aP - a0 * V, 1e-9 * aP)
             r0f, r0b = fvm.interp(r0), r0[fvm.Pb]
             phiHbyA_i = phiHbyA_i - rhie_chow(rAU) + (
-                rhie_chow(r0) + r0f * ddt_corr[0]) / (1.0 + ac * r0f)
+                rhie_chow(self.chi * r0) + r0f * ddt_corr[0]) / (1.0 + ac * r0f)
             phiHbyA_b = phiHbyA_b - rhie_chow_b(rAU) + (
-                rhie_chow_b(r0) + r0b * ddt_corr[1]) / (1.0 + ac * r0b)
+                rhie_chow_b(self.chi * r0) + r0b * ddt_corr[1]) / (1.0 + ac * r0b)
         gam_i = fvm.interp(rAtU)
         gam_b = rAtU[fvm.Pb]
         bc = self.pressure_bc()
@@ -1873,9 +1972,28 @@ class Solver2D:
         # flux conservatifs (cohérents avec la dernière équation résolue)
         self.F_i = phiHbyA_i - gam_i * fvm.g * (p_new[fvm.N] - p_new[fvm.P]) - nf_used
         self.F_b = phiHbyA_b - gam_b * fvm.magSb * (g_ * p_new[fvm.Pb] + d_)
-        self.p = self.p + relax_p * (p_new - self.p)
+        dp = p_new - self.p
+        if steady_ref is not None and _active(self.chi - 1.0):
+            dp = dp + self._damp_oscillations(dp, p_new, rAtU, gam_i)
+        self.p = self.p + relax_p * dp
         gradp = fvm.grad_p(self.p, self.boundary_p(self.p))
         self.U = HbyA - rAtU[:, None] * gradp
+
+    def _damp_oscillations(self, dp, p_new, r, r_f):
+        """Stationnaire, χ < 1 : complément de la correction de pression dp. Les oscillations
+        d'une maille à l'autre ne s'amortissent que par la dissipation de Rhie-Chow, d'un
+        facteur 1 − ε par itération, ε = χ r_AU/r_AtU ≈ 0.025 (SIMPLEC, relax_U = 0.9). Le terme
+        H(dp) = Σ_f[⟨r∇dp⟩·S − r_f ∇_f dp·S] / 2Σ_f g r_f vaut dp pour un damier et 0 pour un
+        champ lisse : + 6 H(dp) les amortit 7 fois plus vite (cavité cubique : 262 → 88
+        itérations). Stable jusqu'à un facteur 11 (von Neumann ; divergence mesurée à 16). La
+        solution convergée ne change pas (dp = 0)."""
+        xp, fvm = self.xp, self.fvm
+        g = fvm.grad(dp, self.boundary_p(p_new) - self.boundary_p(self.p))
+        w = r_f * fvm.g
+        D = xp.sum(fvm.interp(r[:, None] * g) * fvm.Si, axis=1) - w * (dp[fvm.N] - dp[fvm.P])
+        H = fvm.sum_faces(D, xp.zeros(fvm.nb)) / (
+            2.0 * (fvm._sum(fvm.P, w) + fvm._sum(fvm.N, w)))
+        return xp.where(self.chi < 1.0, 6.0, 0.0) * H
 
     # ------------------------------------------------------------------ turbulence
     def _turbulence(self, a0=0.0, hist=None, relax=1.0):
@@ -1939,6 +2057,8 @@ class Solver2D:
         à la 3e itération, SIMPLEC tient). Couplé demandé explicitement : divergence signalée."""
         args = dict(max_iter=max_iter, tol=tol, verbose=verbose, log_every=log_every,
                     callback=callback, probes=probes)
+        if self.start_solver is not None:
+            self.start_from_sst(callback, verbose)
         if self.algorithm_choice is None or self.settings.algorithm != "coupled":
             return self._run_steady(**args)
         start = {k: c for k, v in self.__dict__.items() if (c := _copy_fields(v)) is not None}
@@ -2113,7 +2233,7 @@ class Solver2D:
         fvm = self.fvm
         dt = self.dt if dt is None else dt
         nu_eff = self.nu_lam + self.nut
-        nu_f = fvm.interp(nu_eff) * fvm.g
+        nu_f = self._nu_faces() * fvm.g
         nu_w = self.nu if self.rheology is None else self.nu_wall
         nu_b = xp.where(self.kindU != 1, xp.where(self.is_wall, nu_w, nu_eff[fvm.Pb])
                         * fvm.magSb / fvm.dperp, 0.0)
@@ -2180,7 +2300,7 @@ class Solver2D:
         name = canonical_time_scheme(s.time_scheme)
         if name == "auto":
             name = self.auto_time_scheme(dt)
-            s.time_scheme = name
+        s.time_scheme = name
         info = TIME_SCHEMES[name]
         restart = self._restart_hist
         self._restart_hist = None
@@ -2345,6 +2465,27 @@ class Solver2D:
                 out[k] = -lv[0][k] / self.dt
         return out
 
+    def _setup_accuracy(self):
+        """C55 : facteur χ de la dissipation de Rhie-Chow (par cellule), κ, parois d'ordre 2."""
+        xp, fvm, s = self.xp, self.fvm, self.settings
+        n = sum(xp.bincount(k, minlength=fvm.nc) for k in (fvm.P, fvm.N, fvm.Pb))
+        aligned = n >= (4 if self.dim == 2 else 6)        # quadrangles, hexaèdres
+        self.chi = s.rhie_chow
+        if self.chi == "auto":
+            # triangles, prismes, tétraèdres : pression bruitée avec χ < 1
+            self.chi = xp.where(aligned, 0.25, 1.0)
+            if float(xp.min(self.chi)) == float(xp.max(self.chi)):
+                self.chi = float(self.chi[0])
+        else:
+            self.chi = float(self.chi)
+        self._chi_b = self.chi if isinstance(self.chi, float) else self.chi[fvm.Pb]
+        fvm.kappa = s.convection_kappa
+        if fvm.kappa == "auto":
+            fvm.kappa = xp.where(aligned[fvm.P] & aligned[fvm.N], 1.0 / 3.0, 0.0)
+            if float(xp.min(fvm.kappa)) == float(xp.max(fvm.kappa)):
+                fvm.kappa = float(fvm.kappa[0])
+        fvm.wall2 = self.is_wall if s.wall_order == 2 and not self.wall_function else None
+
     def _spatial_operator(self):
         """R(U)·V = b − A·U : convection + diffusion + forces volumiques (sans pression),
         avec les schémas et conditions aux limites de l'équation implicite."""
@@ -2359,7 +2500,7 @@ class Solver2D:
     def _rates(self):
         """Vitesses de variation (sans pression) de X = (U, c), c = F − U_f·S écart des débits aux
         faces internes et à pression imposée ; X. Même équation que les schémas implicites,
-        r₀ dc/dt + c = ⟨r₀(∇p − f)⟩·S − r₀f(∇_f p − f_f)·S, r₀ = V/a_P ; la projection apporte
+        r₀ dc/dt + c = ⟨χr₀(∇p − f)⟩·S − (χr₀)_f(∇_f p − f_f)·S, r₀ = V/a_P ; la projection apporte
         ⟨∇p⟩ − ∇_f p. Sans elle, c ∝ Δt : l'état final dépendait de Δt (C54)."""
         xp, fvm = self.xp, self.fvm
         eqs = self._momentum()
@@ -2370,15 +2511,30 @@ class Solver2D:
         if self._has_force():
             G = gp - self.cell_force()
             ff = xp.sum(self.cell_force(face=True) * fvm.Si, axis=1)
-        rG, gpf = fvm.flux(xp.concatenate([r0[:, None] * G, gp], axis=1))
-        Rci = (rG - ci) / fvm.interp(r0) + ff - gpf
-        return ((self._residual_of(eqs) / fvm.V[:, None], Rci, -cb / r0[fvm.Pb]),
+        r0f, rc = fvm.interp(r0), self.chi * r0
+        rG, gpf = fvm.flux(xp.concatenate([rc[:, None] * G, gp], axis=1))
+        q = fvm.interp(rc) / r0f if _active(self.chi - 1.0) else 1.0
+        Rci, Rcb = (rG - ci) / r0f + q * ff - gpf, -cb / r0[fvm.Pb]
+        if _active(self.chi - 1.0):              # la projection apporte ∇_f p entier : (1 − χ) en trop
+            gpc = fvm.g * (self.p[fvm.N] - self.p[fvm.P])
+            if not fvm.orthogonal:
+                gpc = gpc + fvm.nonorth_flux(xp.ones(fvm.ni), self._projection_grad_p(raw=True),
+                                             self.p, self.settings.nonorth_limit)
+            _, _, pg, pd = self.pressure_bc()
+            Rci = Rci + (1.0 - q) * gpc
+            Rcb = Rcb + xp.where(self.kindP == 0, (1.0 - self._chi_b) * (
+                fvm.magSb * (pg * self.p[fvm.Pb] + pd)
+                - xp.sum(gp[fvm.Pb] * fvm.Sb, axis=1)), 0.0)
+        return ((self._residual_of(eqs) / fvm.V[:, None], Rci, Rcb),
                 (self.U, ci, cb))
 
-    def _projection_grad_p(self):
-        """Gradient de la pression de la dernière projection (gardé, sinon calculé)."""
-        p, gp = getattr(self, "_gp_proj", (None, None))
-        return gp if p is self.p else self.fvm.grad_p(self.p, self.boundary_p(self.p))
+    def _projection_grad_p(self, raw=False):
+        """Gradient de la pression de la dernière projection (gardé, sinon calculé) : celui de
+        l'équation de quantité de mouvement (fvm.grad_p) ou, `raw`, fvm.grad."""
+        if getattr(self, "_gp_proj", (None,))[0] is not self.p:
+            g = self.fvm.grad(self.p, self.boundary_p(self.p))
+            self._gp_proj = self.p, self.fvm.grad_p(self.p, self.boundary_p(self.p), g), g
+        return self._gp_proj[2 if raw else 1]
 
     # ---------------------------------------------------------------- projection (explicite)
     def _poisson(self):
@@ -2435,8 +2591,7 @@ class Solver2D:
         self.F_i = Fi - tau * (fvm.g * (p[fvm.N] - p[fvm.P]) + nf)
         self.F_b = Fb - tau * fvm.magSb * (g_ * p[fvm.Pb] + d_)
         self.p = p
-        self._gp_proj = p, fvm.grad_p(p, self.boundary_p(p))
-        self.U = Ustar - tau * self._gp_proj[1]
+        self.U = Ustar - tau * self._projection_grad_p()
 
     def _explicit_step(self, name, info):
         """Runge-Kutta explicite à projection à chaque étage (Sanderse & Koren 2012), ou
@@ -2504,7 +2659,7 @@ class Solver2D:
                           "ftheta": h(self.disks["ftheta"]),
                           "masks": [h(q) for q in self.disks["masks"]]}
         if not isinstance(self.nu_lam, float):
-            self.nu_lam = h(self.nu_lam)
+            self.nu_lam, self.nu_face = h(self.nu_lam), h(self.nu_face)
         if self.energy is not None:
             self.T = h(self.T)
         self.model.d = h(self.model.d)
@@ -2513,6 +2668,7 @@ class Solver2D:
         self.fvm = FVM(self.mesh, "cpu", self.axisymmetric, numba=self.settings.numba,
                        threads=self.settings.threads, gradient=self.settings.gradient)
         self.backend, self.xp = self.fvm.backend, self.fvm.xp
+        self._setup_accuracy()
         self._poisson_cache = None
         return self
 
@@ -2540,18 +2696,21 @@ class Solver2D:
         """Complément de ∂φ/∂n (vers l'extérieur) sur les frontières à valeur imposée variable,
         le même que dans l'équation (fvm.tangent_dn) ; None s'il est nul partout."""
         fvm = self.fvm
-        return fvm.tangent_dn(bc, fvm.grad(phi, phi_b)) if fvm.varying_patches(bc) else None
+        if fvm.wall2 is None and not fvm.varying_patches(bc):
+            return None
+        return fvm.tangent_dn(bc, fvm.grad(phi, phi_b), phi)
 
     def _foot_dn_U(self):
         """_foot_dn des composantes de la vitesse, (faces, dim), ou None."""
         fvm = self.fvm
-        if fvm.skew is None:
+        if fvm.skew is None and fvm.wall2 is None:
             return None
         bcs = [self.vector_bc(c, self.U) for c in range(self.dim)]
-        if not any(fvm.varying_patches(bc) for bc in bcs):
+        if fvm.wall2 is None and not any(fvm.varying_patches(bc) for bc in bcs):
             return None
         G = self.grad_U(self.U)
-        return self.xp.stack([fvm.tangent_dn(bc, G[:, c, :]) for c, bc in enumerate(bcs)], axis=1)
+        return self.xp.stack([fvm.tangent_dn(bc, G[:, c, :], self.U[:, c])
+                              for c, bc in enumerate(bcs)], axis=1)
 
     def _friction_sum(self) -> float:
         """Plus grand Σ|frottement| des parois (sans compensation entre faces opposées)."""

@@ -1,0 +1,52 @@
+# Résultats antérieurs : lesquels refaire ?
+
+Une correction du code peut rendre faux un résultat déjà calculé. Ce tableau dit lesquels, et de
+combien ils étaient faux dans les cas mesurés. Il part du 14 octobre 2026.
+
+**Quelle révision a produit un résultat ?**
+
+- `summary.json` commence par `"microrans": "0.2.0 révision C57"` ; `microrans --version` et
+  « À propos » donnent la révision du programme installé.
+- Pas de ligne `microrans` dans le fichier : résultat d'avant C57 (23 décembre 2026). Se fier alors à
+  la date du téléchargement du programme.
+
+**Lecture** : un résultat est concerné si sa révision est **plus petite** que celle de la ligne et si
+le calcul correspond à la deuxième colonne. L'écart donné est celui du cas mesuré ; il ne borne pas les
+autres cas. Détail de chaque ligne : [`audit_utilisateur.md`](audit_utilisateur.md).
+
+## Résultats faux : à refaire
+
+| Révision | Publiée le | Calculs concernés | Écart mesuré avant correction |
+|---|---|---|---|
+| C58 | 23/12/2026 | k-ε autour d'un profil | la solution dépendait du départ : NACA 0012, C_d de 0.0107 à 0.0154 à 64 mailles, 0.0226 au lieu de 0.0179 à 48 ; divergence à 192 mailles, avec SIMPLEC et en maillage en C. Plaque plane : inchangé. k-ω et SST : mêmes solutions, départ plus sûr |
+| C56 | 23/12/2026 | k-ω, SST, k-ε sur maillage non orthogonal, calculés avec C40 à C54 | précision d'ordre 0.2 à 0.3 au lieu de 2, convergence bloquée (solution manufacturée) ; efforts du NACA 0012 inchangés à 4 chiffres |
+| C54 | 23/12/2026 | Instationnaire incompressible, surtout sur maillage grossier | régime établi décalé de 0.9 à 5 % sur 12² à 16² mailles ; cylindre Re = 100 (6 144 mailles) : moins de 0.1 % sur C_d en BDF2 |
+| C53 | 23/12/2026 | Compressible : flux de chaleur affiché sur une paroi **mobile** | 3.2 à 9.1 kW/m² affichés au lieu de 0 (couvercle adiabatique à 104 m/s) |
+| C52 | 23/12/2026 | Compressible stationnaire en domaine **fermé** | masse +0.06 à +0.17 % |
+| C50 | 23/12/2026 | Lignes de maillage en biais sur une frontière (parallélogrammes, multi-blocs courbé) ; flux de chaleur affiché sur triangles | vitesse : 2.6e-3 au lieu de 1.4e-4 (canal à 45°, 64 mailles) ; flux total +9 à +12 % |
+| C49 | 23/12/2026 | Compressible visqueux, flux de Roe : bilan des frontières | C_d 0.3 % trop fort (plaque plane laminaire, 3 840 mailles) |
+| C47 | 23/12/2026 | Température ou scalaires avec **lois de paroi** | flux de chaleur 3.5 fois trop faible (plaque plane, y⁺ ≈ 95) |
+| C46 | 23/12/2026 | Rotation propre (`swirl`) avec un fluide non newtonien | couple faux d'un facteur 480 (n = 0.5) et 100 (n = 1.5) |
+| C45 | 23/12/2026 | Couple, C_m et frottement d'une paroi en rotation, incompressible | −36 % sur le couple (Taylor-Couette) |
+| C43 | 23/12/2026 | Compressible : `[flow] velocity`, ou `farfield` avec `p`, `T`, `U` | C_d négatif ou axes décalés de l'incidence (NACA 0012, M = 0.5) ; `mach` + `angle_of_attack` : non concerné |
+| C40 | 23/12/2026 | k-ω et k-ε autour d'un profil | divergence le plus souvent |
+| C39 | 23/12/2026 | k-ε | couche limite restée laminaire sans message : C_d 0.0008 au lieu de 0.0066 (plaque plane, Re = 5·10⁶) |
+| C37 | 23/12/2026 | **Triangles et hybride**, prismes compris | C_d jusqu'à +7 %, écart qui **augmente** en raffinant (cylindre Re = 40) ; +2 % à Re = 20 |
+| C36 | 23/12/2026 | **Profils en maillage en O**, et hybrides | C_l +16 % à Re = 100 ; à Re = 10⁶, C_l +1.7 % et C_d +2.8 % ; M = 0.8 : C_l −5.6 % |
+| C35 | 22/12/2026 | Géométrie placée loin de l'origine | aires et centres des cellules faux (domaine de 1 m à (1000, 6500), mailles de 0.02) |
+| C33 | 22/12/2026 | **Hybride autour d'un petit corps** dans un grand domaine | C_d +49 % (NACA 2412, domaine de 200 cordes) |
+| C31 | 22/12/2026 | Calcul repris avec `--continue` et annoncé « convergé » | arrêt trop tôt, efforts pas stabilisés |
+| C30 | 22/12/2026 | Compressible annoncé « convergé » | C_d jusqu'à 2.1 % à `tol = 1e-5` ; C_l −11 à −12 % avec `monitor_tol` en RK3 ou `first_order_iter` long |
+| C27 | 22/12/2026 | Maillage en C avec SIMPLEC | C_d à 0.8 % de sa valeur finale |
+| C25 | 17/10/2026 | Stationnaire arrêté sur `tol` | C_d jusqu'à 1.9 % (polaire NACA 0012 à `tol = 1e-5`) |
+| C24 | 14/10/2026 | SIMPLE / SIMPLEC en stationnaire | NACA 0012 : C_d faux de 0.9 %, C_l de 0.24 % ; cavités : 0.14 à 0.21 % ; convection naturelle : 0.03 % ; 14 autres exemples : 0.014 % au plus |
+
+## Résultats justes, mais moins précis qu'aujourd'hui
+
+À refaire seulement pour comparer avec un calcul récent, ou si le maillage était grossier : à maillage
+fin, l'ancienne et la nouvelle version tendent vers la même valeur.
+
+| Révision | Publiée le | Calculs concernés | Effet mesuré |
+|---|---|---|---|
+| C55 | 23/12/2026 | Tout l'incompressible | NACA 0012 : C_d −2 % à 128 mailles sur le profil, −0.3 % à 256 ; autres cas : README, § 6. Anciens réglages : `convection_U = "linearUpwind"`, `convection_T = "linearUpwind"`, `rhie_chow = 1`, `wall_order = 1` |
+| C29 | 22/12/2026 | Axisymétrique | C_d de la sphère à Re = 100 : erreur divisée par 5 (1 024 mailles : +1.4 → +0.27 %) |

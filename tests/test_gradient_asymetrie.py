@@ -206,7 +206,7 @@ def test_swirl_between_cylinders_on_oblique_mesh():
     """Taylor-Couette en rotation propre, u_θ imposée variable sur les frontières latérales
     obliques : mêmes compléments que la vitesse et les scalaires (oubliés pour u_θ)."""
     err = []
-    for n in (8, 16):
+    for n in (16, 32):
         m = _oblique_channel(n, swirl=True)                       # rayons 1 et 2
         ut = "-y/3 + 4/(3*y)"
         side = {"type": "inlet", "U": [0.0, 0.0], "U_theta": ut}

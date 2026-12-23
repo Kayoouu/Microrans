@@ -179,7 +179,10 @@ chaque cellule : ce qui entre par les faces moins ce qui sort.
 
 **Schéma de convection** — façon d'estimer une grandeur sur une face à partir des cellules
 voisines. `upwind` : valeur de la cellule amont (robuste, précision d'ordre 1, diffuse) ;
-`linearUpwind` : corrigée par le gradient (ordre 2, défaut pour la vitesse) ;
+`linearUpwind` : corrigée par le gradient (ordre 2) ;
+`kappa` : mélange de `linearUpwind` et de la moyenne des deux cellules (`convection_kappa` =
+1/3 entre quadrangles ou hexaèdres, 0 ailleurs ; ordre 2, erreur plus petite ; défaut pour la vitesse
+et la température) ;
 `linearUpwindLimited` : gradient limité pour ne pas créer de nouveaux extrema (plus
 robuste sur maillage déformé). `[solver] convection_U`.
 

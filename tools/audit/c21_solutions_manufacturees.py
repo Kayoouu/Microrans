@@ -31,7 +31,7 @@ X, Y = sp.symbols("x y", real=True)
 PI = sp.pi
 
 
-def make_mesh(kind, n, seed=1):
+def make_mesh(kind, n, seed=1, y0=0.5):
     xi, et = np.meshgrid(np.linspace(0, 1, n + 1), np.linspace(0, 1, n + 1), indexing="ij")
     x, y = xi.copy(), et.copy()
     if kind == "courbe":
@@ -42,7 +42,7 @@ def make_mesh(kind, n, seed=1):
         r[:, [0, -1], :] = 0.0
         r[:, :, [0, -1]] = 0.0
         x, y = xi + r[0], et + r[1]
-    P = np.column_stack([x.ravel(), y.ravel() + 0.5])
+    P = np.column_stack([x.ravel(), y.ravel() + y0])
     k = np.arange((n + 1) ** 2).reshape(n + 1, n + 1)
     q = np.stack([k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]], axis=-1)
     if kind == "tri":

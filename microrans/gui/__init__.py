@@ -25,8 +25,8 @@ def _install_crash_log():
         fh = open(path, "a", encoding="utf-8", buffering=1)
     except OSError:
         return None
-    from .. import __version__
-    fh.write(f"\n=== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} microrans {__version__} "
+    from .. import VERSION
+    fh.write(f"\n=== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} microrans {VERSION} "
              f"{platform.platform()} Python {platform.python_version()} "
              f"{'exécutable' if getattr(sys, 'frozen', False) else 'Python'} ===\n")
     faulthandler.enable(file=fh, all_threads=True)

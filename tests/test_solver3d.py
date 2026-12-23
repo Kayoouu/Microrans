@@ -36,16 +36,17 @@ def _duct(n, a=0.5, nu=0.01, f=1.0):
 def test_square_duct_matches_exact_series_second_order():
     S8, e8 = _duct(8)
     S16, e16 = _duct(16)
-    assert e16 < 6e-3                                  # mesuré : 2.0e-2, 5.0e-3, 1.3e-3 (32²)
-    assert np.log2(e8 / e16) > 1.9
+    assert e16 < 3.3e-3                                # mesuré : 1.0e-2, 3.2e-3, 8.8e-4 (32²)
+    assert np.log2(e8 / e16) > 1.7
     assert np.abs(S16.U[:, 1:]).max() < 1e-12           # pas d'écoulement secondaire
     # débit : U_moyen exact = (4 a⁴ f / 3ν)(1 − (192/π⁵) Σ tanh(nπ/2)/n⁵) / (4 a²)
     s = sum(np.tanh(n * np.pi / 2) / n ** 5 for n in range(1, 200, 2))
     u_mean = 4 * 0.5 ** 4 / (3 * 0.01) * (1 - 192 / np.pi ** 5 * s) / (4 * 0.5 ** 2)
-    # débit trop fort de 5.9 %, 1.5 %, 0.38 % (8², 16², 32²) : ordre 2
+    # débit trop faible de 0.14 %, 0.17 %, 0.06 % (8², 16², 32² ; avant C55 : trop fort de 5.9,
+    # 1.5 et 0.38 %)
     d = [np.sum(S.U[:, 0] * S.mesh.cell_volumes) / S.mesh.cell_volumes.sum() / u_mean - 1
          for S in (S8, S16)]
-    assert 0 < d[1] < 0.016 and d[0] / d[1] > 3.8
+    assert np.all(np.abs(d) < 2e-3)
 
 
 def _abc(n, scheme, nu=0.1, dt=0.05, t_end=1.0):
@@ -72,17 +73,15 @@ def _abc(n, scheme, nu=0.1, dt=0.05, t_end=1.0):
 
 
 def test_abc_flow_pimple_matches_exact_solution():
-    """PIMPLE 3D instationnaire : erreurs mesurées (backward, Δt = 0.05, t = 1) U 6.2e-2,
-    7.1e-3, 5.8e-4 et p 2.8e-2, 7.6e-3, 2.5e-3 sur 8³, 16³, 32³ ; Δt = 0.025 ne change pas
-    16³ (erreur spatiale dominante)."""
+    """PIMPLE 3D instationnaire : erreurs mesurées (backward, Δt = 0.05, t = 1) U 2.8e-2,
+    3.1e-3 et p 1.7e-2, 5.8e-3 sur 8³ et 16³ (avant C55 : 6.2e-2, 7.1e-3 ; 2.8e-2, 7.6e-3)."""
     e8, _ = _abc(8, "backward")
     e16, p16 = _abc(16, "backward")
-    assert e16 < 8e-3 and p16 < 1e-2
+    assert e16 < 3.3e-3 and p16 < 6.5e-3
     assert e8 / e16 > 4.0
-    # erreur spatiale seule, la même pour RK3 et BDF2 quand Δt → 0 : 7.13e-3 (C54 ; avant,
-    # RK3 perdait la dissipation de Rhie-Chow : 5.2e-3, dépendant de Δt)
+    # erreur spatiale seule, la même pour RK3 et BDF2 à 2 % près (C54)
     e16_rk3, _ = _abc(16, "rk3")
-    assert e16_rk3 == pytest.approx(7.13e-3, rel=0.01)
+    assert e16_rk3 == pytest.approx(3.14e-3, rel=0.01)
 
 
 @pytest.mark.parametrize("model", ["sa", "sst_gamma"])

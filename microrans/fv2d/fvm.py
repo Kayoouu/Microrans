@@ -209,17 +209,25 @@ class FVM:
         la cellule (sans objet avec Green-Gauss : φ_b inchangé)."""
         return phi_b if self.skew is None else self.skew.at_centers(phi, phi_b, foot)
 
-    def tangent_dn(self, bc, grad):
+    kappa = 1.0 / 3.0                     # schéma de convection « kappa »
+    wall2 = None                          # parois où ∂φ/∂n est d'ordre 2 (masque) ou None
+
+    def tangent_dn(self, bc, grad, phi=None, walls=True):
         """Complément de ∂φ/∂n aux faces à valeur imposée variable le long de la frontière :
         (φ_b − φ_P)/d suppose φ_b au pied de la perpendiculaire, elle est donnée au centre de
         la face, à t du pied → −G·t/d (laplacien en tétraèdres : ordre 1.6 → 2.0, erreur
         divisée par 5). Valeur uniforme sur la frontière (paroi fixe) : exactement 0, le
-        frottement reste celui de l'équation. Nul avec Green-Gauss."""
+        frottement reste celui de l'équation. Nul avec Green-Gauss.
+        Parois de `wall2` : dérivée d'ordre 2, 2(φ_b − φ_P)/d − ∇φ_P·n (parabole passant par φ_b
+        et φ_P, de pente ∇φ_P·n en P) au lieu de (φ_b − φ_P)/d ; walls=False : sans elle."""
         xp = self.xp
         out = xp.zeros(self.nb)
         for s in self.varying_patches(bc):
             Gt = xp.sum(grad[self.Pb[s]] * self.skew.tb[s], axis=1)
             out[s] = xp.where(bc[0][s] == 0.0, bc[2][s] * Gt, 0.0)
+        if walls and self.wall2 is not None and phi is not None:
+            dn = bc[2] * phi[self.Pb] + bc[3] + out - xp.sum(grad[self.Pb] * self.nb_hat, axis=1)
+            out = out + xp.where(self.wall2 & (bc[0] == 0.0), dn, 0.0)
         return out
 
     def varying_patches(self, bc) -> list:
@@ -306,15 +314,19 @@ class FVM:
 
     def assemble(self, F_i, F_b, gam_i, gam_b, bc, grad_phi=None, scheme="upwind",
                  bounded=False, phi=None, nonorth_limit: float | None = 1.0, grad_conv=None,
-                 tangent=False, monotone=False):
+                 tangent=False, monotone=False, walls=None):
         """Convection (flux F) + diffusion (Γ) d'un scalaire. Retourne (diag, upper, lower, rhs).
 
         grad_conv : gradient utilisé par la correction linearUpwind (par défaut grad_phi ;
         gradient limité pour linearUpwindLimited), grad_phi servant à la correction non
         orthogonale de la diffusion. tangent : corrections d'asymétrie aux faces frontières.
-        monotone : correction non orthogonale portée par le coefficient de la face,
-        Γg·(1 + corr / (Γg (φ_N − φ_P))), et non par le second membre. Avec nonorth_limit ≤ 0.5
-        le coefficient reste ≥ 0 : φ ne peut pas devenir négatif ; même solution convergée."""
+        monotone : φ reste positif. La correction non orthogonale va au second membre de la
+        maille qui reçoit et, divisée par φ, à la diagonale de celle qui cède (matrice à
+        coefficients positifs, second membre ≥ 0). Elle est bornée par
+        Γg·(|φ_N − φ_P| + min(φ_P, φ_N)) : active près des parois, où φ change du simple au double
+        d'une maille à l'autre, elle s'efface quand le maillage est raffiné (C56).
+        walls : masque des parois où la correction tangent n'est pas appliquée (turbulence : la
+        valeur de ω à la paroi, en 1/d², n'est pas une donnée physique)."""
         xp = self.xp
         P, N = self.P, self.N
         alpha, beta, gamma, delta = bc
@@ -323,35 +335,59 @@ class FVM:
         dcoef = gam_i * self.g
         monotone = monotone and grad_phi is not None and not self.orthogonal
         if monotone:
-            two_points = dcoef * (phi[N] - phi[P])
-            some = two_points != 0.0
-            lim = 0.5 if nonorth_limit is None else min(nonorth_limit, 0.5)
-            nf = self.nonorth_flux(gam_i, grad_phi, phi, lim)
-            dcoef = dcoef * (1.0 + xp.where(some, nf / xp.where(some, two_points, 1.0), 0.0))
+            cap = dcoef * (xp.abs(phi[N] - phi[P]) + xp.minimum(phi[P], phi[N]))
+            nf = xp.clip(self.nonorth_flux(gam_i, grad_phi, phi, nonorth_limit), -cap, cap)
+            gain, loss = xp.maximum(nf, 0.0), xp.maximum(-nf, 0.0)
         diag = (self._sum(P, Fp + dcoef) + self._sum(N, -Fm + dcoef)
                 + self._sum_b(F_b * alpha - gam_b * self.magSb * gamma))
         upper = Fm - dcoef
         lower = -Fp - dcoef
         rhs = self._sum_b(-F_b * beta + gam_b * self.magSb * delta)
+        per_phi = 1.0 / xp.maximum(phi, 1e-30) if monotone else None
+        if monotone:
+            diag = diag + (self._sum(P, loss) + self._sum(N, gain)) * per_phi
+            rhs = rhs + self._sum(P, gain) + self._sum(N, loss)
         if bounded:
             diag = diag - self.sum_faces(F_i, F_b)
         if grad_phi is not None:
-            if scheme in ("linearUpwind", "linearUpwindLimited"):
+            if scheme in ("linearUpwind", "linearUpwindLimited", "kappa"):
                 gc = grad_phi if grad_conv is None else grad_conv
                 corr = xp.where(F_i >= 0.0, xp.sum(gc[P] * self.rP, axis=1),
                                 xp.sum(gc[N] * self.rN, axis=1))
+                if scheme == "kappa":            # (1 − κ)·décentré d'ordre 2 + κ·centré
+                    mid = self.interp(phi) - xp.where(F_i >= 0.0, phi[P], phi[N])
+                    if self.skew is not None:
+                        mid = mid + self.skew.shift(grad_phi)
+                    corr = (1.0 - self.kappa) * corr + self.kappa * mid
                 fc = F_i * corr
                 rhs = rhs - (self._sum(P, fc) - self._sum(N, fc))
             if not monotone and not self.orthogonal and bool(xp.any(gam_i)):
                 lim = nonorth_limit if phi is not None else None
                 nf = self.nonorth_flux(gam_i, grad_phi, phi, lim)
                 rhs = rhs + self._sum(P, nf) - self._sum(N, nf)
-            if tangent and self.skew is not None:
+            wall2 = self.wall2 if walls is None else None
+            if tangent and (self.skew is not None or wall2 is not None):
                 # faces frontières : diffusion (valeur imposée), convection (gradient imposé :
                 # valeur au centre de la face, pas au pied de la perpendiculaire)
-                Gt = xp.sum(grad_phi[self.Pb] * self.skew.tb, axis=1)
-                rhs = rhs + self._sum_b(gam_b * self.magSb * self.tangent_dn(bc, grad_phi)
-                                        - F_b * xp.where(alpha != 0.0, Gt, 0.0))
+                fb = gam_b * self.magSb * self.tangent_dn(bc, grad_phi, phi, walls is None)
+                if self.skew is not None:
+                    Gt = xp.sum(grad_phi[self.Pb] * self.skew.tb, axis=1)
+                    fb = fb - F_b * xp.where(alpha != 0.0, Gt, 0.0)
+                if wall2 is not None and phi is not None:
+                    # coefficient de φ_P complet en implicite (1/d + 0.75/d, le ∇φ_P·n de la formule
+                    # contient −0.25 φ_P/d sur un rectangle), retranché au second membre : même
+                    # solution convergée. Sans lui, 37 itérations du couplé au lieu de 21 (cavité) et
+                    # Crank-Nicolson diverge (cylindre Re = 100, ν Δt/d² = 20)
+                    m = xp.where(wall2 & (alpha == 0.0),
+                                 -0.75 * gam_b * self.magSb * bc[2], 0.0)
+                    diag = diag + self._sum_b(m)
+                    fb = fb + m * phi[self.Pb]
+                if walls is not None:
+                    fb = xp.where(walls, 0.0, fb)
+                if monotone:
+                    diag = diag + self._sum_b(xp.maximum(-fb, 0.0)) * per_phi
+                    fb = xp.maximum(fb, 0.0)
+                rhs = rhs + self._sum_b(fb)
         return diag, upper, lower, rhs
 
     def matrix(self, diag, upper, lower):

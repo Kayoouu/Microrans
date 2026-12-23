@@ -230,7 +230,7 @@ SCHEMA = Table({
                                                          "diffusivity)"),
         "Sc_t": K("Schmidt turbulent (défaut 0.7)"), "source": K("source (formule)"),
         "initial": K("valeur initiale"),
-        "scheme": K("upwind | linearUpwind | linearUpwindLimited (défaut)")})},
+        "scheme": K("upwind | linearUpwind | linearUpwindLimited (défaut) | kappa")})},
         "scalaires passifs [scalars.<nom>]", INC),
     "porous": Table({
         "name": K("nom de la zone"), "region": K("rectangle | circle | expression"),
@@ -322,10 +322,16 @@ _SOLVER_DOC = {
     "relax_scalar": "sous-relaxation des scalaires (défaut 1)",
     "pseudo_dt": "pas de pseudo-temps (stationnaire pseudo-transitoire)",
     "pseudo_cfl": "CFL de pseudo-temps (stationnaire pseudo-transitoire)",
-    "convection_U": "upwind | linearUpwind (défaut) | linearUpwindLimited (gradient limité, "
-                    "plus robuste sur maillage déformé)",
-    "convection_turb": "upwind (défaut) | linearUpwind | linearUpwindLimited",
-    "convection_T": "upwind | linearUpwind (défaut) | linearUpwindLimited",
+    "convection_U": "upwind | linearUpwind | linearUpwindLimited (gradient limité, plus robuste "
+                    "sur maillage déformé) | kappa (défaut : κ·centré + (1 − κ)·linearUpwind)",
+    "convection_turb": "upwind (défaut) | linearUpwind | linearUpwindLimited | kappa",
+    "convection_T": "upwind | linearUpwind | linearUpwindLimited | kappa (défaut)",
+    "convection_kappa": "κ du schéma kappa : 0 = linearUpwind, 0.5 = QUICK, 1 = centré "
+                        "(instable) ; auto (défaut) : 1/3 entre quadrangles ou hexaèdres, 0 "
+                        "ailleurs",
+    "rhie_chow": "facteur de la dissipation de Rhie-Chow (couplage pression-vitesse), > 0 et "
+                 "≤ 1 ; auto (défaut) : 0.25 dans les quadrangles et hexaèdres, 1 ailleurs",
+    "wall_order": "ordre du frottement aux parois résolues : 2 (défaut) ou 1",
     "solver_p": "auto | direct | amg | bicgstab | pyamg",
     "solver_U": "auto | direct | amg | bicgstab | pyamg",
     "solver_turb": "auto | direct | amg | bicgstab | pyamg",
@@ -912,13 +918,16 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         V.choice("solver", sc, "algorithm", ("auto", "SIMPLE", "SIMPLEC", "coupled"))
         V.choice("solver", sc, "wall_treatment", ("resolved", "wall_function"), lower=False)
         for k in ("convection_U", "convection_turb", "convection_T"):
-            V.choice("solver", sc, k, ("upwind", "linearUpwind", "linearUpwindLimited"),
-                     lower=False)
+            V.choice("solver", sc, k, ("upwind", "linearUpwind", "linearUpwindLimited",
+                                             "kappa"), lower=False)
         from ..linalg import SOLVERS
         for k in ("solver_p", "solver_U", "solver_turb"):
             V.choice("solver", sc, k, tuple(SOLVERS), lower=False)
-        from .solver import TIME_SCHEMES
-        V.choice("solver", sc, "time_scheme", ("auto", *TIME_SCHEMES), lower=False)
+        from .solver import TIME_SCHEMES, canonical_time_scheme
+        try:                                              # « cn », « bdf2 » : noms du README
+            canonical_time_scheme(sc.get("time_scheme"))
+        except ValueError:
+            V.choice("solver", sc, "time_scheme", ("auto", *TIME_SCHEMES))
         # clés « expert » (M18 : texte → erreur interne, valeurs hors bornes acceptées)
         th = sc.get("cn_theta")
         if _isnum(th) and not 0.5 <= th <= 1:
@@ -928,6 +937,11 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             V.num("solver", sc, "cn_theta")
         for k in ("ddt_phi_coeff", "nonorth_limit"):
             V.num("solver", sc, k, ge=0, le=1)
+        V.num("solver", sc, "wall_order", ge=1, le=2, integer=True)
+        if sc.get("convection_kappa") != "auto":
+            V.num("solver", sc, "convection_kappa", ge=0, le=1)
+        if sc.get("rhie_chow") != "auto":
+            V.num("solver", sc, "rhie_chow", gt=0, le=1)
         V.num("solver", sc, "threads", ge=0, integer=True)
         V.num("solver", sc, "fmg_tol", gt=0)
         for k in ("adjust_dt", "numba", "turbulence_every_outer"):

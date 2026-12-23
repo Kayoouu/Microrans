@@ -332,7 +332,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `Sc_t` | Schmidt turbulent (défaut 0.7) |  |
 | `source` | source (formule) |  |
 | `initial` | valeur initiale |  |
-| `scheme` | upwind \| linearUpwind \| linearUpwindLimited (défaut) |  |
+| `scheme` | upwind \| linearUpwind \| linearUpwindLimited (défaut) \| kappa |  |
 
 ## `[[porous]]` — zones poreuses (incompressible seulement)
 
@@ -417,9 +417,10 @@ Contenu libre, sous la forme `nom = valeur`.
 | `cfl_growth` | implicite : croissance du CFL |  | 1.1 | compressible seulement |
 | `cfl_max` | implicite : CFL maximal |  | 1000 | compressible seulement |
 | `cn_theta` | Crank-Nicolson : θ (défaut 0.5) | 0.5 |  | incompressible seulement |
-| `convection_T` | upwind \| linearUpwind (défaut) \| linearUpwindLimited | `linearUpwind` |  | incompressible seulement |
-| `convection_U` | upwind \| linearUpwind (défaut) \| linearUpwindLimited (gradient limité, plus robuste sur maillage déformé) | `linearUpwind` |  | incompressible seulement |
-| `convection_turb` | upwind (défaut) \| linearUpwind \| linearUpwindLimited | `upwind` |  | incompressible seulement |
+| `convection_T` | upwind \| linearUpwind \| linearUpwindLimited \| kappa (défaut) | `kappa` |  | incompressible seulement |
+| `convection_U` | upwind \| linearUpwind \| linearUpwindLimited (gradient limité, plus robuste sur maillage déformé) \| kappa (défaut : κ·centré + (1 − κ)·linearUpwind) | `kappa` |  | incompressible seulement |
+| `convection_kappa` | κ du schéma kappa : 0 = linearUpwind, 0.5 = QUICK, 1 = centré (instable) ; auto (défaut) : 1/3 entre quadrangles ou hexaèdres, 0 ailleurs | `auto` |  | incompressible seulement |
+| `convection_turb` | upwind (défaut) \| linearUpwind \| linearUpwindLimited \| kappa | `upwind` |  | incompressible seulement |
 | `ddt_phi_coeff` | correction ddtCorr (défaut 1) | 1 |  | incompressible seulement |
 | `dt` | pas de temps (instationnaire) |  |  |  |
 | `entropy_fix` | correction d'entropie de Harten (défaut 0.1) |  | 0.1 | compressible seulement |
@@ -457,6 +458,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `relax_scalar` | sous-relaxation des scalaires (défaut 1) | 1 |  | incompressible seulement |
 | `relax_turb` | sous-relaxation de la turbulence (défaut 0.8) | 0.8 |  | incompressible seulement |
 | `relax_turb_cfl` | stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C) | 20 |  | incompressible seulement |
+| `rhie_chow` | facteur de la dissipation de Rhie-Chow (couplage pression-vitesse), > 0 et ≤ 1 ; auto (défaut) : 0.25 dans les quadrangles et hexaèdres, 1 ailleurs | `auto` |  | incompressible seulement |
 | `solver_U` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |
 | `solver_p` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |
 | `solver_turb` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |
@@ -468,6 +470,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `turbulence_every_outer` | turbulence à chaque boucle externe (défaut true ; false : ν_t en retard d'un pas, ordre 1) | true |  | incompressible seulement |
 | `venkat_k` | seuil du limiteur de Venkatakrishnan (défaut 0.05 ; profils transsoniques : 0.3, le défaut limite aussi hors des chocs, voir docs/compressible.md § 3.5) |  | 0.05 | compressible seulement |
 | `viscous_factor` | coefficient du pas de temps visqueux |  | 2 | compressible seulement |
+| `wall_order` | ordre du frottement aux parois résolues : 2 (défaut) ou 1 | 2 |  | incompressible seulement |
 | `wall_treatment` | resolved (défaut) \| wall_function | `resolved` |  | incompressible seulement |
 
 ## `[output]` — sorties

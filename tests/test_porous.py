@@ -31,7 +31,7 @@ def test_brinkman_channel_order():
         ex = G / (nu * d) * (1 - np.cosh(np.sqrt(d) * (y - 1)) / np.cosh(np.sqrt(d)))
         errs.append(np.max(np.abs(s.U[:, 0] - ex)) / ex.max())
     order = np.log2(np.array(errs[:-1]) / errs[1:])
-    assert errs[-1] < 3e-3 and order[-1] > 1.7
+    assert errs[-1] < 8e-4 and order[-1] > 1.6          # 5.9e-3, 2.3e-3, 7.7e-4
 
 
 @pytest.mark.parametrize("angle", [0.0, 30.0])

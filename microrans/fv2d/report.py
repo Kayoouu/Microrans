@@ -16,7 +16,7 @@ _DONE = {"mode", "model", "n_cells", "axisymmetric", "nu", "reference_velocity",
          "dynamic_pressure", "final_residuals", "time", "steps", "steps_this_run",
          "totals_initial", "totals_final", "viscosity", "porous", "actuator_disks", "scalars",
          "probes", "lines", "animation", "restart", "fmg", "warnings", "dimension",
-         "reference_area", "algorithm", "algorithm_choice"}
+         "reference_area", "algorithm", "algorithm_choice", "microrans"}
 
 
 def quality_text(mesh) -> list[str]:

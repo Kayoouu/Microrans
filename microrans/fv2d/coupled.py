@@ -175,7 +175,7 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
 
     diag_u, diag_v = eqs[0][0], eqs[1][0]
     aP = 0.5 * (diag_u + diag_v) * relax - a0 * V
-    rAU = V / aP
+    rAU = s.chi * V / aP                  # χ : facteur de la dissipation de Rhie-Chow (C55)
     rA_f = fvm.interp(rAU)
 
     # inconnues entrelacées (u, v, p de la cellule i : 3i, 3i+1, 3i+2) : les couplages

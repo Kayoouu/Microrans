@@ -59,6 +59,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import VERSION
 from ..mesh2d.builder import PRESETS, build_mesh, extrude_from
 from ..mesh2d.io import write_vtk
 from .report import ALGORITHMS, MODES, quality_text
@@ -210,7 +211,9 @@ def build_solver(cfg: dict, base_dir=".", verbose=False, mesh=None):
                      if ri["ignored"] else ""))
         return solver
     if solver.model_name == "ke" and cfg.get("solver", {}).get("mode", "steady") == "steady":
-        solver.turbulent_start()
+        ph0 = {k: v for k, v in ph.items() if k != "model_options"}
+        solver.start_solver = lambda: build_solver(
+            {**cfg, "physics": {**ph0, "model": "sst"}}, base_dir, mesh=mesh)
     amp = init.get("perturbation", 0.0)
     if amp:
         # tourbillon gaussien dans le sillage pour déclencher une instabilité (lâcher) ;
@@ -306,7 +309,8 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                   + (f" ({solver.algorithm_choice})" if solver.algorithm_choice else ""))
         print("\n".join(quality_text(solver.mesh)))
     t0 = time.perf_counter()
-    summary = {"mode": mode, "model": solver.model_name, "n_cells": solver.mesh.n_cells,
+    summary = {"microrans": VERSION, "mode": mode, "model": solver.model_name,
+               "n_cells": solver.mesh.n_cells,
                "axisymmetric": axi, "dimension": dim,
                "nu": solver.nu, "reference_velocity": Uref,
                "reference_velocity_source": solver.U_ref_source, "reference_length": Lref,

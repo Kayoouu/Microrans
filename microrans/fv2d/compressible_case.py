@@ -54,6 +54,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import VERSION
 from ..mesh2d.io import write_vtk
 from .compressible import (CompressibleSettings, CompressibleSolver2D, Gas, make_state)
 from .report import MODES, quality_text
@@ -366,7 +367,7 @@ def run_compressible_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, p
               + f", flux {s.flux}, ordre {s.order}, limiteur {s.limiter}, {MODES.get(mode, mode)}")
         print("\n".join(quality_text(solver.mesh)))
     t0 = time.perf_counter()
-    summary = {"solver": "compressible", "mode": mode,
+    summary = {"microrans": VERSION, "solver": "compressible", "mode": mode,
                "model": "euler" if not gas.viscous else "laminar",
                "n_cells": solver.nc, "flux": s.flux, "order": s.order, "limiter": s.limiter,
                "gas": {"gamma": gas.gamma, "R": gas.R, "Pr": gas.Pr,

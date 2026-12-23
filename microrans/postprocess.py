@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import VERSION
 from .flow import FlowField
 from .reference import log_law, reichardt
 
@@ -180,7 +181,7 @@ def _lower_half(sol):
 def save_rans(result, outdir: Path, plot: bool = True) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     sol = result.solution
-    summary = result.summary
+    summary = {"microrans": VERSION, **result.summary}
     write_json(outdir / "summary.json", summary)
     write_columns(outdir / "profiles.csv", profile_columns(sol))
     if sol.residuals:
@@ -290,7 +291,7 @@ def save_rans_comparison(results: list, outdir: Path, plot: bool = True,
 def save_urans(result, outdir: Path, plot: bool = True) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     h = result.history
-    summary = result.summary
+    summary = {"microrans": VERSION, **result.summary}
     write_json(outdir / "summary.json", summary)
     write_columns(outdir / "history.csv", {
         "t": h.times, "forcing": h.forcing, "tau_wall_bottom": h.tau_bottom,

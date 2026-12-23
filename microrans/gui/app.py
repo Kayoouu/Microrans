@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout
                                QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
-from .. import __version__
+from .. import VERSION
 from ..catalog import catalog, header
 from ..cli import examples_dir
 from ..fv2d.compressible import COMP_BC_TYPES, CompressibleSettings
@@ -182,7 +182,7 @@ def _note(text):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_NAME} {__version__} — écoulements 2D et canal 1D")
+        self.setWindowTitle(f"{APP_NAME} {VERSION} — écoulements 2D et 3D, canal 1D")
         self.resize(1400, 860)
         apply_plot_style()
         self.cfg = copy.deepcopy(DEFAULT_CASE)
@@ -839,15 +839,17 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.box_transient)
         box, f = _form("Schémas spatiaux et solveurs linéaires")
         f.addRow("Convection U", B.combo(("solver", "convection_U"),
-                                         [("linearUpwind", "linearUpwind (ordre 2)"),
+                                         [("kappa", "kappa (κ = 1/3, le plus précis)"),
+                                          ("linearUpwind", "linearUpwind (ordre 2)"),
                                           ("linearUpwindLimited",
                                            "linearUpwindLimited (ordre 2 limité)"),
-                                          ("upwind", "upwind (ordre 1, robuste)")], "linearUpwind"))
+                                          ("upwind", "upwind (ordre 1, robuste)")], "kappa"))
         f.addRow("Convection turbulence", B.combo(
             ("solver", "convection_turb"),
             [("upwind", "upwind (ordre 1, robuste)"),
              ("linearUpwindLimited", "linearUpwindLimited (ordre 2 limité, conseillé en transition)"),
-             ("linearUpwind", "linearUpwind (ordre 2)")], "upwind"))
+             ("linearUpwind", "linearUpwind (ordre 2)"),
+             ("kappa", "kappa (κ = 1/3)")], "upwind"))
         sol = [(s, s) for s in SOLVERS]
         f.addRow("Solveur pression", B.combo(("solver", "solver_p"), sol, "auto"))
         f.addRow("Solveur vitesse / turbulence", B.combo(("solver", "solver_U"), sol, "auto"))
@@ -3012,7 +3014,7 @@ class MainWindow(QMainWindow):
 
 def about_text() -> str:
     """Texte de « À propos » (T1 : la 3D y manquait)."""
-    return (f"<b>{APP_NAME} {__version__}</b> — écoulements 2D et 3D en "
+    return (f"<b>{APP_NAME} {VERSION}</b> — écoulements 2D et 3D en "
             "volumes finis, mailleur 2D intégré, et canal turbulent 1D.<br><br>"
             "<b>Incompressible</b> : laminaire ou turbulent (Spalart-Allmaras, k-ε, k-ω, k-ω "
             "SST, transition SST-γ), stationnaire (SIMPLE, SIMPLEC, couplé) ou instationnaire ; "

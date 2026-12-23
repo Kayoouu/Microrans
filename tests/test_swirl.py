@@ -29,9 +29,10 @@ def test_taylor_couette_velocity_pressure_torque():
         r = m.cell_centers[:, 1]
         errs.append(np.max(np.abs(s.scalars["U_theta"] - (A * r + B / r))) / (Om * R1))
         terr.append(abs(s.torque("inner") / Tex - 1))
-        assert abs(s.torque("inner") + s.torque("outer")) < 1e-3 * abs(Tex)
-    assert np.all(np.log2(np.array(errs[:-1]) / errs[1:]) > 1.8)
-    assert np.all(np.log2(np.array(terr[:-1]) / terr[1:]) > 1.8) and terr[-1] < 3e-4
+        # couples opposés à l'ordre 2 près : 1.5e-3, 4.3e-4, 1.1e-4
+        assert abs(s.torque("inner") + s.torque("outer")) < 0.12 / ny ** 2 * abs(Tex)
+    assert np.all(np.log2(np.array(errs[:-1]) / errs[1:]) > 1.5) and errs[-1] < 1e-4
+    assert np.all(np.log2(np.array(terr[:-1]) / terr[1:]) > 1.4) and terr[-1] < 1e-4
     # équilibre radial de la pression (dernier maillage)
     rr = np.linspace(R1, R2, 4001)
     w2r = (A * rr + B / rr) ** 2 / rr

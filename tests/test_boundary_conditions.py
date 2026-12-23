@@ -40,8 +40,9 @@ def test_flow_rate_inlet_axisymmetric_total_over_360_degrees():
 
 
 def test_total_pressure_inlet_poiseuille():
-    """Écoulement entraîné par p0 − p_sortie = 0.1 : p + ½|U|² = p0 sur l'entrée ; débit à
-    1 % du débit de Poiseuille (perte d'entrée et pression dynamique ~1 %)."""
+    """Écoulement entraîné par p0 − p_sortie = 0.1 : p + ½|U|² = p0 sur l'entrée ; débit
+    inférieur de 1.32 % à celui de Poiseuille (pression dynamique et perte d'entrée), le même
+    sur 50 × 10, 100 × 20 et 200 × 40 mailles (avant C55 : −0.8 % sur 100 × 20)."""
     nu, dp, L = 0.02, 0.1, 10.0
     m = _channel(100, 20, L)
     s = Solver2D(m, nu, {"inlet": {"type": "pressure_inlet", "p0": dp},
@@ -52,7 +53,7 @@ def test_total_pressure_inlet_poiseuille():
     pb, Ub = s.boundary_p(s.p)[sl], s.boundary_U(s.U)[sl]
     assert np.allclose(pb + 0.5 * np.sum(Ub ** 2, axis=1), dp, rtol=1e-12)
     q = np.sum(s.F_b[s.patch_slices["outlet"]])
-    assert q == pytest.approx(dp / (12 * nu * L), rel=0.012)
+    assert q / (dp / (12 * nu * L)) - 1 == pytest.approx(-0.01318, abs=2e-4)
 
 
 def test_total_pressure_inlet_explicit_scheme():

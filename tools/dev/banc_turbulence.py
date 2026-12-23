@@ -3,7 +3,8 @@ travail (B) : divergence, convergence, itérations, efforts.
 
     python tools/dev/banc_turbulence.py [--ref HEAD] [--cas naca_O_sa,plaque_sst] [--taches 2]
 
-À lancer (≈ 10 min de calcul par côté, en arrière-plan) avant toute poussée qui touche
+À lancer (en arrière-plan ; ≈ 20 min de calcul, + autant la première fois pour la révision A, dont les
+résultats sont gardés dans <tmp>/microrans_dev/banc_reference) avant toute poussée qui touche
 fv2d/solver.py, fvm.py, gradient.py, coupled.py ou models/. Né au lot C38 à C40 : la relaxation
 locale (C26) avait rendu le couplé divergent sur un maillage en C à champ lointain éloigné, et
 k-ω et k-ε autour d'un profil ; la suite de tests passait.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import subprocess
@@ -83,6 +85,19 @@ def lancer(nom: str, racine: Path) -> dict:
     return {"etat": "erreur : " + (r.stderr.strip().splitlines() or ["?"])[-1][:60]}
 
 
+def lancer_ref(nom: str, racine: Path, cache: Path) -> dict:
+    """Révision A : code figé, résultat gardé d'un banc à l'autre (un fichier par révision, par
+    cas et par version de ce script)."""
+    cle = hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:8]
+    f = cache / f"{racine.name}_{nom}_{cle}.json"
+    if f.is_file():
+        return json.loads(f.read_text(encoding="utf-8"))
+    r = lancer(nom, racine)
+    if not r["etat"].startswith("erreur"):
+        f.write_text(json.dumps(r), encoding="utf-8")
+    return r
+
+
 def verdict(a: dict, b: dict) -> str:
     if a["etat"] == "convergé" and b["etat"] != "convergé":
         return "RÉGRESSION"
@@ -119,7 +134,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(dir=dossier_travail("banc")) as t, \
             ThreadPoolExecutor(a.taches) as ex:
         nouveau = copier_arbre(Path(t))
-        paires = [(n, ex.submit(lancer, n, ancien), ex.submit(lancer, n, nouveau)) for n in noms]
+        cache = dossier_travail("banc_reference")
+        paires = [(n, ex.submit(lancer_ref, n, ancien, cache), ex.submit(lancer, n, nouveau))
+                  for n in noms]
         for n, fa, fb in paires:
             ra, rb = fa.result(), fb.result()
             v = verdict(ra, rb)

@@ -8,44 +8,23 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- **Audit 4 en cours** (23 décembre) : campagnes de cohérence sans référence extérieure, c18
-  (invariances), c19 (clés sans effet), c20 (bilans globaux), c21 (solutions manufacturées, 2D
-  incompressible). Défauts corrigés : C42 reprise couplée exacte ; C43 état amont compressible ;
-  C44 clés sans effet (`fv2d/unused.py`) ; C45 couple des parois tournantes ; C46 swirl + non
-  newtonien ; C47 loi de paroi thermique (Kader) ; C48 `relax_T` auto ; C49 Roe à la paroi ; C50
-  ordre 1 sur maillages à lignes obliques aux frontières, flux affiché en triangles ; C51
-  convergence des fluides non newtoniens ; c22 (compressible) : C52 masse des enceintes fermées,
-  C53 flux de chaleur des parois mobiles ; c23 : C54 instationnaire, résultat indépendant de Δt et
-  ordre 2 (`turbulence_every_outer = true`). À refaire par l'utilisateur : README § 8, audit C43 à C54.
-- Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : C37 gradient corrigé (triangles,
-  hybride, tétraèdres ; local, `gradient = "auto"`) ; C38 couplé + SA (`SOURCE_RATE`) ; C39 k-ε
-  laminaire selon les unités ; C40 k, ε, ω positifs (`FVM.assemble(monotone=True)`) ; C41 système
-  couplé sans dimension ; S7 import
-  Gmsh 3D ; S1d éventail du bord de fuite
-  (C36 : maillages en O et hybride) ; S1c mailleur (C33 à C35,
-  `surface_angle`) ; S1b `algorithm = "auto"` ; S2 critères d'arrêt (C30 à C32) ; S2b gradient
-  axisymétrique (C29) ; S2a profils et sondes (C28).
-  Avant : **S1, relaxation locale de la turbulence** (2026-12-22, C26, C27) :
-  `relax_turb_cfl = 20` ; maillage en C convergé (couplé, 1e-9 en 71 à 113 it), canaux fins
-  sans O(N²), couplé NACA 109 → 65 it ; `forces_check` par composante, fenêtre it/5.
-  Avant : **audit 3 partie 2, `monitor_tol`** (2026-10-19) : mesuré sur 24
-  historiques + 2 calculs réels : pas d'arrêt faussé par un extremum ; erreur restante
-  jusqu'à 2.8 × monitor_tol ; ne se déclenche pas si une composante est nulle
-  (cylindre) ; pas de changement de code, docs précisées. Campagnes c1, c6, c7, c8 sans
-  régression. Avant : **G2, figures** (2026-10-18) : L8 sondes hors de convergence.png (figure
-  probes.png) ; L9 bruit d'arrondi des profils tracé constant avec mention (< 1e-9 |U|max ;
-  1e-9 à 1e-2 : taille relative) ; L10 tuyau montré en entier ; L11 bande (Sod) : figures
-  de champs omises ; 7 tests ; sorties identiques au bit près. Avant : **C25** (17 oct.) :
-  garde-fou `forces_check = 1e-4` (arrêt sur les résidus seulement si les efforts sont
-  stables ; ≤ 5e-5 d'erreur, +5 % d'itérations, sphère ×2.2) ; **limiteur non
-  orthogonal** (16) : défaut `nonorth_limit = 1`, plus de plateau des résidus (pseudo_cfl :
-  garder 0.5) ; **G1 / C24** (14-15) : Rhie-Chow sur la diagonale physique, SIMPLE =
-  couplé ; audit 3 partie 1 (13) ; maillage en C, GCI, F1 à F4, audit 2 : `journal.md`.
-- Exécutables de b88956d (C42 à C51 compris, **avant C52**) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51284168229 (Windows : artefact 17642915052,
-  Linux : 17641723466 ; expirent le 2027-03-23). Lien donné à l'utilisateur le 23 décembre
-  (« je peux tester l'outil ? ») : attendre et traiter ses retours en premier.
-- Suite de tests : 698 (695 réussis, 3 ignorés), 10 min avec d'autres calculs en parallèle (23 décembre).
+- **C55 à C58** (23 décembre, dernier lot) : schémas plus précis par défaut (`convection_U`,
+  `convection_T = "kappa"`, κ `"auto"` : 0 sur triangles / tétraèdres, `rhie_chow = "auto"`, `wall_order = 2`,
+  ν non newtonienne aux faces) ; diffusion de k, ω, ε d'ordre 2 sur maillage non orthogonal ; révision du
+  code écrite dans chaque résultat ; k, ω, ε résolus avec une tolérance par maille, k-ε démarré depuis
+  SST. Chiffres : README § 5.4, § 6, § 8 point 5. À refaire : `docs/calculs_a_refaire.md`.
+- **Audit 4 en cours** : campagnes sans référence extérieure, c18 (invariances), c19 (clés sans
+  effet), c20 (bilans), c21 et c24 (solutions manufacturées : 2D, turbulence, 3D), c22
+  (compressible), c23 (ordre en temps). Défauts corrigés : C42 à C58 (une ligne chacun dans
+  `docs/audit_utilisateur.md`).
+- Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
+  `journal.md`.
+- Exécutables de **7d1a32f** (C54 compris, avant C55) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51308534548 (Windows : artefact 17652581981,
+  Linux : 17652016878 ; expirent le 2027-03-23) ; tests :
+  https://github.com/Kayoouu/Microrans/actions/runs/51308535380. L'utilisateur a demandé « je peux
+  tester l'outil ? » le 23 : traiter ses retours en premier.
+- Suite de tests : 715 passés, 3 ignorés, 9.6 min (`--parties 2`, 23 décembre, C58).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

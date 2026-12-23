@@ -57,7 +57,7 @@ def save_checkpoint(solver, path, history=None) -> Path:
         data["scalar_" + k] = h(v)
     if not isinstance(solver.nu_lam, float):
         data["nu_lam"] = h(solver.nu_lam)
-        data["nu_wall"] = h(solver.nu_wall)
+        data["nu_wall"], data["nu_face"] = h(solver.nu_wall), h(solver.nu_face)
         for k, (w, d) in solver.nu_relax.items():              # sous-relaxation locale de ν
             data["nu_relax_" + k], data["nu_delta_" + k] = h(w), h(d)
     hist = getattr(solver, "_hist", None) or {}
@@ -192,10 +192,13 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
             info["ignored"].append(k)
     if solver.rheology is not None and "nu_lam" in d:
         solver.nu_lam, solver.nu_started = A(conv(d["nu_lam"]).copy()), True
+        solver.nu_face = solver.fvm.interp(solver.nu_lam)     # autre maillage, ancien fichier
         if same:
             solver.nu_wall = A(d["nu_wall"].copy())
+            if "nu_face" in d:
+                solver.nu_face = A(d["nu_face"].copy())
             solver.nu_relax = {k: (A(d["nu_relax_" + k].copy()), A(d["nu_delta_" + k].copy()))
-                               for k in ("cells", "walls") if "nu_relax_" + k in d}
+                               for k in ("cells", "faces", "walls") if "nu_relax_" + k in d}
     if exact:
         solver.F_i, solver.F_b = A(d["F_i"].copy()), A(d["F_b"].copy())
         if "coupled_pivot" in d:

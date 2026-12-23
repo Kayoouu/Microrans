@@ -272,15 +272,16 @@ la vitesse :
 
 | Maillage | cellules | Re = 10 | Re = 100 | Re = 1000 |
 |---|---|---|---|---|
-| hexaèdres | 216 / 1 728 | 1.5e-2 / 4.0e-3 | 9.4e-3 / 3.1e-3 | 2.0e-3 / 1.6e-3 |
-| hexaèdres | 8 000 | | 1.2e-3 | |
-| tétraèdres de Gmsh | 1 189 / 7 810 / 34 017 | 1.1e-2 / 3.7e-3 / 1.4e-3 | 1.4e-2 / 4.2e-3 / 1.4e-3 | 2.9e-2 / 1.0e-2 / 3.6e-3 |
-| pyramides | 1 296 / 10 368 | 8.6e-3 / 2.2e-3 | 1.0e-2 / 2.7e-3 | 1.7e-2 / 5.1e-3 |
-| tétraèdres, avant | 34 017 | | 1.3e-2 | |
+| hexaèdres | 216 / 1 728 | 6.3e-3 / 1.6e-3 | 3.7e-3 / 1.1e-3 | 9.0e-4 / 6.1e-4 |
+| hexaèdres | 8 000 | | 4.1e-4 | |
+| tétraèdres de Gmsh | 1 189 / 7 810 / 34 017 | 1.1e-2 / 3.4e-3 / 1.3e-3 | 1.4e-2 / 4.0e-3 / 1.4e-3 | 2.9e-2 / 9.9e-3 / 3.6e-3 (avant C55) |
+| pyramides (avant C55) | 1 296 / 10 368 | 8.6e-3 / 2.2e-3 | 1.0e-2 / 2.7e-3 | 1.7e-2 / 5.1e-3 |
+| tétraèdres, avant C37 | 34 017 | | 1.3e-2 | |
 
 L'ordre mesuré sur la vitesse est de 1.7 à 2.2 en tétraèdres et de 1.7 à 2.0 en pyramides.
-Perte de charge à Re = 100, 34 017
-tétraèdres : −0.4 % (+17 % avant).
+Perte de charge à Re = 100, 34 017 tétraèdres : −0.2 % (+17 % avant C37). Depuis C55 (23 décembre
+2026), les hexaèdres sont 1.5 à 3 fois plus précis qu'avant ; les tétraèdres gardent l'ancien schéma
+de convection, meilleur pour eux.
 
 **Conduite carrée**, Re = 100, comparée à la série exacte, erreur L2 sur la vitesse : 3.6e-2
 puis 9.3e-3 avec 2 103 puis 15 093 tétraèdres (8.7e-2 puis 3.7e-2 avant) ; 1.8e-2, 7.6e-3 et
@@ -292,12 +293,13 @@ calcul axisymétrique de microrans donne 1.090. Avant : 1.168 avec 20 825 tétra
 le plus fin s'est arrêté à 600 itérations (max_iter) sans être déclaré convergé.
 
 **Coût** (mesuré le 22 décembre, avant la correction locale ; à remesurer) : une itération prend 16 à 17 µs par tétraèdre, contre 8 à 9 µs par hexaèdre (34 000
-cellules, laminaire, même machine, essais alternés). À erreur de vitesse égale (1.2e-3,
-Poiseuille, Re = 100), 34 017 tétraèdres demandent 229 s et 8 000 hexaèdres 10.5 s.
+cellules, laminaire, même machine, essais alternés). Poiseuille à Re = 100, à erreur de vitesse
+proche (23 décembre, machine chargée) : 34 017 tétraèdres, 1.4e-3 en 556 s ; 1 728 hexaèdres,
+1.1e-3 en 4 s.
 
 La perte de charge est plus fragile que la vitesse quand le maillage est grossier et le
-Reynolds élevé. À Re = 1000, avec 1 189 tétraèdres, dp/dx est 6 fois trop faible (−83 %) ;
-7 810 : −6.6 % ; 34 017 : +1.8 %. Avec 216 et 1 728 hexaèdres : −22 % et −11 %.
+Reynolds élevé. À Re = 1000, avec 1 189 tétraèdres, dp/dx est 4 fois trop faible (−78 %) ;
+7 810 : −3.9 % ; 34 017 : +1.8 % (avant C55). Avec 216 et 1 728 hexaèdres : +10 % et +4 %.
 
 Refaire les mesures sur tétraèdres (cube, Poiseuille, sphère) :
 `tools/validation/tetraedres.py`.

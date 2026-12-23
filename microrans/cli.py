@@ -12,7 +12,7 @@ import traceback
 import warnings
 from pathlib import Path
 
-from . import __version__
+from . import VERSION
 from .models import MODELS, TURBULENT_MODELS, canonical_name
 from .solver import TIME_SCHEMES_1D
 
@@ -509,7 +509,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "maillage 2D. Mailleur 2D et canal turbulent 1D.",
         epilog="Premier calcul : microrans examples, puis microrans run2d cavite_re100. "
                "Aide d'une commande : microrans run2d --help. Interface : microrans gui.")
-    parser.add_argument("--version", action="version", version=f"microrans {__version__}",
+    parser.add_argument("--version", action="version", version=f"microrans {VERSION}",
                         help="afficher la version")
     parser.add_argument("--debug", action="store_true",
                         help="trace Python complète en cas d'erreur (pour signaler un défaut)")

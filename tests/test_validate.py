@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from microrans.fv2d.case import run_case
 from microrans.fv2d.validate import Key, Table, _solver_table, check_case
 from microrans.tomlio import loads as toml_loads
 
@@ -48,6 +49,20 @@ def test_schema_covers_solver_settings_and_is_documented():
 
 def _warn(cfg):
     return "\n".join(check_case(cfg))
+
+
+def test_time_scheme_aliases_accepted(tmp_path):
+    """« cn » et « bdf2 », cités dans le README et connus du solveur, étaient refusés avant le calcul."""
+    c = _ex("cavite_re100")
+    c["mesh"].update(nx=6, ny=6)
+    for name, scheme in (("cn", "crankNicolson"), ("bdf2", "backward"), ("RK3", "rk3")):
+        c["solver"] = {"mode": "transient", "time_scheme": name, "dt": 0.01, "t_end": 0.02}
+        check_case(c)
+        _, s = run_case(c, out_dir=tmp_path, verbose=False, plot=False, return_solver=True)
+        assert s.settings.time_scheme == scheme
+    c["solver"]["time_scheme"] = "bdf3"
+    with pytest.raises(ValueError, match="time_scheme = 'bdf3' inconnu"):
+        check_case(c)
 
 
 def test_typos_are_reported_with_suggestion():

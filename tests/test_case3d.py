@@ -254,8 +254,8 @@ def test_cli_mesh_3d_writes_vtk_only(tmp_path, capsys):
 
 
 def test_example_square_duct_via_cli(tmp_path, capsys):
-    """Exemple 3D fourni, maillage réduit (16²) : débit à +1.5 % de la série exacte
-    (32² dans l'exemple : +0.38 %)."""
+    """Exemple 3D fourni, maillage réduit (16²) : débit à −0.17 % de la série exacte
+    (32² dans l'exemple : −0.06 % ; avant C55 : +1.5 et +0.38 %)."""
     import json
 
     from microrans.cli import main
@@ -264,7 +264,7 @@ def test_example_square_duct_via_cli(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Cas 3D : 512 cellules" in out and "Calcul stationnaire, laminaire, 3D" in out
     s = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
-    assert s["converged"] and s["U_mean"][0] / 3.5144253739 - 1 == pytest.approx(0.015, abs=2e-3)
+    assert s["converged"] and s["U_mean"][0] / 3.5144253739 - 1 == pytest.approx(-0.0017, abs=3e-4)
     assert (tmp_path / "line_diagonale.csv").is_file()
 
 

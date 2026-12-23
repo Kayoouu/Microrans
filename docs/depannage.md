@@ -76,7 +76,7 @@ Le calcul s'arrête et l'affiche. Les résultats de ce calcul ne sont pas écrit
 
 ```
 Erreur : Le calcul a divergé à l'itération 28 (vitesses infinies, non définies ou
-démesurées). Pistes : démarrer en convection_U = "upwind", puis repasser en linearUpwind et
+démesurées). Pistes : démarrer en convection_U = "upwind", puis repasser en kappa et
 poursuivre (--continue, ou « Continuer le calcul précédent ») ; qualité du maillage (ligne
 « Maillage » en tête du calcul) ; conditions aux limites ; sous-relaxations plus faibles.
 ```
@@ -84,16 +84,16 @@ poursuivre (--continue, ou « Continuer le calcul précédent ») ; qualité du 
 Causes les plus fréquentes : une condition aux limites manquante ou inversée, un maillage très
 déformé, un départ trop loin de la solution. Avec `algorithm = "auto"` (défaut), un solveur
 couplé qui diverge est déjà relancé avec SIMPLEC, sans rien demander. Si le message apparaît quand
-même, partir du schéma `upwind`, plus stable, puis revenir à `linearUpwind` et continuer.
+même, partir du schéma `upwind`, plus stable, puis revenir à `kappa` et continuer.
 
 **Ne pas garder le résultat en `upwind`** : il est moins précis. Mesuré sur un profil à volet
 (`mesh_naca_multi.toml` complété par Re = 100, une entrée, une sortie et deux parois ; 24 382
-mailles), convergé dans les deux cas en 39 itérations :
+mailles ; 23 décembre 2026), convergé dans les deux cas en 21 itérations :
 
 | Convection de U | C_l du profil | C_d du profil |
 |---|---|---|
-| `linearUpwind` (défaut) | 0.753 | 0.426 |
-| `upwind` | 0.790 (+4.8 %) | 0.455 (+7.0 %) |
+| `kappa` (défaut) | 0.755 | 0.426 |
+| `upwind` | 0.792 (+4.8 %) | 0.455 (+7.0 %) |
 
 **Procédure en ligne de commande** :
 
@@ -103,12 +103,12 @@ microrans run2d cas.toml -o res --continue
 ```
 
 La 2e commande reprend `res/checkpoint.npz` avec les réglages du fichier
-(`linearUpwind`) et fait `max_iter` itérations **de plus**.
+(`kappa`, le défaut) et fait `max_iter` itérations **de plus**.
 
 **Procédure dans l'interface** :
 1. Page « 5. Numérique » : « Convection U » = upwind, « Itérations max » = 400.
 2. Page « 6. Calcul » : « Lancer le calcul ».
-3. Revenir en linearUpwind (page 5).
+3. Revenir en kappa (page 5).
 4. Page 6 : « Continuer le calcul précédent ».
 
 **Qualité du maillage.** Chaque calcul affiche en tête :

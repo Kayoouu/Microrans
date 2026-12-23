@@ -21,6 +21,12 @@ from .models import MODELS, TURBULENT_MODELS, get_model  # noqa: E402
 from .solver import Solution, UnsteadyResult, solve_steady, solve_unsteady  # noqa: E402
 
 __version__ = "0.2.0"
+# Dernière correction de docs/audit_utilisateur.md contenue dans ce code (à changer avec elle :
+# tests/test_revision.py le vérifie). Écrite dans chaque summary.json : le tableau de
+# docs/calculs_a_refaire.md dit quels résultats d'une révision antérieure sont à refaire.
+__revision__ = "C58"
+VERSION = f"{__version__} révision {__revision__}"
 
 __all__ = ["Grid", "channel_grid", "tanh_grid", "MODELS", "TURBULENT_MODELS", "get_model",
-           "Solution", "UnsteadyResult", "solve_steady", "solve_unsteady", "__version__"]
+           "Solution", "UnsteadyResult", "solve_steady", "solve_unsteady", "__version__",
+           "__revision__", "VERSION"]
