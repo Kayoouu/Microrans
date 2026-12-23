@@ -498,7 +498,7 @@ deux côtés, écart affiché). Sélection d'un matériel Intel précis : `backe
   Avec SIMPLEC, la vitesse reste freinée (1 371 itérations à 96 mailles) : prendre le couplé.
   En SA, la borne compte aussi la source explicite c_b2|∇ν̃|² (0.2 S/ν̃, 23 décembre 2026, C38) :
   sans elle, le couplé divergeait sur un maillage en C à champ lointain éloigné (28e itération à
-  100 cordes, 11e à 300) ou à 14° ; avec elle, 81, 88 et 187 itérations, et +4 au plus ailleurs.
+  100 cordes, 11e à 300) ou, avec le gradient corrigé (C37), à 14° ; avec elle, 81, 88 et 187 itérations, et +4 au plus ailleurs.
   Pas de borne en k-ε : elle n'y gagne rien et, trop faible, elle laisse le canal
   **relaminariser**. L'option `pseudo_cfl` (pas local fondé sur le seul Courant convectif,
   comme SU2) reste disponible ; elle converge plus lentement que SIMPLEC sur les cas externes.
@@ -692,7 +692,7 @@ quasi nul : ~0.1 %). Valeurs de cette section remesurées après la correction l
 | Canal Re_τ = 2000, **lois de paroi**, 1re cellule à y⁺ ≈ 50 (24 cellules), SA / SST / k-ω | U_b / U_b résolu (1D, y⁺ = 0.2) | −2.3 % / +3.5 % / −0.5 % | même modèle résolu ; y⁺ ≈ 25 : −3.6 / +4.8 / −0.3 % |
 | NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4220 ; 0.01224 (R = 300 : 0.4280 ; 0.01184 ; avant C36 : 0.4322 ; 0.01266 à R = 30) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
 | idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01191 (0.00313) ; 0.4249 — O : 0.01194 (0.00318) ; 0.4241 (résidus à 1e-9) | les deux familles s'accordent à 0.3 % depuis C36 (§ 8, point 6) ; pas de référence embarquée |
-| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; remesurée le 23 décembre 2026 après C36 et C37, 667 itérations en tout ; C_l à 14° : 1.281, avant : 1.36) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1056 /° ; \|C_m\| < 0.013 jusqu'à 10°, 0.023 à 14° ; C_l(−α) = −C_l(α) à 2e-7 près ; C_l(0) = −3e-10 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
+| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; remesurée le 23 décembre 2026 après C36 et C37, 667 itérations en tout ; C_l à 14° : 1.281, avant : 1.36 ; **pas convergé en maillage à cette incidence** : 1.342 et C_d 0.0304 au lieu de 0.0347 avec 192 mailles autour du profil, en O comme en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1056 /° ; \|C_m\| < 0.013 jusqu'à 10°, 0.023 à 14° ; C_l(−α) = −C_l(α) à 2e-7 près ; C_l(0) = −3e-10 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
 | Cylindre Re = 20, écoulement incliné de 30° | C_d (axes écoulement) | écart 0.01 % avec 0° | invariance exacte |
 | Canal, débit imposé (plan / axisymétrique 360°) | débit en sortie | exact à 1e-9 | conservation |
 | Canal entraîné par une pression totale Δp | p + ½U² en entrée ; débit | = p0 à 1e-12 ; −0.8 % | Poiseuille Δp h³/(12 ν L) |
@@ -1031,8 +1031,8 @@ redonne l'ancien fichier texte, identique octet pour octet.
    (5 %, ν_t / ν = 10 ; l'entrée n'est pas changée), et une turbulence éteinte (ν_t < ν partout)
    est signalée pour tous les modèles sauf SST-γ. Autour d'un profil, plusieurs solutions k-ε
    voisines subsistent selon le chemin suivi : C_d de 0.0126 à 0.0135 sur le NACA 0012 de
-   l'exemple, contre 0.0122 en SA, 0.0119 en SST et 0.0125 en k-ω. Avec SIMPLEC, ou en maillage
-   en C, il peut ne pas converger. **Déconseillé pour un profil.**
+   l'exemple, contre 0.0122 en SA, 0.0119 en SST et 0.0125 en k-ω. Il ne converge ni avec SIMPLEC
+   (800 itérations) ni en maillage en C (3 000). **Déconseillé pour un profil.**
 6. **Maillages** : cylindre, Re = 20, même domaine (40 × 20 diamètres) : C_d 2.177 en
    triangles (20 506), 2.168 en hybride (21 389), 2.172 / 2.170 / 2.170 en quadrilatères
    multi-blocs (5 984 / 13 464 / 23 936) ; C_l parasite 1e-4 et 2e-4 au lieu de 0. Jusqu'au

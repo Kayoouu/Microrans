@@ -9,6 +9,9 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
   300 cordes, et à 14°. Bissection par commits (`git archive` de 7 révisions) : 0e023a3 diverge à
   la 51e itération, b90354d à la 28e. Cause : c_b2|∇ν̃|² explicite, quadratique, sans frein depuis
   la relaxation locale. `SOURCE_RATE = 0.2` pour ν̃ seulement ; sur k et ω il fait diverger k-ω.
+  À 14°, 2849f11 convergeait (221 it) : la divergence n'y vient qu'avec C37 (vu par le banc).
+  Écart de C_d de 3 % à 14° entre les deux gradients à 128 mailles : 0.2 % à 192, où C_d a baissé
+  de 12 % : erreur de maillage, pas de gradient.
 - **C39** : k-ε Launder-Sharma, deux solutions stationnaires ; les planchers 1e-14 (dimensionnés)
   décidaient. Planchers à l'échelle, départ turbulent, avertissement « turbulence éteinte ».
   Départ ν_t/ν = 50 : le couplé échoue sur la plaque de l'exemple ; 10 marche sur les 4 cas.
