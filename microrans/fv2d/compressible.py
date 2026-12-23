@@ -455,6 +455,7 @@ class CompressibleSolver2D:
         # pilotage du pas implicite (CFL, plafond, stagnation) gardé d'une exécution à la
         # suivante et dans le checkpoint : reprise exacte (C17)
         self._ctrl = None
+        self.mass0 = None                  # domaine fermé, stationnaire : masse à conserver
         self._psi = None                   # limiteur mémorisé (gel / réutilisation)
         self._psi_frozen = None            # limiteur gelé (limiter_freeze)
         self._last = {}
@@ -1044,6 +1045,9 @@ class CompressibleSolver2D:
             cfl, cfl_cap, prev = c["cfl"], c["cfl_cap"], c["prev"]
             best, since, cuts, path = c["best"], c["since"], c["cuts"], c["path"]
             q_start, forces_hist = c["q_start"], list(c["forces_hist"])
+        closed = bool(np.all(self.is_wall))      # aucune frontière ne fixe la pression
+        if closed and self.mass0 is None:
+            self.mass0 = float(np.sum(self.Q[0] * self.V))
         resume_gamma = None
         if self._vortex is not None:
             resume_gamma = self._vortex.pop("resume_gamma", None)
@@ -1099,6 +1103,11 @@ class CompressibleSolver2D:
                     self._rk5(dt, order, gi, R0=R)
                 else:
                     self._ssp_rk3(dt, order, gi, R0=R, reuse=True)
+            if closed:
+                # un pas de pseudo-temps par cellule ne conserve pas la masse (Σ Δt_i R_i ≠ 0),
+                # et en enceinte rien d'autre ne fixe le niveau de pression : ramenée à celle du
+                # départ, u et T inchangés
+                self.Q = self.Q * (self.mass0 / np.sum(self.Q[0] * self.V))
             rec = {"iteration": gi, "rho": rel[0], "rhoU": rel[1], "rhoV": rel[2],
                    "rhoE": rel[3]}
             if not all(np.isfinite(v) for v in rel) or not np.all(np.isfinite(self.Q)):
@@ -1167,7 +1176,8 @@ class CompressibleSolver2D:
         reprise identique au calcul continu : pilotage du CFL, normalisation des résidus,
         limiteur gelé, circulation du tourbillon à l'itération suivante, historique des
         efforts (critères d'arrêt)."""
-        meta = {"res0_count": self._res0_count, "signature": self._restart_signature()}
+        meta = {"res0_count": self._res0_count, "signature": self._restart_signature(),
+                "mass0": self.mass0}
         arrays = {}
         c = self._ctrl
         if c:
@@ -1190,6 +1200,7 @@ class CompressibleSolver2D:
         if meta.get("signature") != self._restart_signature():
             return False
         self._res0_count = int(meta.get("res0_count", 10))
+        self.mass0 = meta.get("mass0")
         if "ctrl" in meta:
             c = dict(meta["ctrl"])
             # absent (sauvegarde d'une version antérieure) ou parois changées : relevés neufs
@@ -1355,13 +1366,15 @@ class CompressibleSolver2D:
         return xf, tau, yplus
 
     def wall_heat_flux(self, patch):
-        """(T_paroi, flux de chaleur q entrant dans le fluide, W/m²)."""
+        """(T_paroi, flux de chaleur q = k ∂T/∂n entrant dans le fluide, W/m²). Le travail du
+        frottement d'une paroi mobile, U_w·τ, est dans l'équation d'énergie mais pas ici."""
         self._ensure_last()
         sl = self.patch_slices[patch]
         Tb = self.boundary_values(self.primitive())[4, sl]
         if "Fvb" not in self._last:
             return Tb, np.zeros(len(Tb))
-        return Tb, self._last["Fvb"][3, sl].copy()
+        F = self._last["Fvb"][:, sl]
+        return Tb, F[3] - self.bc_Uw[0, sl] * F[1] - self.bc_Uw[1, sl] * F[2]
 
     def fields(self) -> dict:
         W = self.primitive()

@@ -27,10 +27,14 @@ import numpy as np
 import sympy as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from c21_solutions_manufacturees import PI, X, Y, make_mesh  # noqa: E402
+from c21_solutions_manufacturees import PI, X, Y, make_mesh
 
-from microrans.fv2d.compressible import (CompressibleSettings, CompressibleSolver2D,  # noqa: E402
-                                         Gas, make_state)
+from microrans.fv2d.compressible import (
+    CompressibleSettings,
+    CompressibleSolver2D,
+    Gas,
+    make_state,
+)
 
 warnings.simplefilter("ignore")
 GAMMA, PR, MU = sp.Rational(7, 5), sp.Rational(18, 25), sp.Rational(1, 50)
@@ -48,7 +52,8 @@ def exact(o):
     """Champs exacts et sources des quatre équations (R = 1 : p = ρ T)."""
     walls, sup = o.get("walls"), o.get("mach") == 2
     p = 1 + sp.cos(PI * X + 0.3) * sp.sin(1.3 * PI * E + 0.2) / 10
-    T = 1 + sp.sin(PI * X + 0.4) * (sp.cos(PI * E) if walls == "q" else sp.cos(1.2 * PI * E)) / 10
+    Ty = sp.cos(PI * E) if walls == "q" else sp.cos(1.2 * PI * E + 0.5)
+    T = 1 + sp.sin(PI * X + 0.4) * Ty / 10
     u = (2.4 if sup else 0.5) + 0.15 * sp.sin(PI * X) * sp.cos(1.2 * PI * E + 0.3)
     v = (0.12 * sp.sin(PI * E) * sp.cos(0.9 * PI * X) if walls
          else (1.7 if sup else 0.1) + 0.12 * sp.sin(PI * E + 0.4) * sp.cos(0.9 * PI * X))

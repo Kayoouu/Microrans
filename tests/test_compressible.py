@@ -628,3 +628,49 @@ def test_wall_force_is_the_momentum_flux_of_the_equations(flux):
         F = S.forces([n])[n]["total"] + S.fs.p * m.Sf[S.ni:][sl].sum(axis=0)
         np.testing.assert_allclose(S._last["Fb"][1:3, sl].sum(axis=1), F, rtol=1e-12)
         assert np.abs(S._last["Fb"][0, sl]).max() < 1e-12 * 80.0
+
+
+# ---------------------------------------------------------------- enceinte fermée
+def _driven_cavity(n=12, mode="implicit", lid_T=None, **kw):
+    """Enceinte fermée, paroi du haut mobile (104 m/s, M = 0.3), Re = 670."""
+    gas = Gas(viscosity="constant", mu=1.8e-2)
+    m = rectangle_mesh(0, 1, 0, 1, n, n, names={"left": "g", "right": "d", "bottom": "b",
+                                                "top": "h"})
+    fixe = {"type": "wall", "T": 300.0}
+    lid = {"type": "wall", "U": [104.0, 0.0], **({"T": lid_T} if lid_T else {})}
+    st = make_state(gas, mach=0.3, pressure=1e4, temperature=300.0)
+    cfl = 5.0 if mode == "implicit" else 0.8
+    return CompressibleSolver2D(m, gas, st, {"g": fixe, "d": fixe, "b": fixe, "h": lid},
+                                CompressibleSettings(steady_scheme=mode, cfl=cfl, **kw))
+
+
+@pytest.mark.parametrize("mode", ["rk3", "implicit"])
+def test_closed_domain_keeps_its_mass_in_steady_mode(mode):
+    """Le pas de temps par cellule ne conserve pas la masse : une enceinte en gagnait 0.06 %
+    (rk3) à 0.17 % (implicite), et la pression moyenne avec elle (C52)."""
+    s = _driven_cavity(mode=mode, lid_T=350.0)
+    m0 = np.sum(s.Q[0] * s.V)
+    s.run_steady(max_iter=150, tol=1e-12)
+    assert np.sum(s.Q[0] * s.V) == pytest.approx(m0, rel=1e-12)
+    # la suite repart de la même masse, à travers la sauvegarde aussi
+    meta, arrays = s.restart_state()
+    r = _driven_cavity(mode=mode, lid_T=350.0)
+    r.Q, r._res0 = s.Q.copy(), s._res0
+    r.iterations_total = s.iterations_total
+    assert r.set_restart_state(json.loads(json.dumps(meta)), arrays)
+    s.run_steady(max_iter=5, tol=1e-12)
+    r.run_steady(max_iter=5, tol=1e-12)
+    assert np.array_equal(r.Q, s.Q)
+
+
+def test_wall_heat_flux_excludes_the_work_of_a_moving_wall():
+    """Paroi mobile adiabatique : flux de chaleur affiché nul (C53 : 3 à 9 kW/m², le travail du
+    frottement) ; ce travail ressort en chaleur par les parois froides."""
+    s = _driven_cavity()
+    s.run_steady(max_iter=2000, tol=1e-9)
+    assert s.converged
+    assert np.abs(s.wall_heat_flux("h")[1]).max() < 1e-9
+    heat = sum(np.sum(s.wall_heat_flux(k)[1] * s.magSb[s.patch_slices[k]]) for k in "gdb")
+    work = 104.0 * s.forces(["h"])["h"]["viscous"][0]
+    assert abs(work) > 1000.0
+    assert heat == pytest.approx(work, rel=1e-6)            # travail reçu = − effort subi × U
