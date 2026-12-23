@@ -3,6 +3,32 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint, audit 4 : C42 à C51, quatre campagnes de cohérence
+
+- **c19** (chaque clé modifiée une par une sur 15 cas) → C43 et C44. En vérifiant un avertissement
+  de C44 (`omega` hors swirl : « utiliser U = ["-y", "x"] »), le couple du cylindre tournant était à
+  −36 % → **C45** ((∇U)ᵀ·n oublié). Puis la même vérification en swirl → **C46**. Un conseil écrit
+  dans un message se vérifie en le suivant.
+- **C47** : limite connue et écrite, mais sans message : diffusivité moléculaire à la paroi avec
+  lois de paroi. Kader (1981). **C48** en mesurant C47 : 2 049 → 197 itérations.
+- **c20** (bilans) → **C49** : 0.27 % entre l'effort affiché de la plaque compressible et le bilan.
+  Mes premières versions de la campagne avaient quatre erreurs à elles (p − p∞, dérivée normale aux
+  frontières ouvertes…) : une campagne nouvelle se valide d'abord sur Poiseuille.
+- **c21** (solutions manufacturées) → **C50** et **C51**. Premier essai sur maillage courbé : ordre 1.
+  Cause : pied de la perpendiculaire ≠ centre de la face aux frontières ; C37 savait déjà le
+  corriger, mais « auto » ne l'activait que pour l'intérieur. Seuil de 1 % essayé : il touchait des
+  couches minces d'un nez rond (biais 1.6 % en O(h)) ; 3 % retenu, comme à l'intérieur. En reprenant
+  tous les flux affichés : q affiché faux sur triangles à flux imposé (0.050 à 0.110 pour 0.05),
+  introduit par C37 le matin même.
+- **C51** : cycle de période 4 dans la cellule de coin d'une cavité n = 0.5. ν gelée : 5 itérations
+  suffisent ; donc boucle de ν. Facteur local (÷ 2 si la variation change de signe, × 1.2 sinon,
+  plancher 0.02) : 111 it ; (0.7 ; 1.1) équivalent. Les divergences en triangles venaient du départ :
+  ν_max partout sauf au bord ; première itération avec ν(γ̇_ref) : 20 maillages sur 20.
+- Essais écartés : terme transposé exact à la paroi (bilan exact, traînée un peu moins bonne) ;
+  `relax = 0.25` uniforme pour ν (208 it, et rien pour le départ).
+- La suite complète a trouvé `q = "1,5"` accepté (j'avais retiré le contrôle en ouvrant T et q aux
+  formules) : formule maintenant évaluée en un point avant le maillage.
+
 ## 2026-12-23 — Sprint : C38 à C41, quatre défauts trouvés en vérifiant C37
 
 - **C38** (introduit par C26, la veille) : couplé + SA divergeait sur maillage en C à R = 100 et

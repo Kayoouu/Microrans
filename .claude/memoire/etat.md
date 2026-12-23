@@ -8,6 +8,13 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
+- **Audit 4 en cours** (23 décembre) : campagnes de cohérence sans référence extérieure, c18
+  (invariances), c19 (clés sans effet), c20 (bilans globaux), c21 (solutions manufacturées, 2D
+  incompressible). Défauts corrigés : C42 reprise couplée exacte ; C43 état amont compressible ;
+  C44 clés sans effet (`fv2d/unused.py`) ; C45 couple des parois tournantes ; C46 swirl + non
+  newtonien ; C47 loi de paroi thermique (Kader) ; C48 `relax_T` auto ; C49 Roe à la paroi ; C50
+  ordre 1 sur maillages à lignes obliques aux frontières, flux affiché en triangles ; C51
+  convergence des fluides non newtoniens. À refaire par l'utilisateur : README § 8, audit C43 à C50.
 - Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : C37 gradient corrigé (triangles,
   hybride, tétraèdres ; local, `gradient = "auto"`) ; C38 couplé + SA (`SOURCE_RATE`) ; C39 k-ε
   laminaire selon les unités ; C40 k, ε, ω positifs (`FVM.assemble(monotone=True)`) ; C41 système
@@ -32,11 +39,10 @@
   orthogonal** (16) : défaut `nonorth_limit = 1`, plus de plateau des résidus (pseudo_cfl :
   garder 0.5) ; **G1 / C24** (14-15) : Rhie-Chow sur la diagonale physique, SIMPLE =
   couplé ; audit 3 partie 1 (13) ; maillage en C, GCI, F1 à F4, audit 2 : `journal.md`.
-- Exécutables de 2849f11 (import Gmsh, **avant C37 à C40**) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51221314261 (Windows : artefact 17616521374,
-  Linux : 17616836088 ; expirent le 2027-03-23).
-- Suite de tests : 612 (609 réussis, 3 ignorés), 17 min à 3 processus, machine chargée (12 min
-  le même jour, moins chargée).
+- Exécutables de 895495e (**avant C42 à C51**) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51261201013 (Windows : artefact 17633027352,
+  Linux : 17632412894 ; expirent le 2027-03-23).
+- Suite de tests : 684 (681 réussis, 3 ignorés), 13.5 min avec deux autres calculs en parallèle (23 décembre).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

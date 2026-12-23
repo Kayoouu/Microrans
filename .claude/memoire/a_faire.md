@@ -1,4 +1,4 @@
-# Liste de travail (ordre = priorité ; mise à jour le 2026-12-22 ; jalons A, B, C)
+# Liste de travail (ordre = priorité ; mise à jour le 2026-12-23 ; jalons A, B, C)
 
 Méthode pour chaque tâche : mesurer d'abord (profil, chiffres de départ), changer, mesurer
 côte à côte dans les mêmes conditions, tests, docs (README, chiffres), commit, CI verte,
@@ -39,14 +39,18 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [x] S2 Critères d'arrêt : compressible (C30), `--continue` (C31), sauvegarde auto (C32), U21.
 - [x] S2a Profils et sondes (C28, agent B) : points intérieurs perdus, valeurs sur les faces.
 - [x] S2b Gradient axisymétrique dans le plan méridien (C29) : sphère 5 fois plus précise.
-- [ ] S3 Campagnes c1, c6, c7, c8 (dernières le 19 octobre) ; figures restantes regardées.
+- [x] S3 Campagnes c1, c6, c7, c8 refaites le 23 : 26 / 26 ; interface = ligne de commande ; reprise
+      exacte, couplé compris ; 2D = 3D une couche. Reste : figures restantes regardées.
 - [ ] S4 Question de l'utilisateur « Rust ou C / C++ ? » : mesuré le 22 : interpréteur
       ≈ 2 ms / it (3 % à 16 000 mailles, ≈ 10 % sur le NACA 8 000), solveurs linéaires
       (C / C++) ≈ 40 %, Numba +13 à 18 % → pas de réécriture. Reste : noyau compilé d'essai
       en 3D (10⁶) et multi-cœur, gain chiffré → décision de l'utilisateur.
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
-- [ ] S6 Audit 4 complet (jalon A : 0 résultat faux silencieux).
+- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c21 (C42 à C51). Reste, dans
+      l'ordre : solutions manufacturées en compressible laminaire (parois et frontières obliques),
+      instationnaire (ordre en temps avec toutes les physiques), 3D, turbulence (au moins SA) ;
+      puis relire chaque ligne « limites » du README : vraie, à jour ?
 - [x] S7 Jalon B : import de maillage 3D Gmsh (agent E, intégré le 23) ; `docs/maillage_3d_gmsh.md`.
 - [x] S7b **C37**, gradient faux sur triangles, hybride, tétraèdres : Green-Gauss corrigé de
       l'asymétrie, localement. Trouvés en le vérifiant : C38 (couplé + SA, maillage en C), C39 (k-ε
