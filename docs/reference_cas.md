@@ -31,6 +31,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `n_radial` | mailles dans la direction radiale (défaut 64) | maillage ogrid, cgrid |
 | `farfield_radius` | rayon du champ lointain (défaut 20 ; en C : demi-cercle centré au bord de fuite) | maillage ogrid, cgrid |
 | `first_height` | hauteur de la 1re maille à la paroi (défaut 1e-3) | maillage ogrid, cgrid |
+| `surface_points` | points sur le corps : auto (défaut : resserrés selon la courbure et vers le bord de fuite) \| uniform (pas constant) | maillage ogrid, cgrid |
 | `n_wake` | mailles le long du sillage, de chaque côté de la coupure (défaut 32) | maillage cgrid |
 | `wake_length` | longueur du sillage maillé, depuis le bord de fuite (défaut : farfield_radius) | maillage cgrid |
 | `center` | centre du maillage en O (défaut : centre du corps) | maillage ogrid |
@@ -127,6 +128,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `trailing_edge` | naca : closed (défaut, −0.1036, workshops High-Order CFD) \| open (équation d'origine, bord de fuite épais) \| sharp (prolongée jusqu'à épaisseur nulle, Vassberg & Jameson 2010) ; prioritaire sur closed_te |  |
 | `path` | file : fichier de contour (.dat Selig/Lednicer, .csv « x,y » ou « x;y » à virgule décimale, .dxf) |  |
 | `sharp_angle` | file : angle (°) au-delà duquel un sommet est un coin (défaut 60) |  |
+| `smooth` | file, listes de points (.dat, .txt, .csv) : courbe lisse entre les points (défaut true) ; false : segments droits |  |
 | `angle` | rotation (°, sens trigonométrique) |  |
 | `incidence` | incidence (°) : rotation de −incidence (profil cabré) |  |
 | `rotation_center` | centre de rotation [x, y] (défaut [0, 0]) |  |
@@ -173,6 +175,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `trailing_edge` | naca : closed (défaut, −0.1036, workshops High-Order CFD) \| open (équation d'origine, bord de fuite épais) \| sharp (prolongée jusqu'à épaisseur nulle, Vassberg & Jameson 2010) ; prioritaire sur closed_te |  |
 | `path` | file : fichier de contour (.dat Selig/Lednicer, .csv « x,y » ou « x;y » à virgule décimale, .dxf) |  |
 | `sharp_angle` | file : angle (°) au-delà duquel un sommet est un coin (défaut 60) |  |
+| `smooth` | file, listes de points (.dat, .txt, .csv) : courbe lisse entre les points (défaut true) ; false : segments droits |  |
 | `angle` | rotation (°, sens trigonométrique) |  |
 | `incidence` | incidence (°) : rotation de −incidence (profil cabré) |  |
 | `rotation_center` | centre de rotation [x, y] (défaut [0, 0]) |  |
@@ -211,6 +214,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `trailing_edge` | naca : closed (défaut, −0.1036, workshops High-Order CFD) \| open (équation d'origine, bord de fuite épais) \| sharp (prolongée jusqu'à épaisseur nulle, Vassberg & Jameson 2010) ; prioritaire sur closed_te |  |
 | `path` | file : fichier de contour (.dat Selig/Lednicer, .csv « x,y » ou « x;y » à virgule décimale, .dxf) |  |
 | `sharp_angle` | file : angle (°) au-delà duquel un sommet est un coin (défaut 60) |  |
+| `smooth` | file, listes de points (.dat, .txt, .csv) : courbe lisse entre les points (défaut true) ; false : segments droits |  |
 | `angle` | rotation (°, sens trigonométrique) |  |
 | `incidence` | incidence (°) : rotation de −incidence (profil cabré) |  |
 | `rotation_center` | centre de rotation [x, y] (défaut [0, 0]) |  |

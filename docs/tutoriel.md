@@ -284,6 +284,32 @@ limites manquantes pour : back, front ») ; les vitesses passent à 3 composante
 **Une autre forme** (tube, coude, pièce de CAO) : la mailler dans Gmsh, puis importer le
 `.msh`. Pas à pas, de la géométrie au résultat : [`maillage_3d_gmsh.md`](maillage_3d_gmsh.md).
 
+## 8. Votre propre profil
+
+Un profil se lit dans un fichier de points (`.dat` au format Selig ou Lednicer, comme ceux des
+bases de données publiques, ou `.csv`). Copier l'exemple `naca0012_sa` et remplacer son corps :
+```toml
+[[bodies]]
+type = "file"
+path = "mon_profil.dat"    # à côté du fichier de cas
+name = "airfoil"
+incidence = 4.0
+```
+Les coordonnées sont celles du fichier : si la corde n'y vaut pas 1, `scale` les multiplie
+(`scale = 0.01` pour une corde de 100) ; un message prévient si la taille du corps ne va ni avec le
+domaine ni avec la longueur de référence. Le logiciel fait passer une courbe lisse par les points et
+resserre les mailles au bord d'attaque et au bord de fuite. Vérifié avec le NACA 0012 : le profil lu
+dans un fichier donne le même C_d que le profil créé par `type = "naca"`, à 0.1 % près avec
+160 points, à 1 % près avec 60 (incidence 10°). Un fichier de moins de 40 points décrit mal le bord
+d'attaque : le compléter si possible.
+
+- Bord de fuite épais (fréquent dans ces fichiers) : garder le maillage en O de l'exemple ; le maillage
+  en C demande un bord de fuite pointu.
+- Contour à facettes (losange, pièce plane) donné par beaucoup de points : ses angles restent vifs s'ils
+  tournent nettement plus que leurs voisins ; sinon, `smooth = false` garde des segments droits.
+- Ces calculs de profils sont entièrement turbulents (pas de transition) et ne prédisent pas le
+  décrochage : README, § 8, points 6 et 10.
+
 ## Ensuite
 
 - **Autres exemples** (`microrans examples`) : turbulence (plaque plane, profil NACA 0012,

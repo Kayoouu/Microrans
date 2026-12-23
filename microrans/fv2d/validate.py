@@ -11,6 +11,7 @@ réglages des solveurs (Settings, CompressibleSettings) et tous les exemples fou
 from __future__ import annotations
 
 import difflib
+import math
 import warnings
 from dataclasses import dataclass, field
 
@@ -72,6 +73,8 @@ _SHAPE = {
     "path": K("file : fichier de contour (.dat Selig/Lednicer, .csv « x,y » ou « x;y » à "
               "virgule décimale, .dxf)"),
     "sharp_angle": K("file : angle (°) au-delà duquel un sommet est un coin (défaut 60)"),
+    "smooth": K("file, listes de points (.dat, .txt, .csv) : courbe lisse entre les points "
+                "(défaut true) ; false : segments droits"),
     "angle": K("rotation (°, sens trigonométrique)"),
     "incidence": K("incidence (°) : rotation de −incidence (profil cabré)"),
     "rotation_center": K("centre de rotation [x, y] (défaut [0, 0])"),
@@ -129,6 +132,8 @@ SCHEMA = Table({
                              "centré au bord de fuite)", types=_OC),
         "first_height": K("hauteur de la 1re maille à la paroi (défaut 1e-3)",
                           types=_OC),
+        "surface_points": K("points sur le corps : auto (défaut : resserrés selon la courbure et "
+                            "vers le bord de fuite) | uniform (pas constant)", types=_OC),
         "n_wake": K("mailles le long du sillage, de chaque côté de la coupure (défaut 32)",
                     types=(CGRID,)),
         "wake_length": K("longueur du sillage maillé, depuis le bord de fuite (défaut : "
@@ -735,6 +740,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         elif mesh_type in _OC:
             V.num("mesh", m, "n_around", ge=4, integer=True)
             V.num("mesh", m, "n_radial", ge=2, integer=True)
+            V.choice("mesh", m, "surface_points", ("auto", "uniform"))
             V.num("mesh", m, "farfield_radius", gt=0)
             V.num("mesh", m, "first_height", gt=0)
             if mesh_type == CGRID:
@@ -1013,6 +1019,35 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
 BIG_MESH = 500_000
 
 
+MAX_LAYER_RATIO = 1.25
+
+
+def _layers_warning(cfg: dict, mesh_type: str) -> str | None:
+    """C60 : couches d'un maillage en O ou en C qui grandissent trop vite pour décrire une couche
+    limite turbulente (rapport d'épaisseur entre deux couches voisines, estimé sur le rayon)."""
+    m, ph = cfg.get("mesh"), cfg.get("physics")
+    if mesh_type not in _OC or not isinstance(m, dict) or not isinstance(ph, dict) \
+            or str(ph.get("model") or "laminar").lower() == "laminar":
+        return None
+    try:
+        n, h, r = int(m.get("n_radial", 64)), float(m.get("first_height", 1e-3)), \
+            float(m.get("farfield_radius", 20.0))
+        lo, hi = 1.0 + 1e-9, 20.0
+        for _ in range(60):
+            q = 0.5 * (lo + hi)
+            lo, hi = (q, hi) if h * (q ** min(n, 200) - 1.0) / (q - 1.0) < r else (lo, q)
+        need = math.ceil(math.log1p(0.2 * r / h) / math.log(1.2))
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+        return None
+    if q <= MAX_LAYER_RATIO:
+        return None
+    return (f"[mesh] n_radial = {n} : chaque couche est {q:.2f} fois plus épaisse que la précédente ; "
+            "au-delà de 1.2 environ, la couche limite turbulente est mal décrite (NACA 0012 à 10°, "
+            "rapport 1.28 : C_d 10 % trop faible en maillage en C). Conseil : n_radial = "
+            f"{need} (rapport 1.2)" + (" ou farfield_radius plus petit (15 à 20 fois la taille du "
+                                      "corps suffisent)." if r > 20 else "."))
+
+
 def _size_warning(m: dict, mesh_type: str, base_dir=".") -> str | None:
     """Avertissement pour un maillage très gros, structuré ou lu dans un fichier (nombre de
     cellules exact avant maillage ; pas d'estimation fiable pour les triangles, raffinements
@@ -1213,6 +1248,9 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True,
             cfg.get("mesh"), dict) else None
         if big:
             c.warnings.append(big)
+        layers = _layers_warning(cfg, mesh_type)
+        if layers:
+            c.warnings.append(layers)
         if not c.errors:
             _check_bodies(cfg, mesh_type, c.errors, c.warnings)
         from .unused import shapes, unused

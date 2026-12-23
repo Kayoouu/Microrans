@@ -1178,9 +1178,10 @@ class MainWindow(QMainWindow):
                               "patch_types"},
                 "box": {"x0", "x1", "y0", "y1", "z0", "z1", "nx", "ny", "nz", "grading", "names",
                         "periodic", "patch_types"},
-                "ogrid": {"n_around", "n_radial", "farfield_radius", "first_height", "center"},
+                "ogrid": {"n_around", "n_radial", "farfield_radius", "first_height", "center",
+                          "surface_points"},
                 "cgrid": {"n_around", "n_radial", "farfield_radius", "first_height", "n_wake",
-                          "wake_length"},
+                          "wake_length", "surface_points"},
                 "unstructured": {"h_max", "h_surface", "surface_angle", "growth", "refinements",
                                  "max_iter"},
                 "hybrid": {"h_max", "h_surface", "surface_angle", "growth", "refinements",
@@ -1192,7 +1193,7 @@ class MainWindow(QMainWindow):
         managed = {"x0", "x1", "y0", "y1", "nx", "ny", "grading", "names", "n_around",
                    "n_radial", "farfield_radius", "first_height", "h_max", "h_surface", "growth",
                     "surface_angle", "layers", "path", "z0", "z1", "nz", "n_wake", "wake_length",
-                    "scale"}
+                    "scale", "surface_points"}
         for k in list(m):
             if k in managed and k not in keep:
                 m.pop(k)

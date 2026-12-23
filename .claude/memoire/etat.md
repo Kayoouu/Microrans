@@ -8,7 +8,12 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- **C59** (23 décembre, dernier lot) : champ lointain d'un corps isolé (2D, extrudé, compressible) corrigé de
+- **C60** (23 décembre, dernier lot) : **profil lu dans un fichier, C_d jusqu'à 2.4 fois trop grand à 10°**
+  (une maille au bord d'attaque) ; courbe lisse entre les points du fichier (`[[bodies]] smooth`), points
+  resserrés selon la courbure et vers le bord de fuite pour tous les corps (`[mesh] surface_points`),
+  avertissements : couches normales trop espacées, corps plus grand que le domaine, longueur de référence.
+  O et C extrapolés : C_l 0.4310 / 0.4309, C_d 0.01145 / 0.01144 (NACA 0012 à 4°).
+- **C59** (23 décembre) : champ lointain d'un corps isolé (2D, extrudé, compressible) corrigé de
   la vitesse induite ; `[boundary.<nom>] vortex = "auto"` (défaut), `"none"`, `[x, y]` ; efforts des profils :
   C_d −4 % à 4°, −13 % à 10 et 14° (R = 30). Cylindre Re = 20 : 2.011 (référence 2.000).
 - **C55 à C58** (23 décembre) : schémas plus précis par défaut (`convection_U`,
@@ -18,14 +23,14 @@
   SST. Chiffres : README § 5.4, § 6, § 8 point 5. À refaire : `docs/calculs_a_refaire.md`.
 - **Audit 4 en cours** : campagnes sans référence extérieure, c18 (invariances), c19 (clés sans
   effet), c20 (bilans), c21 et c24 (solutions manufacturées : 2D, turbulence, 3D), c22
-  (compressible), c23 (ordre en temps). Défauts corrigés : C42 à C59 (une ligne chacun dans
+  (compressible), c23 (ordre en temps). Défauts corrigés : C42 à C60 (une ligne chacun dans
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **35a65d2** (C58 compris, avant C59) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51354989421 (Windows : artefact 17672156820,
-  Linux : 17671472795 ; expirent le 2027-03-23) ; tests :
-  https://github.com/Kayoouu/Microrans/actions/runs/51354938982. L'utilisateur a demandé « je peux
+- Exécutables de **64a86a1** (C59 compris, avant C60) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51376147396 (Windows : artefact 17681073621,
+  Linux : 17681676494 ; expirent le 2027-03-23) ; tests :
+  https://github.com/Kayoouu/Microrans/actions/runs/51376128928. L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
 - Suite de tests : 715 passés, 3 ignorés, 9.6 min (`--parties 2`, 23 décembre, C58).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D

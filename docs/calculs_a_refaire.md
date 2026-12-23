@@ -18,6 +18,7 @@ autres cas. Détail de chaque ligne : [`audit_utilisateur.md`](audit_utilisateur
 
 | Révision | Publiée le | Calculs concernés | Écart mesuré avant correction |
 |---|---|---|---|
+| C60 | 23/12/2026 | **Profil lu dans un fichier** (`.dat`, `.txt`, `.csv`) | En O ou en C, NACA 0012 à 128 mailles sur le profil : C_d +14 à +23 % à 4°, **1.8 à 2.4 fois trop grand à 10°**, C_l −10 à −17 % à 10° ; NACA 2412 à 4° : C_d +16 %. **En hybride**, seulement si le fichier a peu de points : C_d +51 % à 10° avec 60 points, +0.2 % avec 160 |
 | C59 | 23/12/2026 | Corps isolé en 2D (profil, cylindre), domaine de moins de ≈ 300 longueurs | NACA 0012, R = 30 cordes : C_d +3.9 % à 4°, +15 % à 10° et 14° ; C_l −1.6 % à 4°. Cylindre Re = 20, R = 40 : C_d +1.6 %. Compressible sans `vortex` : C_l −4.6 % (M = 0.8, R = 30) |
 | C58 | 23/12/2026 | k-ε autour d'un profil | la solution dépendait du départ : NACA 0012, C_d de 0.0107 à 0.0154 à 64 mailles, 0.0226 au lieu de 0.0179 à 48 ; divergence à 192 mailles, avec SIMPLEC et en maillage en C. Plaque plane : inchangé. k-ω et SST : mêmes solutions, départ plus sûr |
 | C56 | 23/12/2026 | k-ω, SST, k-ε sur maillage non orthogonal, calculés avec C40 à C54 | précision d'ordre 0.2 à 0.3 au lieu de 2, convergence bloquée (solution manufacturée) ; efforts du NACA 0012 inchangés à 4 chiffres |
@@ -49,5 +50,6 @@ fin, l'ancienne et la nouvelle version tendent vers la même valeur.
 
 | Révision | Publiée le | Calculs concernés | Effet mesuré |
 |---|---|---|---|
+| C60 | 23/12/2026 | Profil `naca` en maillage en O ou en C | NACA 0012 à 128 mailles : C_d −0.4 % à 4° ; à 10°, −4 % en O, +5 % en C. Pas constant, comme avant pour un fichier : `[mesh] surface_points = "uniform"` |
 | C55 | 23/12/2026 | Tout l'incompressible | NACA 0012 : C_d −2 % à 128 mailles sur le profil, −0.3 % à 256 ; autres cas : README, § 6. Anciens réglages : `convection_U = "linearUpwind"`, `convection_T = "linearUpwind"`, `rhie_chow = 1`, `wall_order = 1` |
 | C29 | 22/12/2026 | Axisymétrique | C_d de la sphère à Re = 100 : erreur divisée par 5 (1 024 mailles : +1.4 → +0.27 %) |

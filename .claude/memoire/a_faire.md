@@ -21,6 +21,10 @@ libdbus-1-3 libfontconfig1` puis `uv venv --python /usr/bin/python3.12 <scratchp
 Suite : `python tools/dev/suite.py --parties 3`.
 
 Plan (ordre ; cocher au fur et à mesure) :
+- [ ] **C61 (urgent, régression de C55, dans la version poussée depuis 35a65d2)** : instationnaire
+      implicite instable avec `rhie_chow = "auto"` (χ = 0.25) : cylindre Re 100, 192 × 128, Δt = 0.025,
+      Courant 2 → C_d de 45 à 950, sans message. Stable avec `rhie_chow = 1` ou `n_corr = 3`.
+      Reste : limite de stabilité, correction, message, test.
 - [x] S1 **Relaxation locale de la turbulence** (`relax_turb_cfl`, C26) + garde-fou
       `forces_check` par composante (C27) : fait le 22. Reste : 4e niveau de l'étude O / C
       (131 000 et 196 000 mailles, machine calme) ; durées du tableau § 5.5 à remesurer.
@@ -47,7 +51,7 @@ Plan (ordre ; cocher au fur et à mesure) :
       en 3D (10⁶) et multi-cœur, gain chiffré → décision de l'utilisateur.
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
-- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c24 (C42 à C59) ; limites du
+- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c24 (C42 à C60) ; limites du
       README relues et remesurées. Reste : compressible turbulent (à voir).
 - [x] S9 **Précision à maillage donné** (C55) : fait le 23 décembre.
 - [ ] S10 Suites de C55 / C56, par ordre d'intérêt : (a) fait, sans changement de code : SIMPLEC lent
@@ -57,6 +61,8 @@ Plan (ordre ; cocher au fur et à mesure) :
       limiteurs) ; (c) k-ε non convergé sur un profil à 192 mailles (C58 : ne diverge plus) ; (d) lignes du README marquées
       « avant C55 » : hybride NACA, NACA 2412, NASA α = 10° (en cours), T3A fin, T3A-, T3B ;
       (e) cylindre Re = 100 : convergence en maillage et en taille de domaine (README § 8, point 7 ; en cours).
+- [x] S12 **C60**, points sur le corps, profil importé : fait le 23 décembre. Reste : maillage en O à 256
+      mailles autour et 64 à 80 couches : pas convergé en 600 à 800 it (avant C60 ; à revoir).
 - [x] S11 **C59**, erreur de taille de domaine des corps isolés en 2D : fait le 23 décembre.
 - [x] S7 Jalon B : import de maillage 3D Gmsh (agent E, intégré le 23) ; `docs/maillage_3d_gmsh.md`.
 - [x] S7b **C37**, gradient faux sur triangles, hybride, tétraèdres : Green-Gauss corrigé de

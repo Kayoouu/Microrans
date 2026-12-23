@@ -66,10 +66,20 @@ def geometric_layers(n: int, first: float, total: float) -> np.ndarray:
     return r
 
 
+def check_farfield_radius(reach: float, radius: float):
+    """Avant : « cellules retournées », pour un profil en % de corde (100) dans un domaine de 30."""
+    if reach >= radius:
+        raise ValueError(f"[mesh] farfield_radius = {radius:g} : le corps dépasse le champ lointain (il "
+                         f"s'étend à {reach:.4g} du centre). Mettre le corps à l'échelle ([[bodies]] "
+                         "scale = 0.01 pour un profil en % de corde) ou agrandir farfield_radius "
+                         "(15 à 30 fois la taille du corps).")
+
+
 def o_grid(body: Shape, n_around: int = 128, n_radial: int = 64, farfield_radius: float = 20.0,
            first_height: float = 1e-3, center=None, wall_name: str | None = None,
            farfield_name: str = "farfield", index_blend: float = 0.5,
-           normal_smoothing: int | None = None, curve: np.ndarray | None = None) -> Mesh2D:
+           normal_smoothing: int | None = None, curve: np.ndarray | None = None,
+           surface_points: str = "auto") -> Mesh2D:
     """Maillage en O.
 
     farfield_radius : rayon absolu du cercle extérieur (centré sur le centre du corps).
@@ -79,13 +89,17 @@ def o_grid(body: Shape, n_around: int = 128, n_radial: int = 64, farfield_radius
         (bords d'attaque/de fuite d'un profil) se propage jusqu'au champ lointain et croise
         les normales extrudées.
     normal_smoothing : passes de lissage des normales (défaut : fan_smoothing).
+    surface_points : "auto", points resserrés selon la courbure et vers les bords de fuite ;
+        "uniform", pas constant.
     """
-    xb = np.asarray(curve, float) if curve is not None else body.boundary_curve(n=n_around)
+    xb = np.asarray(curve, float) if curve is not None else \
+        body.mesh_curve(n_around, surface_points == "uniform")
     if signed_area(xb) < 0:
         xb = xb[::-1]
     n = len(xb)
     c = np.asarray(center, float) if center is not None else xb.mean(axis=0)
     rel = xb - c
+    check_farfield_radius(np.hypot(*rel.T).max(), farfield_radius)
     ang = np.unwrap(np.arctan2(rel[:, 1], rel[:, 0]))
     if ang[-1] < ang[0]:
         raise ValueError("Contour non étoilé par rapport au centre : O-grid impossible "

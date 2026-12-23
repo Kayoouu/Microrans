@@ -17,7 +17,7 @@ import numpy as np
 
 from .geometry import Shape, signed_area
 from .mesh import Mesh2D
-from .ogrid import geometric_layers
+from .ogrid import check_farfield_radius, geometric_layers
 
 
 def _open_normals(curve: np.ndarray, smooth: int = 5) -> np.ndarray:
@@ -69,15 +69,18 @@ def c_grid(body: Shape, n_around: int = 128, n_radial: int = 64, n_wake: int = 3
            farfield_radius: float = 20.0, wake_length: float | None = None,
            first_height: float = 1e-5, wall_name: str | None = None,
            farfield_name: str = "farfield", index_blend: float = 0.5,
-           normal_smoothing: int = 5, curve: np.ndarray | None = None) -> Mesh2D:
+           normal_smoothing: int = 5, curve: np.ndarray | None = None,
+           surface_points: str = "auto") -> Mesh2D:
     """Maillage en C : (n_around + 2 n_wake) × n_radial cellules.
 
     n_around : mailles sur le profil ; n_wake : mailles le long du sillage (de chaque côté
     de la coupure) ; farfield_radius : rayon R du demi-cercle extérieur, centré au bord de
     fuite ; wake_length : longueur du sillage maillé (défaut R) ; first_height : épaisseur
     de la 1re couche (paroi et coupure de sillage) ; index_blend : comme pour le maillage
-    en O (0 : points extérieurs répartis comme ceux du profil, 1 : uniformément)."""
-    xb = np.asarray(curve, float) if curve is not None else body.boundary_curve(n=n_around)
+    en O (0 : points extérieurs répartis comme ceux du profil, 1 : uniformément) ;
+    surface_points : comme pour le maillage en O ("auto" | "uniform")."""
+    xb = np.asarray(curve, float) if curve is not None else \
+        body.mesh_curve(n_around, surface_points == "uniform")
     if signed_area(xb) < 0:
         xb = xb[::-1]
     xb = np.roll(xb, -trailing_edge_index(xb), axis=0)       # contour direct, BF en tête
@@ -86,6 +89,7 @@ def c_grid(body: Shape, n_around: int = 128, n_radial: int = 64, n_wake: int = 3
     air = np.vstack([xb[:1], xb[:0:-1], xb[:1]])
     ds_te = 0.5 * (np.linalg.norm(air[1] - air[0]) + np.linalg.norm(air[-1] - air[-2]))
     R = float(farfield_radius)
+    check_farfield_radius(np.hypot(*(xb - te).T).max(), R)
     Lw = float(wake_length) if wake_length is not None else R
     s = geometric_layers(n_wake, ds_te, Lw)[1:]               # abscisses du sillage, BF exclu
     wake = te + np.column_stack([s, np.zeros_like(s)])

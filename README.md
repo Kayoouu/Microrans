@@ -238,7 +238,7 @@ h_surface = 0.04
 surface_angle = 6          # mailles plus petites où le corps est courbé (0 : pas constant)
 layers = { n = 12, first_height = 2e-3, ratio = 1.2 }
 [[bodies]]
-type = "naca"              # circle | rectangle | ellipse | naca | polygon | spline | file
+type = "naca"              # circle | rectangle | ellipse | naca | polygon | spline | file (path = "p.dat")
 code = "2412"
 incidence = 4.0
 name = "profil"
@@ -336,7 +336,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Domaine | Méthode | Inspiration |
 |---|---|---|
 | Géométrie | objets CSG (union, différence, intersection), NACA 4 chiffres, splines, import `.dat` (Selig/Lednicer), `.csv`, `.svg`, `.dxf` | Gmsh, SolidWorks→DXF |
-| Maillage | multi-blocs avec progression et arêtes courbes ; O-grid ; maillage en C (profils) ; triangles (DistMesh) ; hybride couches limites + triangles ; qualité `checkMesh` | blockMesh, Gmsh, « inflation » Fluent |
+| Maillage | multi-blocs avec progression et arêtes courbes ; O-grid ; maillage en C (profils) ; points resserrés selon la courbure du corps et vers le bord de fuite ; triangles (DistMesh) ; hybride couches limites + triangles ; qualité `checkMesh` | blockMesh, Gmsh, « inflation » Fluent |
 | Formats | Gmsh `.msh` (2.2, 4.1 et 4.2, texte ou binaire, 2D et 3D, ordre 1), SU2, VTK, OpenFOAM `polyMesh` | — |
 | Discrétisation | volumes finis colocalisés, polygones quelconques, gradient de Green-Gauss, valeurs ramenées au centre des faces quand le maillage est asymétrique (triangles, hybride, tétraèdres, profils : `[solver] gradient`), correction non orthogonale limitée, convection `kappa` (défaut, κ = 1/3), `linearUpwind`, `linearUpwindLimited`, `upwind`, frottement d'ordre 2 aux parois | OpenFOAM |
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE (instationnaire), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
@@ -731,7 +731,7 @@ Trois réglages ont été corrigés après mesure (NACA 0012, M = 0.8, 12 288 ce
   dépassement juste avant le choc. Effet sur C_l : 0.15 % au plus.
 
 **L'« écart de 4.5 % » au C_l publié venait du maillage en O** (C36, corrigé le 23 décembre
-2026) : C_l passe de 0.3333 à **0.3527** et C_d de 0.02178 à 0.02273 (384 × 128, champ lointain C59 compris), contre
+2026) : C_l passe de 0.3333 à **0.3527** et C_d de 0.02178 à 0.02273 (384 × 128, champ lointain C59 compris ; en C : 0.3548 et 0.02282), contre
 0.3529 et 0.02275 pour la référence de l'atelier High-Order CFD (lue dans un extrait de
 recherche). Les explications données ici auparavant (profil de la référence à bord de fuite
 ouvert, seuil du limiteur) étaient **fausses** : `docs/compressible.md` § 3.5.
@@ -763,9 +763,9 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | idem, **lois de paroi**, y⁺ ≈ 90 (2 688 cellules), SA / SST / k-ω | C_f(x = 0.97) | 0.00277 / 0.00272 / 0.00288 | idem |
 | Canal Re_τ = 2000, **lois de paroi**, 1re cellule à y⁺ ≈ 50 (24 cellules), SA / SST / k-ω | U_b / U_b résolu (1D, y⁺ = 0.2) | −2.3 % / +3.5 % / −0.5 % | même modèle résolu ; y⁺ ≈ 25 : −3.6 / +4.8 / −0.3 % |
 | Canal chauffé Re_τ = 2000, SST, **lois de paroi**, y⁺ = 30 à 80 : Pr = 0.71 ; 7 ; 100 | Nusselt / Gnielinski | +3 à +7 % ; −1 à +2 % ; −4 à −5 % | corrélation ; même modèle résolu : +16 % ; +7 % ; −12 % |
-| NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4291 ; 0.01154 (R = 300 : 0.4289 ; 0.01155 ; avant C59 : 0.4222 ; 0.01199 à R = 30) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
-| idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01144 (0.00268) ; 0.4314 — O : 0.01145 (0.00270) ; 0.4306 (résidus à 1e-9) | les deux familles s'accordent à 0.2 % (§ 8, point 6) ; pas de référence embarquée |
-| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules, C59 ; à 14° : C_l 1.329, C_d 0.0278 ; **non vérifié en maillage à cette incidence** depuis C55, l'écart entre 128 et 192 mailles y était de 5 % sur C_l et 12 % sur C_d avant) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1073 /° ; \|C_m\| < 0.012 jusqu'à 10°, 0.022 à 14° ; C_l(−α) = −C_l(α) à 2e-7 près ; C_l(0) = −3e-10 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
+| NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4291 ; 0.01149 (R = 300 : 0.4290 ; 0.01149 ; maillage infini : 0.4310 ; 0.01145) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
+| idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01144 (0.00269) ; 0.4309 — O : 0.01145 (0.00270) ; 0.4304 (résidus à 1e-9) | les deux familles s'accordent à 0.1 % (§ 8, point 6) ; pas de référence embarquée |
+| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules, C60 ; à 14° : C_l 1.350, C_d 0.0258 ; à 192 mailles sur le profil : 1.364 et 0.0253 en O, 1.368 et 0.0250 en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1073 /° ; \|C_m\| < 0.012 jusqu'à 10°, 0.020 à 14° ; C_l(−α) = −C_l(α) à 5 chiffres ; C_l(0) = 5e-9 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
 | Cylindre Re = 20, écoulement incliné de 30° | C_d (axes écoulement) | écart 0.01 % avec 0° | invariance exacte |
 | Canal, débit imposé (plan / axisymétrique 360°) | débit en sortie | exact à 1e-9 | conservation |
 | Canal entraîné par une pression totale Δp (L = 5h, Re ≈ 0.7 ; et cas du test, Re ≈ 7) | p + ½U² en entrée ; débit | = p0 à 1e-12 ; −0.84 % et −1.32 %, les mêmes en doublant le maillage | Poiseuille Δp h³/(12 ν L), sans la pression dynamique ni la perte d'entrée |
@@ -778,7 +778,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Rampe M = 2, θ = 10°, 21 600 cellules | angle de choc β ; p2/p1 | 39.30° ; 1.707 | 39.31° ; 1.7066 (choc oblique) |
 | Plaque plane laminaire M = 0.2, Re = 1e5 | C_f moyen sur 0.1 < x < 0.95 ; C_d | écart 0.8 % ; 0.004231 | Blasius ; 0.00420 |
 | Couette avec dissipation visqueuse | u ; T ; τ_w, q_w | 1e-8 ; 0.2 % de ΔT ; 3e-8 | solution exacte |
-| NACA 0012 Euler, M = 0.5, α = 1.25° | C_l ; C_d parasite (96×32 → 192×64) | 0.1719 → 0.1772 (maillage en C : 0.1771) ; 0.0019 → 0.0003 | C_d = 0 (Euler subsonique) |
+| NACA 0012 Euler, M = 0.5, α = 1.25° | C_l ; C_d parasite (96×32 → 192×64) | 0.1749 → 0.1777 ; 0.0012 → 0.0002 | C_d = 0 (Euler subsonique) |
 | NACA 0012 Euler, M = 0.8, α = 1.25° (bord de fuite fermé) | C_l ; C_d (384×128) | 0.3527 ; 0.02273 (avant C36 : 0.3333 ; 0.02178) | 0.3529 ; 0.02275 (atelier High-Order CFD, valeurs lues dans un extrait, voir `docs/compressible.md` § 3.5) |
 
 ### 2D axisymétrique
@@ -1158,38 +1158,44 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
 
      | Maillage | Cellules | C_l | C_d | dont pression |
      |---|---|---|---|---|
-     | O | 2 048 / 8 192 / 32 768 | 0.4277 / 0.4291 / 0.4306 | 0.01227 / 0.01154 / 0.01145 | 0.00347 / 0.00276 / 0.00270 |
-     | C | 3 072 / 12 288 / 49 152 | 0.4361 / 0.4329 / 0.4314 | 0.01228 / 0.01141 / 0.01144 | 0.00332 / 0.00257 / 0.00268 |
+     | O | 2 048 / 8 192 / 32 768 | 0.4287 / 0.4291 / 0.4304 | 0.01180 / 0.01149 / 0.01145 | 0.00283 / 0.00270 / 0.00270 |
+     | C | 3 072 / 12 288 / 49 152 | 0.4334 / 0.4304 / 0.4309 | 0.01161 / 0.01142 / 0.01144 | 0.00260 / 0.00262 / 0.00269 |
+     | O, points en cosinus (avant C60) | idem O | 0.4277 / 0.4291 / 0.4306 | 0.01227 / 0.01154 / 0.01145 | 0.00347 / 0.00276 / 0.00270 |
+     | C, points en cosinus (avant C60) | idem C | 0.4361 / 0.4329 / 0.4314 | 0.01228 / 0.01141 / 0.01144 | 0.00332 / 0.00257 / 0.00268 |
      | O, C55 sans la correction du champ lointain (C59) | idem O | 0.4210 / 0.4222 / 0.4238 | 0.01272 / 0.01199 / 0.01190 | 0.00390 / 0.00320 / 0.00314 |
      | C, C55 sans la correction du champ lointain (C59) | idem C | 0.4295 / 0.4263 / 0.4248 | 0.01276 / 0.01186 / 0.01187 | 0.00378 / 0.00301 / 0.00311 |
      | O, avant C55 | idem O | 0.4084 / 0.4220 / 0.4241 | 0.01521 / 0.01224 / 0.01194 | 0.00673 / 0.00348 / 0.00318 |
      | C, avant C55 | idem C | 0.4153 / 0.4254 / 0.4249 | 0.01587 / 0.01222 / 0.01191 | 0.00717 / 0.00337 / 0.00313 |
      | Hybride, avant C55 | 24 664 | 0.4248 | 0.01183 | 0.00308 |
 
-     O et C s'accordent à 0.2 % à 256 mailles (hybride, avant C55 : 0.9 %). **Prendre au moins 128 mailles sur le
-     profil** (exemples) : C_d y est 0.8 % au-dessus de sa valeur à 256 ; à 64, 7 %. Pas de bande GCI
-     fiable : entre 128 et 256 mailles, C_l varie plus (0.36 %) qu'entre 64 et 128 en O, et C_d n'est
-     pas monotone en C (écarts de 0.1 %). Même contrôle en hybride, avant C55 (NACA 2412, α = 3°,
+     Extrapolés à maillage infini (GCI, Celik et al. 2008), O et C donnent la même valeur : C_l 0.4310 et
+     0.4309, C_d 0.01145 et 0.01144. À 128 mailles sur le profil (exemples), C_d est à 0.4 % de cette
+     valeur et C_l à 0.5 % ; à 64, 3 % et 0.6 %. Les points sont resserrés selon la courbure et vers le bord
+     de fuite (C60 ; `[mesh] surface_points`). Même contrôle en hybride, avant C55 (NACA 2412, α = 3°,
      Re = 2·10⁶, SA) : C_l 0.5423 et 0.5414, C_d 0.01039 et 0.01044 (21 171 et 36 445 cellules, carré de
      200 cordes), contre 0.5402 et 0.01050 pour un maillage en O de 44 032 cellules (R = 300).
    - **Comparaison à la NASA** (NACA 0012 pointu, α = 10°, Re = 6·10⁶, SA, champ lointain à 200 cordes ;
-     première maille 4·10⁻⁶ c, y⁺ ≤ 1.5 ; 23 décembre 2026) :
+     première maille 4·10⁻⁶ c, y⁺ ≤ 1.5 ; `tools/validation/naca_nasa.py`, 23 décembre 2026) :
 
      | Maillage | Mailles sur le profil (cellules) | C_l | C_d | dont pression |
      |---|---|---|---|---|
-     | C | 128 (13 696) | 1.0816 | 0.00993 | 0.00379 |
-     | C | 192 (30 720) | 1.0770 | 0.01145 | 0.00524 |
-     | C | 256 (54 528) | 1.0772 | 0.01171 | 0.00546 |
-     | C | 360 (108 000) | 1.0778 | 0.01190 | 0.00564 |
-     | O | 192 (23 040) | 1.0760 | 0.01220 | 0.00598 |
-     | O | 256 (40 960) | 1.0770 | 0.01209 | 0.00584 |
+     | C | 128 (13 696) | 1.0784 | 0.01060 | 0.00441 |
+     | C | 192 (30 720) | 1.0774 | 0.01143 | 0.00519 |
+     | C | 256 (54 528) | 1.0770 | 0.01174 | 0.00548 |
+     | C | 360 (108 000) | 1.0775 | 0.01195 | 0.00568 |
+     | O | 128 (10 240) | 1.0774 | 0.01180 | 0.00559 |
+     | O | 192 (23 040) | 1.0778 | 0.01198 | 0.00574 |
+     | O | 256 (40 960) | 1.0773 | 0.01203 | 0.00578 |
      | NASA, CFL3D / FUN3D, 897 × 257, M = 0.15 | | 1.0909 / 1.0983 | 0.01231 / 0.01242 | |
 
      Les valeurs de la NASA (page « NACA 0012, SA » du site TMR) viennent d'un extrait de recherche, la page
      n'a pas pu être ouverte. Elles sont à M = 0.15 ; ramené à ce Mach par Prandtl-Glauert (+1.1 %), C_l
-     vaut ici 1.090 : −0.1 % (CFL3D) et −0.8 % (FUN3D). C_d : O et C tendent vers ≈ 0.0120 par les deux
-     côtés, 2 à 4 % sous la NASA, qui annonce elle-même 4 % d'écart entre codes. **À cette incidence, 128
-     mailles sur le profil ne suffisent pas en C : C_d y est 17 % trop bas.**
+     vaut ici 1.090 : −0.1 % (CFL3D) et −0.8 % (FUN3D). C_d : O et C tendent vers 0.0120 à 0.0121,
+     2 à 3 % sous la NASA, qui annonce elle-même 4 % d'écart entre codes. **Compter aussi les couches dans
+     la direction normale** : en C à 128 mailles sur le profil, C_d est 12 % trop bas parce que ses 64 couches
+     grandissent de 29 % de l'une à l'autre ; à champ lointain égal (100 cordes), passer de 64 à 128 couches
+     fait gagner 10 % (0.0108 → 0.0119). Le programme avertit au-delà de 25 % ; avec la correction du champ
+     lointain, 15 à 30 cordes suffisent et demandent moins de couches.
    - **Maillage en C** (`type = "cgrid"`, expérimental) : profils à bord de fuite fermé ou pointu
      seulement ; **prendre `algorithm = "coupled"`** (choisi par défaut ; avertissement avec SIMPLEC,
      qui laisse C_d à 0.8 % de sa valeur finale après 2 600 itérations).
@@ -1204,12 +1210,12 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
 
      | Maillage | Champ lointain | R = 15 | R = 30 (exemples) | R = 100 | R = 300 cordes |
      |---|---|---|---|---|---|
-     | O | corrigé : C_l ; C_d | 0.4294 ; 0.01154 | 0.4291 ; 0.01154 | 0.4289 ; 0.01155 | 0.4289 ; 0.01155 |
-     | O | non corrigé | 0.4158 ; 0.01241 | 0.4222 ; 0.01199 | 0.4269 ; 0.01168 | 0.4282 ; 0.01159 |
-     | C | corrigé | 0.4328 ; 0.01144 | 0.4329 ; 0.01141 | 0.4333 ; 0.01138 | 0.4336 ; 0.01136 |
-     | C | non corrigé | 0.4199 ; 0.01230 | 0.4263 ; 0.01186 | 0.4313 ; 0.01152 | 0.4329 ; 0.01140 |
+     | O | corrigé : C_l ; C_d | 0.4294 ; 0.01149 | 0.4291 ; 0.01149 | 0.4290 ; 0.01149 | 0.4290 ; 0.01149 |
+     | O | non corrigé | 0.4164 ; 0.01232 | 0.4225 ; 0.01192 | 0.4270 ; 0.01163 | 0.4283 ; 0.01154 |
+     | C | corrigé | 0.4303 ; 0.01145 | 0.4304 ; 0.01142 | 0.4307 ; 0.01139 | 0.4310 ; 0.01137 |
+     | C | non corrigé | 0.4175 ; 0.01228 | 0.4239 ; 0.01186 | 0.4287 ; 0.01153 | 0.4303 ; 0.01141 |
 
-   L'erreur sur C_d croît comme C_l² : à 10° (R = 30, en O), 0.01914 sans correction, 0.01665 avec
+   L'erreur sur C_d croît comme C_l² (mesures d'avant C60) : à 10° (R = 30, en O), 0.01914 sans correction, 0.01665 avec
    (R = 300 : 0.01667) ; à 14° (en C), 0.02818 et 0.02457 (R = 300 : 0.02415). La correction suppose un
    corps isolé (parois fermées, `farfield` et `outlet` seuls autour), en 2D plan ou extrudé entre deux
    plans de symétrie. Elle ne s'applique pas en 3D véritable (erreur en 1/R², plus petite), ni en
@@ -1223,7 +1229,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    (utiliser un schéma implicite pour la convection naturelle).
 9. Validation limitée aux cas ci-dessus ; pas de comparaison point à point avec les données
    NASA TMR (non embarquées).
-10. **Polaires** : pas de décrochage prédit jusqu'à 14° pour le NACA 0012 (C_l = 1.33) ; le
+10. **Polaires** : pas de décrochage prédit jusqu'à 14° pour le NACA 0012 (C_l = 1.35) ; le
    décrochage réel à Re = 1e6 n'est ni validé ni fiable en RANS stationnaire (SA surestime
    généralement C_l max). Écoulement supposé entièrement turbulent (pas de transition) :
    traînée à faible incidence surestimée par rapport à un profil réel à ce Reynolds. La

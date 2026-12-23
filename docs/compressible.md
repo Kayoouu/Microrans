@@ -122,22 +122,23 @@ de 1re maille 2e-3 × 192 / n_autour. Tous les calculs ci-dessous sont convergé
 relatifs < 1e-7).
 
 **M = 0.8, α = 1.25°** (transsonique : choc à l'extrados vers x = 0.64, choc faible à
-l'intrados vers x = 0.34), remesuré le 23 décembre 2026 (C36 : maillage en O ; C37 : gradient ; C59 : champ lointain) :
+l'intrados vers x = 0.34), remesuré le 23 décembre 2026 (C60 : points selon la courbure ; avant : C36, maillage
+en O ; C37, gradient ; C59, champ lointain) :
 
 | Maillage | Cellules | C_l | C_d | C_m (¼ de corde, cabreur > 0) | Itérations |
 |---|---:|---:|---:|---:|---:|
-| O 96 × 32 | 3 072 | 0.3441 | 0.02355 | −0.0363 | 210 |
-| O 192 × 64 (exemple) | 12 288 | 0.3507 | 0.02279 | −0.0377 | 378 |
-| **O 384 × 128** | 49 152 | **0.3527** | **0.02273** | −0.0382 | 768 |
-| C 96 × 32 | 5 120 | 0.3489 | 0.02354 | −0.0373 | 290 |
-| C 192 × 64 | 20 480 | 0.3475 | 0.02249 | −0.0367 | 694 |
-| C 384 × 128 | 81 920 | 0.3531 | 0.02272 | −0.0383 | 1151 |
+| O 96 × 32 | 3 072 | 0.3472 | 0.02332 | −0.0371 | 195 |
+| O 192 × 64 (exemple) | 12 288 | 0.3517 | 0.02280 | −0.0380 | 352 |
+| **O 384 × 128** | 49 152 | **0.3527** | **0.02273** | −0.0382 | 748 |
+| C 96 × 32 | 5 120 | 0.3526 | 0.02330 | −0.0383 | 283 |
+| C 192 × 64 | 20 480 | 0.3504 | 0.02266 | −0.0376 | 538 |
+| C 384 × 128 | 81 920 | 0.3548 | 0.02282 | −0.0388 | 1147 |
 | référence de l'atelier High-Order CFD (RWTH) | | 0.35291 | 0.022746 | | |
 
 ![NACA 0012 M = 0.8](compressible_naca0012_M0.8.png)
 
-**C_l à −0.06 % et C_d à −0.07 % de la référence** (O 384 × 128 ; avant C59, avec le tourbillon sans la
-source : −0.15 % et −0.4 %). Cette référence
+**C_l à −0.06 % et C_d à −0.07 % de la référence en O** (384 × 128), à +0.5 % et +0.3 % en C : prendre
+0.5 % comme incertitude, pas 0.06 %. Cette référence
 (C_l = 0.3529140, C_d = 0.02274636) est citée dans un document du 3e atelier international
 High-Order CFD (2015) ; elle a été **lue dans un extrait de recherche**, le document n'a pas pu
 être ouvert depuis la machine de développement (accès réseau filtré).
@@ -150,7 +151,7 @@ le raffinement (C36), et les trois maillages « convergeaient » vers une valeur
 Le maillage en C, qui n'a pas ce défaut, donnait déjà 0.349 sur 96 × 32. Les deux
 explications avancées alors (lot 30) ne tiennent plus une fois le maillage corrigé :
 
-(Tableaux ci-dessous mesurés avant C59 : C_l +0.0002, C_d +0.00007 depuis.)
+(Tableaux ci-dessous mesurés avant C59 et C60 ; O 192 × 64 depuis : C_l +0.0012, C_d +0.00008.)
 
 1. **Bord de fuite** (`trailing_edge`) : l'effet est de 1.3 %, et non de 4 %.
 
@@ -186,13 +187,15 @@ une erreur numérique)
 
 | Maillage | Cellules | C_l (K = 0.3) | C_d (exact : 0) | C_l (K = 0.05) | C_d (K = 0.05) | C_l (sans limiteur) |
 |---|---:|---:|---:|---:|---:|---:|
-| O 96 × 32 | 3 072 | 0.1719 | 0.00194 | 0.1705 | 0.00262 | 0.1725 |
-| O 192 × 64 | 12 288 | 0.1772 | 0.00030 | 0.1765 | 0.00046 | 0.1773 |
-| C 96 × 32 | 5 120 | 0.1715 | 0.00211 | | | |
-| C 192 × 64 | 20 480 | 0.1771 | 0.00021 | | | |
+| O 96 × 32 | 3 072 | 0.1749 | 0.00125 | 0.1740 | 0.00170 | 0.1752 |
+| O 192 × 64 | 12 288 | 0.1777 | 0.00023 | 0.1772 | 0.00034 | 0.1778 |
+| C 96 × 32 | 5 120 | 0.1746 | 0.00103 | | | |
+| C 192 × 64 | 20 480 | 0.1777 | 0.00016 | | | |
+
+(Remesuré avec C60 ; avant, points en cosinus : C_d de 0.00194 et 0.00030 en O, 0.00211 et 0.00021 en C.)
 
 Même en écoulement régulier, K = 0.05 limite au bord d'attaque et augmente la traînée
-parasite (+35 % sur 96 × 32). Contrôle indépendant du C_l
+parasite (+36 % sur 96 × 32). Contrôle indépendant du C_l
 subsonique : méthode des panneaux (Hess-Smith, vérifiée sur des profils de Joukowski et de
 Kármán-Trefftz à solution exacte) sur le même profil : C_l incompressible = 0.15093 ; à
 M = 0.5, Prandtl-Glauert 0.1743, Kármán-Tsien (appliqué aux C_p) 0.1821 : la valeur

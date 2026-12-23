@@ -46,6 +46,20 @@ def closed_body_center(mesh, kinds, spec=None):
     return L @ mesh.face_centers[walls, :2] / L.sum()
 
 
+def reference_length_note(ph, mesh, walls) -> list[str]:
+    """Corps isolé dont la taille n'a rien à voir avec la longueur de référence par défaut (profil lu
+    dans un fichier en mm ou en % de corde) : Re et coefficients faux sans que rien ne le dise."""
+    if not walls or ph.get("reference_length") is not None or ph.get("reference_area") is not None:
+        return []
+    nodes = np.unique(np.concatenate([np.asarray(mesh.patch_face_nodes(n)).ravel() for n in walls]))
+    size = float(np.ptp(mesh.points[nodes[nodes >= 0], :2], axis=0).max())
+    if 0.5 <= size <= 2.0:
+        return []
+    return [f"le corps mesure {size:.4g}, mais la longueur de référence vaut 1 (défaut) : nombre de "
+            f"Reynolds et coefficients sont rapportés à 1. Donner [physics] reference_length = "
+            f"{size:.4g}, ou mettre le corps à l'échelle ([[bodies]] scale)"]
+
+
 def body_center(mesh, boundaries, spec=None):
     """Idem, incompressible : vitesse amont unique en plus."""
     kinds = {p.name: boundaries[p.name]["type"] for p in mesh.patches}

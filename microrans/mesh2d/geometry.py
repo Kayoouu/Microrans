@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .surface_points import distribute_points, smooth_contour
+
 _CHUNK = 4096
 
 
@@ -76,6 +78,11 @@ class Shape:
     def boundary_curve(self, n: int | None = None, h: float | None = None) -> np.ndarray:
         """Polyligne fermée (sens trigonométrique, sans point dupliqué)."""
         raise NotImplementedError(f"{type(self).__name__} n'a pas de frontière paramétrée unique.")
+
+    def mesh_curve(self, n: int, uniform: bool = False) -> np.ndarray:
+        """n points de maillage (maillages en O et en C) : resserrés selon la courbure et vers les
+        bords de fuite (surface_points.distribute_points), ou à pas constant."""
+        return self.boundary_curve(n=n)
 
     def native_curve(self) -> np.ndarray:
         """Polyligne fermée la plus fidèle à la forme (mesure de la courbure)."""
@@ -282,6 +289,12 @@ class Polygon(Shape):
             return self.points.copy()
         return resample_closed(self.points, n=n, h=h, corner_angle=self.sharp_angle)
 
+    def mesh_curve(self, n, uniform=False):
+        fine = self.native_curve()
+        if uniform:
+            return resample_closed(fine, n=n, corner_angle=self.sharp_angle)
+        return distribute_points(fine, n, self.sharp_angle)
+
     def native_curve(self):
         return self.points.copy()                 # un rééchantillonnage déplacerait les sommets
 
@@ -483,6 +496,9 @@ class Transformed(Shape):
     def boundary_curve(self, n=None, h=None):
         return self.forward(self.shape.boundary_curve(n=n, h=None if h is None else h / self.factor))
 
+    def mesh_curve(self, n, uniform=False):
+        return self.forward(self.shape.mesh_curve(n, uniform))
+
     def native_curve(self):
         return self.forward(self.shape.native_curve())
 
@@ -609,8 +625,11 @@ def shape_from_dict(spec: dict, base_dir=".") -> Shape:
             path = Path(base_dir) / path
         if not path.is_file():
             raise ValueError(f"Géométrie « {name} » : fichier de contour introuvable : {path}")
-        s = Polygon(read_curve(path), name=name,
-                    sharp_angle=spec.get("sharp_angle", 60.0))
+        pts, sharp = read_curve(path), float(spec.get("sharp_angle", 60.0))
+        # DXF et SVG : segments et arcs exacts ; liste de points : courbe lisse entre eux (C60)
+        if path.suffix.lower() not in (".dxf", ".svg") and spec.get("smooth", True):
+            pts = smooth_contour(pts, sharp)
+        s = Polygon(pts, name=name, sharp_angle=sharp)
     else:
         raise ValueError(f"Type de géométrie inconnu : {kind} (types : "
                          f"{', '.join(_SHAPE_KEYS)}).")

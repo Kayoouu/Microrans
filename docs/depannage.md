@@ -38,6 +38,7 @@ calculé tant qu'il en reste une.
 | `Maillage en C : pas de bord de fuite pointu` | bord de fuite épais (NACA `trailing_edge = "open"`, fichier de points) ou corps arrondi | `trailing_edge = "closed"` ou `"sharp"` ; sinon `ogrid` ou `hybrid` |
 | `lois de paroi incompatibles avec le modèle ke` (ou `sst_gamma`) | ces modèles exigent y⁺ ≈ 1 | `wall_treatment = "resolved"`, ou SA, k-ω, SST |
 | `non newtonien en laminaire uniquement` | loi de viscosité + modèle de turbulence | `model = "laminar"` |
+| `chaque couche est 1.28 fois plus épaisse que la précédente` (ATTENTION) | maillage en O ou en C avec turbulence : trop peu de couches entre la paroi et le champ lointain | suivre le `n_radial` conseillé, ou réduire `farfield_radius` (15 à 20 cordes suffisent autour d'un corps isolé) ; mesuré : C_d d'un profil à 10° 10 % trop faible |
 | `[mesh] 1 000 000 cellules : prévoir ~1.2 Go de mémoire et ~15 s par itération` (ATTENTION) | maillage structuré de plus de 500 000 cellules | régler d'abord le cas sur un maillage plus grossier |
 | `3 composantes attendues [x, y, z] (maillage 3D …)` | cas 3D (`type = "box"` ou `[mesh.extrude]`) avec un vecteur à 2 composantes | écrire `U = [ux, uy, uz]`, `body_force = [fx, fy, fz]`… |
 | `Maillage 3D (…) : … disponible(s) en 2D seulement` | option sans version 3D (axisymétrique, swirl, poreux, disques, couplé, animation, compressible) | la retirer, ou calculer en 2D |

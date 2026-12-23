@@ -3,6 +3,21 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint : C60 (points de maillage sur un corps ; profil lu dans un fichier)
+
+- Trouvé en cherchant pourquoi C_d restait 17 % trop bas en C aux conditions de la NASA (α = 10°) :
+  bord d'attaque trop lâche ET couches normales trop espacées (rapport 1.28). En lisant le code du premier :
+  un profil importé était découpé à pas constant sur des cordes. **C_d × 1.8 à 2.4 à 10°, sans message.**
+  Aucun audit ne l'avait vu : tous les cas de profils utilisaient `type = "naca"`. Leçon : tester chaque
+  **entrée équivalente** (même objet par deux chemins) ; c'est la preuve la moins chère.
+- Loi retenue (O et C, 64 à 256 mailles, 4 et 10°) : 35 % des points selon courbure^0.7, 30 % du reste
+  vers les bords de fuite (points en i² sur 20 % du périmètre), le reste uniforme. Essais écartés : loi
+  par côté calée sur le rayon du nez (C_d 0.0169 à 10°, moins bon), bord de fuite moins resserré (C_l
+  +2 %), cosinus resserré au nez (`f = 0.5`, aussi bon à 128 mailles, diverge à 64).
+- Vérifié en faisant ce que ferait l'utilisateur (fichier Lednicer, bord de fuite épais, corde de 100) :
+  deux messages manquaient (corps plus grand que le domaine ; longueur de référence restée à 1).
+- 14° : l'écart entre 128 et 192 mailles tombe de 5 / 12 % (avant C55) à 1 / 2 % (C_l / C_d).
+
 ## 2026-12-23 — Sprint : C59 (champ lointain corrigé de la vitesse induite par le corps)
 
 - Demande de départ : S10 (e) et la limite 6b du README (R = 30 cordes : C_d +3.9 % à 4°). La frontière

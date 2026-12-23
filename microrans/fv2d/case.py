@@ -62,7 +62,7 @@ import numpy as np
 from .. import VERSION
 from ..mesh2d.builder import PRESETS, build_mesh, extrude_from
 from ..mesh2d.io import write_vtk
-from .farfield import FAR_TEXT
+from .farfield import FAR_TEXT, reference_length_note
 from .report import ALGORITHMS, MODES, quality_text
 from .restart import load_checkpoint, save_checkpoint
 from .sampling import Sampler, TimeAverage, parse_points, write_lines
@@ -323,7 +323,11 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                "nu": solver.nu, "reference_velocity": Uref,
                "reference_velocity_source": solver.U_ref_source, "reference_length": Lref,
                "angle_of_attack": float(ph.get("angle_of_attack", 0.0))}
-    for w in getattr(solver, "reference_notes", []):
+    notes = list(getattr(solver, "reference_notes", []))
+    if solver.far is not None:
+        notes += reference_length_note(ph, solver.mesh, [
+            p.name for p in solver.mesh.patches if p.type == "wall"])
+    for w in notes:
         summary.setdefault("warnings", []).append(w)
         if verbose:
             print(f"  ATTENTION : {w}")

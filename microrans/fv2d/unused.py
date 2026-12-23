@@ -34,7 +34,7 @@ _COMMON = ("type", "name", "patch_type", "angle", "incidence", "rotation_center"
 SHAPES = {"circle": ("center", "radius"), "ellipse": ("center", "a", "b"),
           "rectangle": ("x0", "y0", "x1", "y1", "names"), "polygon": ("points",),
           "naca": ("code", "chord", "n", "closed_te", "trailing_edge"),
-          "spline": ("points", "n"), "file": ("path", "sharp_angle")}
+          "spline": ("points", "n"), "file": ("path", "sharp_angle", "smooth")}
 REGIONS = {"rectangle": ("x0", "x1", "y0", "y1"), "circle": ("center", "radius"),
            "expression": ("expression",)}
 
@@ -66,6 +66,9 @@ def shapes(cfg: dict, mesh_type: str) -> list[str]:
         if kind == "naca" and "n" in s and mesh_type in ("ogrid", "cgrid"):
             out.append(f"{where} n : sans effet pour un maillage « {mesh_type} » (points du profil : "
                        "[mesh] n_around).")
+        if kind == "file" and "smooth" in s and str(s.get("path", "")).lower().endswith((".dxf", ".svg")):
+            out.append(f"{where} smooth : sans effet pour un fichier DXF ou SVG (segments et arcs "
+                       "exacts), lu pour .dat, .txt et .csv.")
         extra = [k for k in s if k not in _COMMON and k not in read
                  and any(k in v for v in SHAPES.values())]
         if extra:

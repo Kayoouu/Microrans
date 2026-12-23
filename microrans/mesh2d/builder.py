@@ -134,13 +134,14 @@ def _build_mesh(cfg: dict, base_dir=".", verbose: bool = False) -> Mesh2D:
             raise ValueError("Le maillage en O demande exactement un corps.")
         return o_grid(bodies[0], m.get("n_around", 128), m.get("n_radial", 64),
                       m.get("farfield_radius", 20.0), m.get("first_height", 1e-3),
-                      m.get("center"))
+                      m.get("center"), surface_points=m.get("surface_points", "auto"))
     if kind == "cgrid":
         if len(bodies) != 1:
             raise ValueError("Le maillage en C demande exactement un corps (un profil).")
         return c_grid(bodies[0], m.get("n_around", 128), m.get("n_radial", 64),
                       m.get("n_wake", 32), m.get("farfield_radius", 20.0),
-                      m.get("wake_length"), m.get("first_height", 1e-3))
+                      m.get("wake_length"), m.get("first_height", 1e-3),
+                      surface_points=m.get("surface_points", "auto"))
     outer = _outer(cfg)
     refs = []
     angle = float(m.get("surface_angle", 6.0))

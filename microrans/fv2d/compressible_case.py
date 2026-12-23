@@ -57,7 +57,7 @@ import numpy as np
 from .. import VERSION
 from ..mesh2d.io import write_vtk
 from .compressible import (CompressibleSettings, CompressibleSolver2D, Gas, make_state)
-from .farfield import FAR_TEXT
+from .farfield import FAR_TEXT, reference_length_note
 from .report import MODES, quality_text
 
 _SETTINGS = {"flux", "order", "limiter", "venkat_k", "limiter_freeze", "entropy_fix", "cfl",
@@ -379,6 +379,11 @@ def run_compressible_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, p
                "reynolds": Re, "reference_length": Lref,
                "dynamic_pressure": qinf if qinf == qinf else None,
                "angle_of_attack": float(ph.get("angle_of_attack", 0.0))}
+    if solver._vortex is not None:
+        for w in reference_length_note(ph, solver.mesh, walls):
+            summary.setdefault("warnings", []).append(w)
+            if verbose:
+                print(f"  ATTENTION : {w}")
     if solver.restart_info:
         summary["restart"] = solver.restart_info
     probe_pts = parse_points(oc.get("probes"))
