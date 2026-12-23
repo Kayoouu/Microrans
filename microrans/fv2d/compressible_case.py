@@ -69,6 +69,29 @@ def is_compressible(cfg: dict) -> bool:
     return bool(cfg.get("physics", {}).get("compressible", False))
 
 
+def _turned(velocity, alpha):
+    """Vitesse [u, v] tournée de l'incidence, comme en incompressible (C43 : ignorée avant, axes
+    de Cd et Cl tournés seuls) ; valeur seule (module) : orientée par make_state."""
+    if not alpha or velocity is None or np.size(velocity) != 2:
+        return velocity
+    if any(isinstance(c, str) for c in velocity):
+        raise ValueError(f"angle_of_attack exige une vitesse constante (pas de formule) ; reçu "
+                         f"{velocity}.")
+    (u, v), a = velocity, np.radians(alpha)
+    return [float(u * np.cos(a) - v * np.sin(a)), float(u * np.sin(a) + v * np.cos(a))]
+
+
+def _boundaries(cfg: dict) -> dict:
+    """Conditions aux limites, vitesses amont tournées de l'incidence."""
+    alpha = float(cfg.get("physics", {}).get("angle_of_attack", 0.0))
+    out = {}
+    for name, spec in cfg.get("boundary", {}).items():
+        if alpha and str(spec.get("type")).lower() in ("farfield", "supersonic_inlet"):
+            spec = {**spec, **{k: _turned(spec[k], alpha) for k in ("velocity", "U") if k in spec}}
+        out[name] = spec
+    return out
+
+
 def gas_and_freestream(cfg: dict):
     """(Gas, State) à partir de [flow] (+ [physics] angle_of_attack, reference_length)."""
     fl = dict(cfg.get("flow", {}))
@@ -90,7 +113,7 @@ def gas_and_freestream(cfg: dict):
         raise ValueError("[flow] : donner mach (ou velocity = [u, v] en m/s).")
     alpha = float(ph.get("angle_of_attack", 0.0))
     fs = make_state(gas, fl.get("mach"), fl.get("pressure"), fl.get("temperature"),
-                    fl.get("density"), alpha, fl.get("velocity"))
+                    fl.get("density"), alpha, _turned(fl.get("velocity"), alpha))
     if "reynolds" in fl and gas.viscous:
         # μ∞ = ρ∞ U∞ L / Re ; Sutherland : μ_ref ajusté pour μ(T∞) = μ∞
         L = float(ph.get("reference_length", 1.0))
@@ -151,8 +174,7 @@ def build_compressible_solver(cfg: dict, base_dir=".", verbose=False, mesh=None)
     gas, fs = gas_and_freestream(cfg)
     sc = cfg.get("solver", {})
     settings = CompressibleSettings(**{k: v for k, v in sc.items() if k in _SETTINGS})
-    bcs = cfg.get("boundary", {})
-    solver = CompressibleSolver2D(mesh, gas, fs, bcs, settings,
+    solver = CompressibleSolver2D(mesh, gas, fs, _boundaries(cfg), settings,
                                   _initial_function(cfg, gas, fs))
     solver.restart_info = None
     init = cfg.get("initial", {})
@@ -327,7 +349,8 @@ def run_compressible_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, p
     if qinf <= 0.0:
         qinf = float("nan")                       # fluide au repos : pas de coefficients
     kF = 1.0 / (qinf * Lref) if qinf == qinf else float("nan")
-    ed, el = wind_axes(cfg)
+    # axes vent : direction réelle de l'écoulement amont (C43 : velocity inclinée sans incidence)
+    ed, el = wind_axes({"physics": {"angle_of_attack": np.degrees(np.arctan2(fs.v, fs.u))}})
     center = oc.get("moment_center", (0.0, 0.0))
     walls = [p.name for p in solver.mesh.patches
              if solver.bc_types.get(p.name) in ("wall", "slip_wall")]

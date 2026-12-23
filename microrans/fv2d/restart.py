@@ -58,6 +58,8 @@ def save_checkpoint(solver, path, history=None) -> Path:
     if not isinstance(solver.nu_lam, float):
         data["nu_lam"] = h(solver.nu_lam)
         data["nu_wall"] = h(solver.nu_wall)
+        for k, (w, d) in solver.nu_relax.items():              # sous-relaxation locale de ν
+            data["nu_relax_" + k], data["nu_delta_" + k] = h(w), h(d)
     hist = getattr(solver, "_hist", None) or {}
     for lvl, U in enumerate(hist.get("U", [])[:2]):           # niveaux n et n-1 (BDF2)
         data[f"hist{lvl}_U"] = h(U)
@@ -70,6 +72,11 @@ def save_checkpoint(solver, path, history=None) -> Path:
         sc = hist.get("scalars") or []
         for k, v in (sc[lvl] if lvl < len(sc) else {}).items():
             data[f"hist{lvl}_scalar_{k}"] = h(v)
+    lin = getattr(solver, "_coupled_lin", None)               # couplé : matrice factorisée (C42)
+    if lin:
+        data["coupled_pivot"] = np.array(lin["pivot"])
+        if lin["M"] is not None:
+            data["coupled_data"] = lin["data"]
     if solver.steady and solver.force_history:                # garde-fou forces_check (C31)
         data["force_history"] = np.stack(solver.force_history)
     if getattr(solver, "averager", None) is not None:        # moyennes temporelles
@@ -169,7 +176,7 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
     for k in solver.state:
         if "state_" + k in d:
             v = conv(d["state_" + k])
-            if k in ("k", "epsilon", "omega"):                # grandeurs positives
+            if k in ("k", "eps", "omega"):                # grandeurs positives
                 v = np.maximum(v, 1e-12 * np.max(np.abs(v)) + 1e-300)
             solver.state[k] = A(v.copy())
         else:
@@ -182,11 +189,15 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
         else:
             info["ignored"].append(k)
     if solver.rheology is not None and "nu_lam" in d:
-        solver.nu_lam = A(conv(d["nu_lam"]).copy())
+        solver.nu_lam, solver.nu_started = A(conv(d["nu_lam"]).copy()), True
         if same:
             solver.nu_wall = A(d["nu_wall"].copy())
+            solver.nu_relax = {k: (A(d["nu_relax_" + k].copy()), A(d["nu_delta_" + k].copy()))
+                               for k in ("cells", "walls") if "nu_relax_" + k in d}
     if exact:
         solver.F_i, solver.F_b = A(d["F_i"].copy()), A(d["F_b"].copy())
+        if "coupled_pivot" in d:
+            solver.coupled_restart = d.get("coupled_data"), bool(d["coupled_pivot"])
         solver.time, solver.dt = float(d["time"]), float(d["dt"])
         solver.iterations_total = int(d["iteration"])
         solver.history = list(meta.get("history") or []) if meta.get("steady") else []

@@ -30,6 +30,11 @@ méthodes tendent vers 0.0122) : Green-Gauss 0.01325, 0.01230, 0.01222 ; corrig�
 Frontières à gradient normal imposé (pression aux parois, vitesse en sortie ou en symétrie) :
 la condition φ_b = α φ_P + β donne la valeur au pied de la perpendiculaire abaissée de P sur
 la face, à |t| du centre de la face. `at_centers` la ramène au centre de la face (+ G·t).
+Valeur imposée variable le long de la frontière : le même pied fausse ∂φ/∂n, rétabli par
+fvm.tangent_dn. Ces deux compléments servent aussi quand Green-Gauss est exact à l'intérieur mais
+que les lignes du maillage arrivent en biais sur la frontière (parallélogrammes, maillage courbé) ;
+sans eux (avant C50), Poiseuille dans un canal en mailles à 45° : ordre 0.9 en vitesse, 0.6 en
+pression, au lieu de 2.0 et 1.9 (erreurs 18 et 24 fois plus grandes avec 64 mailles de haut).
 """
 from __future__ import annotations
 
@@ -64,6 +69,15 @@ def limited_skew_vectors(mesh):
     x = np.einsum("fnk,fk->fn", m.points[n] - m.face_centers[:ni, None, :], u)
     half = np.max(np.where(n >= 0, np.abs(x), 0.0), axis=1)
     return r * np.minimum(1.0, half / np.maximum(d, 1e-300))[:, None]
+
+
+def boundary_skew(mesh):
+    """|t| / d par face frontière (t : du pied de la perpendiculaire au centre de la face, d :
+    distance de la cellule). Lignes de maillage obliques à la frontière : t/d ne diminue pas quand
+    on raffine, et (φ_b − φ_P)/d se trompe d'autant dès que φ varie le long de la frontière."""
+    m = mesh
+    t = m.d_Pb - m.d_perp_b[:, None] * m.nf[m.n_internal:]
+    return np.linalg.norm(t, axis=1) / m.d_perp_b
 
 
 def gauss_error(mesh, r=None):

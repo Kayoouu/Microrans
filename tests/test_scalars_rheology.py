@@ -211,3 +211,34 @@ def test_non_newtonian_case_reports_viscosity(tmp_path):
     v = s["viscosity"]
     assert v["nu_min"] < 0.05 < v["nu_max"]                 # rhéofluidifiant
     assert (tmp_path / "viscosity.png").exists()
+
+
+def _shear_thinning_cavity(alg, n=24):
+    m = rectangle_mesh(0, 1, 0, 1, n, n, names={"left": "w", "right": "w", "bottom": "w",
+                                                "top": "lid"})
+    return Solver2D(m, 0.01, {"w": {"type": "wall"}, "lid": {"type": "wall", "U": [1.0, 0.0]}},
+                    settings=Settings(algorithm=alg),
+                    viscosity={"model": "power_law", "K": 0.01, "n": 0.5})
+
+
+def test_shear_thinning_cavity_converges():
+    """n = 0.5, Re = 100 : cycle sans fin (résidus à 1e-2) en couplé et en SIMPLEC avant la
+    sous-relaxation locale de ν ; les deux algorithmes donnent la même solution."""
+    a, b = _shear_thinning_cavity("coupled"), _shear_thinning_cavity("SIMPLEC")
+    assert a.run_steady(max_iter=250, tol=1e-7)
+    assert b.run_steady(max_iter=500, tol=1e-7)
+    assert np.abs(a.U - b.U).max() < 1e-4
+    assert np.abs(a.nu_lam / b.nu_lam - 1).max() < 1e-3
+
+
+@pytest.mark.parametrize("alg", ["coupled", "SIMPLEC"])
+def test_non_newtonian_restart_is_bitwise_exact(tmp_path, alg):
+    """La sous-relaxation locale de ν est dans le fichier de reprise."""
+    from microrans.fv2d.restart import load_checkpoint, save_checkpoint
+    a, b, c = (_shear_thinning_cavity(alg, 12) for _ in range(3))
+    a.run_steady(max_iter=24, tol=1e-30)
+    b.run_steady(max_iter=15, tol=1e-30)
+    save_checkpoint(b, tmp_path / "c.npz")
+    load_checkpoint(c, tmp_path / "c.npz")
+    c.run_steady(max_iter=9, tol=1e-30)
+    assert np.array_equal(a.U, c.U) and np.array_equal(a.nu_lam, c.nu_lam)

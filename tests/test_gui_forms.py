@@ -452,6 +452,8 @@ def test_turbulence_settings_follow_model(win):
     assert win.cfg["physics"]["model"] == "sst"
     win.model_combo.setCurrentIndex(win.model_combo.findData("ke"))
     assert not wf.isEnabled() and "y⁺ ≈ 1" in wf.toolTip()
+    win.model_combo.setCurrentIndex(win.model_combo.findData("sa"))      # ν̃ = 3ν en amont
+    assert win.wall_treat_combo.isEnabled() and not win.turb_fields[0].isEnabled()
 
 
 def test_sweep_section_loaded(win):
@@ -813,3 +815,65 @@ def test_gmsh_3d_file_imported_run_and_sliced(win, monkeypatch, tmp_path):
     assert "non lu" in win.file_note.text() and "4.0" in win.file_note.text()
     assert not win.errors
     win.new_case()
+
+
+def test_forms_do_not_create_ignored_settings(win):
+    """C44 : un exemple passé par les formulaires ne déclenche aucun avertissement (l'interface
+    écrit tous ses champs, défauts compris, et demande confirmation à chaque avertissement)."""
+    from pathlib import Path
+
+    from microrans.fv2d.validate import check_case
+    from microrans.tomlio import loads
+    ex = Path(__file__).resolve().parent.parent / "microrans" / "examples"
+    for path in sorted(ex.glob("*.toml")):
+        if path.stem.startswith("mesh_"):
+            continue
+        win.load_cfg(loads(path.read_text(encoding="utf-8")))
+        win._store_forms()
+        win._bc_changed()
+        cfg = {k: v for k, v in win.cfg.items() if k != "sweep"}
+        assert check_case(cfg, base_dir=ex) == [], path.stem
+
+
+def test_hidden_boundary_columns_not_written(win):
+    """Thermique ou rotation propre décochée : T, q, Ω masqués et retirés du cas ; recochée :
+    valeurs retrouvées. Scalaire renommé : ses valeurs aux frontières suivent."""
+    side = {"left": "inlet", "right": "outlet", "bottom": "axis", "top": "wall"}
+    win.load_cfg({
+        "mesh": {"type": "rectangle", "x0": 0, "x1": 2, "y0": 0, "y1": 1, "nx": 8, "ny": 4,
+                 "names": side},
+        "physics": {"nu": 0.01, "axisymmetric": True, "swirl": True}, "energy": {"Pr": 0.7},
+        "scalars": {"c1": {"diffusivity": 1e-3}},
+        "boundary": {"inlet": {"type": "inlet", "U": [1.0, 0.0], "scalars": {"c1": 1.0}},
+                     "outlet": {"type": "outlet"}, "axis": {"type": "axis"},
+                     "wall": {"type": "wall", "T": 1.0, "omega": 2.0}}})
+    wall = {"type": "wall", "T": 1.0, "omega": 2.0}
+    win.energy_on.setChecked(False)
+    assert win.cfg["boundary"]["wall"] == {"type": "wall", "omega": 2.0}
+    swirl = next(w for p, w, *_ in win.binder.items if p == ("physics", "swirl"))
+    swirl.setChecked(False)
+    assert win.cfg["boundary"]["wall"] == {"type": "wall"}
+    win.energy_on.setChecked(True)
+    swirl.setChecked(True)
+    assert win.cfg["boundary"]["wall"] == wall
+    win.scalar_table.item(0, 0).setText("encre")
+    assert win.cfg["boundary"]["inlet"]["scalars"] == {"encre": 1.0}
+
+
+def test_compressible_farfield_state_kept(win):
+    """C43 : p, T et U du champ lointain compressible (sans colonne) gardés quand le tableau
+    change ; retirés si le type change."""
+    from pathlib import Path
+
+    from microrans.tomlio import loads
+    ex = Path(__file__).resolve().parent.parent / "microrans" / "examples"
+    cfg = loads((ex / "compressible_naca0012_transsonique.toml").read_text(encoding="utf-8"))
+    cfg["boundary"]["farfield"].update(p=9e4, T=250.0)
+    win.load_cfg(cfg)
+    win._bc_changed()
+    assert win.cfg["boundary"]["farfield"]["p"] == 9e4
+    row = next(r for r in range(win.bc_table.rowCount())
+               if win.bc_table.item(r, 0).text() == "farfield")
+    cb = win.bc_table.cellWidget(row, 1)
+    cb.setCurrentIndex(cb.findData("supersonic_outlet"))
+    assert "p" not in win.cfg["boundary"]["farfield"]

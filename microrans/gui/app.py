@@ -616,6 +616,7 @@ class MainWindow(QMainWindow):
         f.addRow(axi)
         swirl = B.check(("physics", "swirl"), False, "Rotation propre u_θ (axisymétrique)")
         swirl.setToolTip("Jet tournant, cyclone, rotor : vitesse azimutale transportée.")
+        swirl.toggled.connect(lambda *_: self._syncing or self._bc_changed())
         f.addRow(swirl)
         f.addRow(_note("Incidence : l'écoulement amont (entrées, champ lointain, vitesse "
                        "initiale) est tourné de α ; Cd et Cl sont donnés dans les axes de "
@@ -1964,14 +1965,17 @@ class MainWindow(QMainWindow):
             self.binder.store(self.cfg)
         else:
             self.cfg.pop("energy", None)
+        self._bc_changed()                       # T et q des frontières : écrits ou retirés
         self._toml_timer.start()
 
     def _turb_model_changed(self, *_):
-        """Laminaire : réglages de turbulence sans objet, grisés ; k-ε bas-Reynolds et
-        transition : lois de paroi impossibles (avant : refus au lancement seulement)."""
+        """Laminaire : réglages de turbulence sans objet, grisés ; SA : turbulence amont fixe
+        (ν̃ = 3ν), grisée ; k-ε bas-Reynolds et transition : lois de paroi impossibles (avant :
+        refus au lancement seulement)."""
         model = self.model_combo.currentData() or "laminar"
-        for w in self.turb_fields + [self.wall_treat_combo]:
-            w.setEnabled(model != "laminar")
+        for w in self.turb_fields:
+            w.setEnabled(model not in ("laminar", "sa"))
+        self.wall_treat_combo.setEnabled(model != "laminar")
         item = self.wall_treat_combo.model().item(self.wall_treat_combo.findData("wall_function"))
         no_wf = model in ("ke", "sst_gamma")
         item.setEnabled(not no_wf)
@@ -2027,6 +2031,7 @@ class MainWindow(QMainWindow):
         sc.pop(list(sc)[r], None)
         if not sc:
             self.cfg.pop("scalars", None)
+            self._bc_changed()
         self._fill_scalar_table()
         self._toml_timer.start()
 
@@ -2061,6 +2066,15 @@ class MainWindow(QMainWindow):
                     sp[key] = val
             new[name] = sp
         self.cfg["scalars"] = new
+        # scalaire renommé : valeurs aux frontières renommées aussi (avant : gardées sous
+        # l'ancien nom, donc ignorées, entrée à 0 sans message)
+        ren = {o: n for o, n in zip(old, new) if o != n} if len(new) == len(old) else {}
+        for spec in self.cfg.get("boundary", {}).values():
+            for k in ("scalars", "scalar_flux"):
+                if ren and isinstance(spec.get(k), dict):
+                    spec[k] = {ren.get(n, n): v for n, v in spec[k].items()}
+        if ren:
+            self._fill_bc_table()
         self._toml_timer.start()
 
     @staticmethod
@@ -2349,6 +2363,10 @@ class MainWindow(QMainWindow):
         if self._compressible():
             self._bc_changed_compressible(old, num)
             return
+        # colonnes masquées (thermique, scalaires ou rotation propre désactivés) : texte gardé
+        # dans le tableau, pas écrit dans le cas (il y serait signalé sans effet à chaque calcul)
+        energy, scalars = self.cfg.get("energy") is not None, self.cfg.get("scalars")
+        swirl = self.cfg.get("physics", {}).get("swirl")
         for r in range(self.bc_table.rowCount()):
             name = self.bc_table.item(r, 0).text()
             t = self.bc_table.cellWidget(r, 1).currentData()
@@ -2374,9 +2392,9 @@ class MainWindow(QMainWindow):
                 spec["p0"] = p if p is not None else 0.0
             T = num(self.bc_table.item(r, 5).text() if self.bc_table.item(r, 5) else "")
             q = num(self.bc_table.item(r, 6).text() if self.bc_table.item(r, 6) else "")
-            if T is not None and t in ("wall", "inlet", "farfield", "pressure_inlet"):
+            if energy and T is not None and t in ("wall", "inlet", "farfield", "pressure_inlet"):
                 spec["T"] = T
-            elif q is not None and t == "wall":
+            elif energy and q is not None and t == "wall":
                 spec["q"] = q
             sc = self.bc_table.item(r, 8).text() if self.bc_table.item(r, 8) else ""
             vals = {}
@@ -2384,10 +2402,12 @@ class MainWindow(QMainWindow):
                 if "=" in part:
                     k, v = (x.strip() for x in part.split("=", 1))
                     vals[k] = num(v)
-            if vals:
+            if vals and scalars:
                 spec["scalars"] = vals
             rot = self.bc_table.item(r, 9).text().strip() if self.bc_table.item(r, 9) else ""
-            if rot.lower().startswith(("ω=", "omega=", "Ω=".lower())) or rot.startswith("Ω="):
+            if not swirl:
+                pass
+            elif rot.lower().startswith(("ω=", "omega=", "Ω=".lower())) or rot.startswith("Ω="):
                 spec["omega"] = num(rot.split("=", 1)[1])
             elif rot:
                 spec["U_theta"] = num(rot)
@@ -2453,8 +2473,10 @@ class MainWindow(QMainWindow):
                 it = self.bc_table.item(r, c)
                 return num(it.text()) if it else None
             ux, uy, p, T = cell(2), cell(3), cell(4), cell(5)
-            for k in ("p", "p0", "T", "T0", "U"):
-                spec.pop(k, None)
+            # champ lointain : p, T, U du fichier conservés (sans colonne, lus depuis C43)
+            if t != old.get(name, {}).get("type") or t in COMP_BC_USED:
+                for k in ("p", "p0", "T", "T0", "U"):
+                    spec.pop(k, None)
             if t == "outlet" and p is not None:
                 spec["p"] = p
             if t == "inlet":

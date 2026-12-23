@@ -110,15 +110,27 @@ def _gmres(A, b, x0, M, atol, m):
     return x0 + y @ Z[:k], k, ok
 
 
+def _refactor(st, A, exact):
+    """Nouvelle factorisation ; valeurs de A gardées pour la reprise exacte (restart.py)."""
+    st["M"], st["data"] = _factor(A, exact, st["pivot"]), A.data
+    st["factorizations"] += 1
+
+
 def _solve(s, A, rhs, x0, r0):
     """Résolution du système couplé. La factorisation d'une itération sert de
     préconditionneur GMRES aux suivantes tant qu'elle reste efficace (≤ REFACTOR_AFTER
     itérations) : d'une itération couplée à l'autre la matrice change peu, et une
     descente-remontée coûte ~20 fois moins qu'une factorisation."""
     n = A.shape[0]
+    exact = n <= 3 * DIRECT_MAX
     st = getattr(s, "_coupled_lin", None)
     if st is None or st["n"] != n:
         st = s._coupled_lin = {"n": n, "M": None, "factorizations": 0, "krylov": 0}
+        # reprise exacte (restart.py) : la factorisation en cours au moment de la sauvegarde
+        data, st["pivot"] = getattr(s, "coupled_restart", None) or (None, False)
+        s.coupled_restart = None
+        if data is not None and data.size == A.nnz:
+            _refactor(st, sp.csr_matrix((data, A.indices, A.indptr), shape=A.shape), exact)
     atol = INNER_TOL * float(np.linalg.norm(r0))
     if atol == 0.0:
         return x0
@@ -129,16 +141,13 @@ def _solve(s, A, rhs, x0, r0):
             if k > REFACTOR_AFTER:
                 st["M"] = None
             return x
-    exact = n <= 3 * DIRECT_MAX
-    st["M"] = _factor(A, exact, st.get("pivot", False))
-    st["factorizations"] += 1
+    _refactor(st, A, exact)
     x, k, ok = _gmres(A, rhs, x0, st["M"], atol, KRYLOV_MAX)
     st["krylov"] += k
-    if not ok and not st.get("pivot", False):
+    if not ok and not st["pivot"]:
         # factorisation sans pivotage trop imprécise : pivotage partiel désormais
         st["pivot"] = True
-        st["M"] = _factor(A, exact, True)
-        st["factorizations"] += 1
+        _refactor(st, A, exact)
         x, k, ok = _gmres(A, rhs, x0, st["M"], atol, KRYLOV_MAX)
         st["krylov"] += k
     if not ok:

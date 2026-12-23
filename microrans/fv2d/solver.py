@@ -130,8 +130,10 @@ class Settings:
     convection_T: str = "linearUpwind"
     # température. 1 converge 3 à 5 fois plus vite en convection naturelle (de Vahl Davis,
     # SIMPLEC : Ra = 10³ 452 → 153 itérations, 10⁵ 264 → 85, 10⁶ 650 → 124, même Nu) mais
-    # diverge sur une stratification stable (Ra = 10⁵, test_energy) : 0.9 par défaut
-    relax_T: float = 0.9
+    # diverge sur une stratification stable (Ra = 10⁵, test_energy) : 0.9 par défaut avec
+    # flottabilité. Sans elle (beta = 0) la température est un scalaire passif : 1 (canal
+    # Re_τ = 2000, 48 mailles : 2 049 → 197 itérations). None : ce choix automatique
+    relax_T: float | None = None
     # scalaires passifs : sans effet sur l'écoulement, donc sans sous-relaxation (la
     # relaxation implicite converge en O(N²) itérations quand la diffusion domine)
     relax_scalar: float = 1.0
@@ -214,7 +216,8 @@ def _copy_fields(v):
     return list(v) if isinstance(v, list) else None
 
 
-def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = False) -> bool:
+def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = False,
+                    floor: float = 0.0) -> bool:
     """Garde-fou de l'arrêt sur les résidus (C25) : chaque composante de l'effort de chaque
     paroi (hist : tableaux (parois, dim), un par itération) est restée à moins de thr de sa
     valeur actuelle, relativement à elle-même (au moins 3 % de l'effort de la paroi et 1e-3 ×
@@ -231,7 +234,11 @@ def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = 
     Calcul repris (C31) : total = nombre d'itérations depuis le début, hist = historique
     relu ; full : départ de champs déjà calculés (balayage, multigrille, reprise sans
     historique) : fenêtre entière exigée, n/2 ne vaut rien quand les résidus sont bas dès
-    la 1re itération."""
+    la 1re itération.
+
+    floor : effort sous lequel une variation est du bruit (1e-3 × frottement cumulé sans signe).
+    Sans lui, un cylindre tournant centré, d'effort nul sur toutes les parois, n'était jamais
+    déclaré convergé (résidus à 1e-16)."""
     n = max(total, len(hist))
     w = max(window, n // 5) if full else min(max(window, n // 5), n // 2)
     if w < 1 or len(hist) <= w:
@@ -240,7 +247,7 @@ def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = 
     norm = np.linalg.norm(F, axis=1, keepdims=True)
     if not norm.max() > 0:
         return True
-    scale = np.maximum(np.maximum(np.abs(F), 0.03 * norm), 1e-3 * norm.max())
+    scale = np.maximum(np.maximum(np.abs(F), 0.03 * norm), max(1e-3 * norm.max(), floor))
     dev = np.abs(np.stack(hist[-1 - w:]) - F).max(axis=0)
     return bool(np.max(dev / scale) < thr)
 
@@ -544,6 +551,7 @@ class Solver2D:
                                                    "[energy] gravity"))
         self.nu = float(nu)
         self.nu_lam = self.nu                 # viscosité moléculaire (champ si non newtonien)
+        self.nu_relax, self.nu_started = {}, False      # _relax_viscosity, _update_viscosity
         self.rheology = None
         self.settings = replace(settings) if settings else Settings()      # copie : complétés
         self.scalar_specs = self._scalar_specs(scalars or {})
@@ -722,6 +730,7 @@ class Solver2D:
         self.p_fixed = np.zeros(nb)
         self.kindT = np.ones(nb, dtype=int)          # 0 amont, 1 gradient nul, 2 paroi
         self.is_wall = np.zeros(nb, dtype=bool)
+        self.wall_grad_T = np.zeros((nb, dim))       # (∇U)ᵀ·n, paroi à vitesse variable (C45)
         self.p0_mask = np.zeros(nb, dtype=bool)      # pression totale imposée
         self.p0 = np.zeros(nb)
         self.patch_slices = {}
@@ -740,6 +749,8 @@ class Solver2D:
             if kind == "wall":
                 self.kindU[sl] = 0
                 self.U_fixed[sl] = vec(spec.get("U", [0.0] * dim), "U")
+                if p.size and np.ptp(self.U_fixed[sl], axis=0).max() > 0.0:
+                    self.wall_grad_T[sl] = self._wall_velocity_gradient(p, spec["U"], sl)
                 self.kindT[sl] = 2
                 self.is_wall[sl] = True
             elif kind == "inlet":
@@ -776,21 +787,21 @@ class Solver2D:
             alpha = self.nu / float(self.energy["Pr"])
             for p in m.patches:
                 spec, sl = self.boundaries[p.name], self.patch_slices[p.name]
-                kind = spec["type"]
+                kind, xyz = spec["type"], _xyz(Cb[sl])      # T et q : valeurs ou formules
                 if kind == "wall" and "T" in spec:
                     self.kindTemp[sl] = 0
-                    self.T_fixed[sl] = spec["T"]
+                    self.T_fixed[sl] = _eval_expr(spec["T"], *xyz)
                 elif kind == "wall" and "q" in spec:
                     # flux q entrant dans le fluide (unités cinématiques q/(ρ c_p)) :
                     # q = −(−α∇T)·n_sortante = α ∂T/∂n  ⇒  ∂T/∂n = q/α
-                    self.T_grad[sl] = float(spec["q"]) / alpha
+                    self.T_grad[sl] = _eval_expr(spec["q"], *xyz) / alpha
                 elif kind in ("inlet", "pressure_inlet"):
                     self.kindTemp[sl] = 0
-                    self.T_fixed[sl] = spec.get("T", Tref)
+                    self.T_fixed[sl] = _eval_expr(spec.get("T", Tref), *xyz)
                 elif kind == "farfield":
                     inflow = nhat[sl] @ np.asarray(spec["U"], dtype=float) < 0.0
                     self.kindTemp[sl] = np.where(inflow, 0, 1)
-                    self.T_fixed[sl] = spec.get("T", Tref)
+                    self.T_fixed[sl] = _eval_expr(spec.get("T", Tref), *xyz)
         # scalaires passifs : 0 valeur imposée, 1 gradient imposé (flux / D)
         self.scalar_bcs = {}
         for name, sp in self.scalar_specs.items():
@@ -822,7 +833,38 @@ class Solver2D:
         self.p_fixed, self.kindT, self.is_wall = A(self.p_fixed), A(self.kindT), A(self.is_wall)
         self.has_p0 = bool(self.p0_mask.any())
         self.p0_mask, self.p0 = A(self.p0_mask), A(self.p0)
+        self.wall_grad_T = A(self.wall_grad_T) if self.wall_grad_T.any() else None
         return host
+
+    def _wall_velocity_gradient(self, patch, U, sl):
+        """(∇U)ᵀ·n sur une paroi dont la vitesse varie (cylindre tournant) : partie du frottement
+        ν(∇U + ∇Uᵀ)·n absente de ν ∂U/∂n (C45). Tirée de la vitesse imposée, donc sans erreur
+        de maillage pour une rotation : t (dU/ds · n), et −div_s U selon n (∇·U = 0)."""
+        m, ni = self.mesh, self.mesh.n_internal
+        n, xf = m.nf[ni:][sl], m.face_centers[ni:][sl]
+        nodes = np.asarray(m.face_nodes[patch.start:patch.start + patch.size])
+        X = m.points[np.maximum(nodes, 0)]                             # (faces, sommets, dim)
+        u = np.stack([np.broadcast_to(_eval_expr(c, *_xyz(X.reshape(-1, X.shape[-1]))),
+                                      X.shape[0] * X.shape[1]) for c in U], axis=1)
+        u = u.reshape(X.shape[0], X.shape[1], -1).astype(float)
+        if self.dim == 2:
+            e = X[:, 1] - X[:, 0]
+            G = np.einsum("fi,fj->fij", e, u[:, 1] - u[:, 0]) / np.sum(e * e, axis=1)[:, None, None]
+        else:                                                          # Green sur le polygone
+            G, count = np.zeros((len(X), 3, 3)), np.sum(nodes >= 0, axis=1)
+            for k in range(X.shape[1]):
+                on = k < count
+                j = np.where(k + 1 < count, k + 1, 0)
+                f = np.arange(len(X))
+                edge = np.cross(X[f, j] - X[:, k], n)
+                G += np.where(on, 1.0, 0.0)[:, None, None] * np.einsum(
+                    "fi,fj->fij", edge, 0.5 * (u[:, k] + u[f, j]))
+            G /= m.magSf[ni:][sl][:, None, None]
+        div = np.trace(G, axis1=1, axis2=2)
+        if self.axisymmetric:
+            r = xf[:, 1]
+            div = div + np.where(r > 0.0, self.U_fixed[sl][:, 1] / np.where(r > 0.0, r, 1.0), 0.0)
+        return np.einsum("fij,fj->fi", G, n) - div[:, None] * n
 
     RESERVED = ("U", "Ux", "Uy", "U_mag", "p", "T", "k", "omega", "epsilon", "nu_tilde",
                 "continuity", "iteration", "time", "dt", "Co", "Dn", "vorticity",
@@ -1285,6 +1327,9 @@ class Solver2D:
         n = fvm.nb_hat
         du = self.U[fvm.Pb] - self.U_fixed
         ut = self._tangential(du, n)                                    # |U_t| relative
+        if self.swirl:                                                  # u_θ ignorée avant C45
+            W = self.scalars["U_theta"]
+            ut = xp.sqrt(ut ** 2 + (W[fvm.Pb] - self.boundary_scalar("U_theta")) ** 2)
         y = fvm.dperp
         u_tau = self._spalding_u_tau(xp.maximum(ut, 1e-30), y)
         nu_w = xp.where(ut > 1e-12 * self.U_ref, u_tau ** 2 * y / xp.maximum(ut, 1e-30),
@@ -1344,10 +1389,31 @@ class Solver2D:
         dp = self.fvm.dperp
         fx = self.kindTemp == 0
         a = xp.where(fx, 0.0, 1.0)
-        b = xp.where(fx, self.T_fixed, dp * self.T_grad)
+        grad = self._wall_gradient(self.T_grad, self.nu / float(self.energy["Pr"]))
+        b = xp.where(fx, self.T_fixed, dp * grad)
         g = xp.where(fx, -1.0 / dp, 0.0)
-        d = xp.where(fx, self.T_fixed / dp, self.T_grad)
+        d = xp.where(fx, self.T_fixed / dp, grad)
         return a, b, g, d
+
+    def _wall_diffusivity(self, D: float):
+        """Diffusivité effective aux parois (T, scalaires) : D, ou avec les lois de paroi celle qui
+        donne le flux u_τ ΔT / T⁺, T⁺ de Kader (1981) : Pr y⁺ dans la sous-couche, 2.12 ln(1 + y⁺)
+        + β(Pr) au-delà (Pr = ν/D ; β de Kader). Avant C47 : D, flux 3.5 fois trop faible sur la
+        plaque plane à y⁺ ≈ 95."""
+        if not self.wall_function or D <= 0.0:
+            return D
+        xp, Pr = self.xp, self.nu / D
+        yp = self.u_tau_wall * self.fvm.dperp / self.nu
+        G = 0.01 * (Pr * yp) ** 4 / (1.0 + 5.0 * Pr ** 3 * yp)
+        beta = (3.85 * Pr ** (1.0 / 3.0) - 1.3) ** 2 + 2.12 * np.log(Pr)
+        Tp = Pr * yp * xp.exp(-G) + (2.12 * xp.log(1.0 + yp) + beta) * xp.exp(
+            -1.0 / xp.maximum(G, 1e-30))
+        return xp.where(yp > 1e-6, xp.maximum(self.nu * yp / xp.maximum(Tp, 1e-300), D), D)
+
+    def _wall_gradient(self, grad, D: float):
+        """Gradient normal pour un flux imposé D·grad : même flux avec la diffusivité de paroi
+        effective (température de paroi donnée par la loi de paroi)."""
+        return grad if not self.wall_function else grad * D / self._wall_diffusivity(D)
 
     def boundary_T(self, T):
         a, b, _, _ = self.temperature_bc()
@@ -1362,7 +1428,7 @@ class Solver2D:
         alpha = self.nu / float(e["Pr"])
         a_eff = alpha + self.nut / float(e["Pr_t"])
         gam_i = fvm.interp(a_eff)
-        gam_b = xp.where(self.is_wall, alpha, a_eff[fvm.Pb])
+        gam_b = xp.where(self.is_wall, self._wall_diffusivity(alpha), a_eff[fvm.Pb])
         bc = self.temperature_bc()
         Tb = fvm.face_values(self.T, bc[0] * self.T[fvm.Pb] + bc[1], bc[0] != 0.0)
         grad = fvm.grad(self.T, Tb)
@@ -1394,6 +1460,8 @@ class Solver2D:
         kind, fixed, grad = self.scalar_bcs[name]
         fx = kind == 0
         a = xp.where(fx, 0.0, 1.0)
+        if self.wall_function and name != "U_theta":
+            grad = self._wall_gradient(grad, self.scalar_specs[name]["diffusivity"])
         b = xp.where(fx, fixed, dp * grad)
         g = xp.where(fx, -1.0 / dp, 0.0)
         d = xp.where(fx, fixed / dp, grad)
@@ -1416,7 +1484,7 @@ class Solver2D:
             D = sp["diffusivity"]
             gam = D + self.nut / sp["Sc_t"] if self.model.variables else xp.full(fvm.nc, D)
             gam_i = fvm.interp(gam)
-            gam_b = xp.where(self.is_wall, D, gam[fvm.Pb])
+            gam_b = xp.where(self.is_wall, self._wall_diffusivity(D), gam[fvm.Pb])
             bc = self.scalar_bc_coeffs(name)
             phib = fvm.face_values(phi, bc[0] * phi[fvm.Pb] + bc[1], bc[0] != 0.0)
             grad = fvm.grad(phi, phib)
@@ -1452,15 +1520,19 @@ class Solver2D:
         gam_i = fvm.interp(nu_eff)
         gam_b = xp.where(self.is_wall, self.nu_wall, nu_eff[fvm.Pb])
         bc = self.scalar_bc_coeffs("U_theta")
-        Wb = bc[0] * W[fvm.Pb] + bc[1]
+        Wb = fvm.face_values(W, bc[0] * W[fvm.Pb] + bc[1], bc[0] != 0.0)
         grad = fvm.grad(W, Wb)
         gconv = (fvm.limit_grad(W, grad, Wb) if s.convection_U == "linearUpwindLimited"
                  else None)
         diag, up, lo, rhs = fvm.assemble(self.F_i, self.F_b, gam_i, gam_b, bc, grad_phi=grad,
                                          scheme=s.convection_U, bounded=self.steady, phi=W,
-                                         nonorth_limit=s.nonorth_limit, grad_conv=gconv)
+                                         nonorth_limit=s.nonorth_limit, grad_conv=gconv,
+                                         tangent=True)
         r = fvm.radius
-        dnu = fvm.grad(nu_eff, nu_eff[fvm.Pb])[:, 1] if self.model.variables else 0.0
+        # ∂ν_eff/∂r : aussi pour un fluide non newtonien (oublié avant C46), avec ν de paroi
+        dnu = 0.0
+        if self.model.variables or self.rheology is not None:
+            dnu = fvm.grad(nu_eff, nu_eff[fvm.Pb] if self.wall_function else gam_b)[:, 1]
         c = nu_eff / r ** 2 + dnu / r + self.U[:, 1] / r
         V = fvm.V
         diag = diag + xp.maximum(c, 0.0) * V
@@ -1480,16 +1552,21 @@ class Solver2D:
                                                 rtol=0.1 if self.steady else 1e-6,
                                                 tag="U_theta")
 
+    def _swirl_wall_shear(self):
+        """γ̇_θn = ∂u_θ/∂n − (u_θ/r) n_r aux frontières, n vers le fluide (τ_rθ = ν r ∂(u_θ/r)/∂r)."""
+        xp, fvm = self.xp, self.fvm
+        W, Wb = self.scalars["U_theta"], self.boundary_scalar("U_theta")
+        rb = xp.asarray(self.mesh.face_centers[self.mesh.n_internal:, 1])
+        g = (W[fvm.Pb] - Wb) / fvm.dperp + Wb / xp.maximum(rb, 1e-300) * fvm.nb_hat[:, 1]
+        dn = self._foot_dn(self.scalar_bc_coeffs("U_theta"), W, Wb)
+        return g if dn is None else g - dn
+
     def torque(self, patch):
         """Couple (autour de l'axe x, sur 360°) exercé par le fluide sur une paroi."""
         xp, fvm = self.xp, self.fvm
         sl = self.patch_slices[patch]
-        W = self.scalars["U_theta"]
-        Wb = self.boundary_scalar("U_theta")[sl]
         rb = xp.asarray(self.mesh.face_centers[self.mesh.n_internal:][sl][:, 1])
-        # contrainte τ_θn = ν (∂u_θ/∂n − (u_θ/r) n_r), n vers le fluide (τ_rθ = ν r ∂(u_θ/r)/∂r)
-        tau = self.nu_wall[sl] * ((W[fvm.Pb[sl]] - Wb) / fvm.dperp[sl]
-                                  + Wb / xp.maximum(rb, 1e-300) * fvm.nb_hat[sl][:, 1])
+        tau = self.nu_wall[sl] * self._swirl_wall_shear()[sl]
         return 2.0 * np.pi * float(xp.sum(rb * tau * fvm.magSb[sl]))
 
     def scalar_fluxes(self, name):
@@ -1502,7 +1579,8 @@ class Solver2D:
         phi = self.scalars[name]
         phib = self.boundary_scalar(name)
         D = sp["diffusivity"]
-        gam_b = xp.where(self.is_wall, D, D + self.nut[fvm.Pb] / sp["Sc_t"])
+        gam_b = xp.where(self.is_wall, self._wall_diffusivity(D),
+                         D + self.nut[fvm.Pb] / sp["Sc_t"])
         if fvm.skew is not None:                      # mêmes flux que dans l'équation
             G = fvm.grad(phi, phib)
             phib = xp.where(a != 0.0, a * phi[fvm.Pb] + b
@@ -1530,20 +1608,47 @@ class Solver2D:
 
     def _update_viscosity(self):
         """ν = ν(γ̇) au champ de vitesse courant (sous-relaxé en stationnaire : relax) ;
-        aux parois, ν au taux de cisaillement pariétal |ΔU_t|/d."""
+        aux parois, ν au taux de cisaillement pariétal |ΔU_t/d − ((∇U)ᵀ·n)_t|, u_θ comprise."""
         if self.rheology is None:
             return
         xp, fvm = self.xp, self.fvm
         rh = self.rheology
-        r = rh.relax if self.steady else 1.0
+        first, self.nu_started = not self.nu_started, True
+        if first and self.steady and not bool(xp.any(self.U != self.U[0])):
+            return                      # départ uniforme : aucun cisaillement à lire, ν = ν(γ̇_ref)
         new = rh(self.shear_rate(), xp)
-        self.nu_lam = new if r >= 1.0 else self.nu_lam + r * (new - self.nu_lam)
+        self.nu_lam = self._relax_viscosity("cells", self.nu_lam, new)
         n = fvm.nb_hat
         du = self.U[fvm.Pb] - self.U_fixed
-        gw = self._tangential(du, n) / fvm.dperp
-        nw = rh(gw, xp)
-        nw = nw if r >= 1.0 else self.nu_wall + r * (nw - self.nu_wall)
+        dn = self._foot_dn_U()
+        if self.wall_grad_T is None and dn is None:
+            gw = self._tangential(du, n) / fvm.dperp
+        else:
+            gw = du / fvm.dperp[:, None]
+            gw = gw if self.wall_grad_T is None else gw - self.wall_grad_T
+            gw = self._tangential(gw if dn is None else gw - dn, n)
+        if self.swirl:
+            gw = xp.sqrt(gw ** 2 + self._swirl_wall_shear() ** 2)
+        nw = self._relax_viscosity("walls", self.nu_wall, rh(gw, xp))
         self.nu_wall = xp.where(self.is_wall, nw, self.nu_wall)
+
+    def _relax_viscosity(self, key, old, new):
+        """Sous-relaxation locale (stationnaire) : facteur `relax` au départ et au plus, divisé par
+        deux là où la variation de ν change de signe (cycle), augmenté de 20 % ailleurs. Avec un
+        facteur uniforme de 0.5, une cavité rhéofluidifiante (n = 0.5, Re = 100) tournait sans fin
+        entre quatre états."""
+        if not self.steady:
+            return new
+        xp, rmax = self.xp, min(self.rheology.relax, 1.0)
+        d = new - old
+        if key in self.nu_relax:
+            w, prev = self.nu_relax[key]
+            w = xp.where(d * prev < 0.0, xp.maximum(0.5 * w, 0.02 * rmax),
+                         xp.minimum(1.2 * w, rmax))
+        else:
+            w = xp.full(d.shape, rmax)
+        self.nu_relax[key] = (w, d)
+        return old + w * d
 
     def _momentum(self, a0=0.0, hist=None, relax=1.0, theta=1.0, explicit=None):
         """Équations de U (composantes x, y[, z]) : (diag, upper, lower, rhs) sans ∇p.
@@ -1762,6 +1867,11 @@ class Solver2D:
         self.update_nut()
 
     # ------------------------------------------------------------------ stationnaire
+    def _relax_T(self) -> float:
+        if self.settings.relax_T is not None:
+            return self.settings.relax_T
+        return 0.9 if self.energy is not None and self.energy["beta"] else 1.0
+
     def _segregated_relax_U(self) -> float:
         """SIMPLEC à 0.9 peut diverger sur maillage très non orthogonal (triangles, hybride)."""
         return 0.9 if self.mesh.quality()["non_orthogonality_max_deg"] < 30.0 else 0.7
@@ -1917,7 +2027,7 @@ class Solver2D:
                     self._energy_eq(a0=a0, hist=-a0 * self.T)
             else:
                 self._turbulence(relax=s.relax_turb)
-                self._energy_eq(relax=s.relax_T)
+                self._energy_eq(relax=self._relax_T())
             self._scalar_eqs(relax=s.relax_scalar)
             cont = float(xp.sum(xp.abs(self.fvm.div(self.F_i, self.F_b))) /
                          (self.u_scale * self.fvm.total_area + 1e-300))
@@ -1954,7 +2064,8 @@ class Solver2D:
                 break                                  # arrêt demandé (interface graphique)
             if max(v for k, v in self.residuals_now.items()) < tol:
                 if guard is None or _forces_settled(wall_forces, guard, window, full=full,
-                                                    total=self.iterations_total + it):
+                                                    total=self.iterations_total + it,
+                                                    floor=1e-3 * self._friction_sum()):
                     converged = True
                 elif verbose and not held:
                     held = True
@@ -2325,6 +2436,7 @@ class Solver2D:
         for name in ("U", "p", "F_i", "F_b", "nut", "kindU", "U_fixed", "kindP", "p_fixed",
                      "p0_mask", "p0",
                      "kindT", "is_wall", "kindTemp", "T_fixed", "T_grad", "nu_wall",
+                     "wall_grad_T",
                      "u_tau_wall"):
             setattr(self, name, h(getattr(self, name)))
         self.state = {k: h(v) for k, v in self.state.items()}
@@ -2351,6 +2463,48 @@ class Solver2D:
         return self
 
     # ------------------------------------------------------------------ post-traitement
+    def _nu_wall_mol(self, sl):
+        """Viscosité du terme (∇U)ᵀ·n : moléculaire (ν_t = 0 à la paroi ; une loi de paroi donne
+        déjà le frottement total)."""
+        return self.nu_wall[sl] if self.rheology is not None else self.nu
+
+    def wall_traction(self, sl):
+        """Frottement × aire du fluide sur les faces de paroi `sl` : ν[(U_P − U_paroi)/d −
+        (∇U)ᵀ·n]|S|. Second terme nul sur une paroi à vitesse uniforme ; oublié avant C45 :
+        couple d'un cylindre tournant faux (−36 % en Taylor-Couette, rayons 0.5 et 1)."""
+        fvm = self.fvm
+        du = self.U[fvm.Pb[sl]] - self.U_fixed[sl]
+        F = (self.nu_wall[sl] * fvm.magSb[sl] / fvm.dperp[sl])[:, None] * du
+        dn = self._foot_dn_U()
+        if dn is not None:
+            F = F - (self.nu_wall[sl] * fvm.magSb[sl])[:, None] * dn[sl]
+        if self.wall_grad_T is None:
+            return F
+        return F - (self._nu_wall_mol(sl) * fvm.magSb[sl])[:, None] * self.wall_grad_T[sl]
+
+    def _foot_dn(self, bc, phi, phi_b):
+        """Complément de ∂φ/∂n (vers l'extérieur) sur les frontières à valeur imposée variable,
+        le même que dans l'équation (fvm.tangent_dn) ; None s'il est nul partout."""
+        fvm = self.fvm
+        return fvm.tangent_dn(bc, fvm.grad(phi, phi_b)) if fvm.varying_patches(bc) else None
+
+    def _foot_dn_U(self):
+        """_foot_dn des composantes de la vitesse, (faces, dim), ou None."""
+        fvm = self.fvm
+        if fvm.skew is None:
+            return None
+        bcs = [self.vector_bc(c, self.U) for c in range(self.dim)]
+        if not any(fvm.varying_patches(bc) for bc in bcs):
+            return None
+        G = self.grad_U(self.U)
+        return self.xp.stack([fvm.tangent_dn(bc, G[:, c, :]) for c, bc in enumerate(bcs)], axis=1)
+
+    def _friction_sum(self) -> float:
+        """Plus grand Σ|frottement| des parois (sans compensation entre faces opposées)."""
+        xp = self.xp
+        return max((float(xp.sum(xp.abs(self.wall_traction(self.patch_slices[p.name]))))
+                    for p in self.mesh.patches if p.type == "wall"), default=0.0)
+
     def forces(self, patches=None):
         """Efforts (par unité d'envergure en 2D, totaux en 3D ; ρ = 1) sur des patches :
         pression + frottement."""
@@ -2361,10 +2515,8 @@ class Solver2D:
         pb = self.boundary_p(self.p)
         for name in names:
             sl = self.patch_slices[name]
-            Pb = fvm.Pb[sl]
             Fp = xp.sum(pb[sl, None] * fvm.Sb[sl], axis=0)
-            du = self.U[Pb] - self.U_fixed[sl]
-            Fv = xp.sum((self.nu_wall[sl] * fvm.magSb[sl] / fvm.dperp[sl])[:, None] * du, axis=0)
+            Fv = xp.sum(self.wall_traction(sl), axis=0)
             out[name] = {"pressure": Fp, "viscous": Fv, "total": Fp + Fv}
         return out
 
@@ -2378,9 +2530,7 @@ class Solver2D:
         fvm = self.fvm
         sl = self.patch_slices[patch]
         pb = self.boundary_p(self.p)[sl]
-        du = self.U[fvm.Pb[sl]] - self.U_fixed[sl]
-        dF = pb[:, None] * fvm.Sb[sl] + (self.nu_wall[sl] * fvm.magSb[sl]
-                                         / fvm.dperp[sl])[:, None] * du
+        dF = pb[:, None] * fvm.Sb[sl] + self.wall_traction(sl)
         # 3D : moment autour de l'axe parallèle à z passant par `center` (x, y seuls servent)
         r = self.backend.asarray(self.mesh.face_centers[self.mesh.n_internal:][
             self.patch_slices[patch]][:, :2] - np.asarray(center, float)[:2])
@@ -2394,13 +2544,22 @@ class Solver2D:
         Pb = fvm.Pb[sl]
         n = fvm.nb_hat[sl]
         du = self.U[Pb] - self.U_fixed[sl]
+        if self.wall_grad_T is not None:                        # paroi tournante (C45)
+            du = du - (self._nu_wall_mol(sl) * fvm.dperp[sl]
+                       / self.nu_wall[sl])[:, None] * self.wall_grad_T[sl]
+        dn = self._foot_dn_U()
+        if dn is not None:
+            du = du - fvm.dperp[sl][:, None] * dn[sl]
         if self.dim == 2:
             t = xp.column_stack([-n[:, 1], n[:, 0]])
             ut = xp.sum(du * t, axis=1)
         else:                                     # 3D : norme de la vitesse tangentielle
             ut = self._tangential(du, n)
         tau = self.nu_wall[sl] * ut / fvm.dperp[sl]
-        yplus = fvm.dperp[sl] * xp.sqrt(xp.abs(tau)) / self.nu
+        mag = xp.abs(tau)
+        if self.swirl:                            # y⁺ : frottement total, u_θ comprise
+            mag = xp.sqrt(tau ** 2 + (self.nu_wall[sl] * self._swirl_wall_shear()[sl]) ** 2)
+        yplus = fvm.dperp[sl] * xp.sqrt(mag) / self.nu
         xf = self.mesh.face_centers[self.mesh.n_internal:][sl]
         return xf, tau, yplus
 
@@ -2444,6 +2603,11 @@ class Solver2D:
         """(T_paroi, flux q entrant dans le fluide, en unités cinématiques q/(ρ c_p))."""
         fvm = self.fvm
         sl = self.patch_slices[patch]
-        alpha = self.nu / float(self.energy["Pr"])
-        Tb = self.boundary_T(self.T)[sl]
-        return Tb, alpha * (Tb - self.T[fvm.Pb[sl]]) / fvm.dperp[sl]
+        alpha = self._wall_diffusivity(self.nu / float(self.energy["Pr"]))
+        alpha = alpha if isinstance(alpha, float) else alpha[sl]
+        Tb, bc = self.boundary_T(self.T), self.temperature_bc()
+        # ∂T/∂n de l'équation, pas (T_b − T_P)/d : T_b est au centre de la face, pas au pied de
+        # la perpendiculaire (flux imposé en triangles : q affiché faux de C37 à C50)
+        q = bc[2][sl] * self.T[fvm.Pb[sl]] + bc[3][sl]
+        dn = self._foot_dn(bc, self.T, Tb)
+        return Tb[sl], alpha * (q if dn is None else q + dn[sl])

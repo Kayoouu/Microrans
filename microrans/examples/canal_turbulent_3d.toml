@@ -32,7 +32,7 @@ body_force = [1.0, 0.0, 0.0]
 reference_velocity = 15.0
 
 [turbulence]
-intensity = 0.05
+intensity = 0.05             # pour k-ω / SST ; SA utilise ν̃ = 3ν (NASA TMR)
 viscosity_ratio = 50.0
 
 [initial]

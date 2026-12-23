@@ -26,12 +26,14 @@ def gradient_method(mesh, choice: str = "auto") -> str:
     """« gauss » (Green-Gauss) ou « corrected » (Green-Gauss corrigé de l'asymétrie du
     maillage : gradient.py). auto : corrigé dès que Green-Gauss se trompe de plus de 3 % sur
     un champ linéaire dans une cellule (triangles, hybride, tétraèdres, profils en O ou en C ;
-    la correction reste locale : gradient.local_weight)."""
+    la correction reste locale : gradient.local_weight), ou dès que les lignes du maillage
+    arrivent en biais sur une frontière (plus de 3 %, soit 1.7° : gradient.boundary_skew)."""
     if choice not in ("auto", "gauss", "corrected"):
         raise ValueError(f"[solver] gradient = {choice!r} inconnu : auto, gauss ou corrected.")
     if choice == "auto":
-        from .gradient import ERROR_RANGE, gauss_error
-        return "corrected" if gauss_error(mesh).max() > ERROR_RANGE[1] else "gauss"
+        from .gradient import ERROR_RANGE, boundary_skew, gauss_error
+        worst = max(gauss_error(mesh).max(), boundary_skew(mesh).max(initial=0.0))
+        return "corrected" if worst > ERROR_RANGE[1] else "gauss"
     return choice
 
 
@@ -205,19 +207,26 @@ class FVM:
         la face, à t du pied → −G·t/d (laplacien en tétraèdres : ordre 1.6 → 2.0, erreur
         divisée par 5). Valeur uniforme sur la frontière (paroi fixe) : exactement 0, le
         frottement reste celui de l'équation. Nul avec Green-Gauss."""
-        xp, (alpha, beta, gamma, _) = self.xp, bc
+        xp = self.xp
         out = xp.zeros(self.nb)
-        if self.skew is None:
-            return out
-        for p in self.mesh.patches:
+        for s in self.varying_patches(bc):
+            Gt = xp.sum(grad[self.Pb[s]] * self.skew.tb[s], axis=1)
+            out[s] = xp.where(bc[0][s] == 0.0, bc[2][s] * Gt, 0.0)
+        return out
+
+    def varying_patches(self, bc) -> list:
+        """Frontières (tranches de faces) où tangent_dn n'est pas nul : valeur imposée variable le
+        long de la frontière, maillage corrigé."""
+        xp, (alpha, beta, _, _) = self.xp, bc
+        out = []
+        for p in self.mesh.patches if self.skew is not None else ():
             s = slice(p.start - self.ni, p.start - self.ni + p.size)
             fixed, b = alpha[s] == 0.0, beta[s]
             if not p.size or not bool(xp.any(fixed)):
                 continue
             lo, hi = xp.min(xp.where(fixed, b, xp.inf)), xp.max(xp.where(fixed, b, -xp.inf))
             if float(hi - lo) > 1e-12 * float(xp.maximum(abs(hi), abs(lo))):
-                Gt = xp.sum(grad[self.Pb[s]] * self.skew.tb[s], axis=1)
-                out[s] = xp.where(fixed, gamma[s] * Gt, 0.0)
+                out.append(s)
         return out
 
     def limit_grad(self, phi, grad, phi_b):

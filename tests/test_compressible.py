@@ -604,3 +604,27 @@ def test_unphysical_state_gives_measured_tips(tmp_path):
         run_compressible_case(cfg, base_dir=ex, out_dir=tmp_path, verbose=False, plot=False)
     assert "État non physique" in str(exc.value)
     assert "steady_scheme = \"implicit\"" in str(exc.value)
+
+
+@pytest.mark.parametrize("flux", ["roe", "hllc"])
+def test_wall_force_is_the_momentum_flux_of_the_equations(flux):
+    """C49 : l'effort affiché d'une paroi adhérente (pression + frottement) est exactement la
+    quantité de mouvement que les équations lui transmettent. Avant, le flux de Roe avec
+    l'état miroir y ajoutait ρ u_t u_n, jamais affiché (plaque de l'exemple : 0.27 % de C_d)."""
+    from microrans.mesh2d import rectangle_mesh
+    gas = Gas(viscosity="constant", mu=1e-2)
+    m = rectangle_mesh(0.0, 1.0, 0.0, 1.0, 12, 10)
+    names = [p.name for p in m.patches]
+    S = CompressibleSolver2D(m, gas, make_state(gas, 0.3, 1e5, 300.0),
+                             {n: {"type": "wall", "T": 300.0} for n in names[:2]}
+                             | {n: {"type": "farfield"} for n in names[2:]},
+                             CompressibleSettings(flux=flux))
+    x, y = m.cell_centers.T
+    S.Q[1] = S.Q[0] * 80 * (1 + 0.3 * np.sin(5 * x + 3 * y))
+    S.Q[2] = S.Q[0] * 40 * np.cos(4 * x - 2 * y)
+    S.residual(S.Q, 2, None, store=True)
+    for n in names[:2]:
+        sl = S.patch_slices[n]
+        F = S.forces([n])[n]["total"] + S.fs.p * m.Sf[S.ni:][sl].sum(axis=0)
+        np.testing.assert_allclose(S._last["Fb"][1:3, sl].sum(axis=1), F, rtol=1e-12)
+        assert np.abs(S._last["Fb"][0, sl]).max() < 1e-12 * 80.0

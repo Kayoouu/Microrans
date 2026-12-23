@@ -169,3 +169,68 @@ def test_gradient_key_read_and_checked_for_both_solvers():
         c["solver"]["gradient"] = choix
         assert not any("gradient" in w for w in check_case(c))
         assert (build_compressible_solver(c).fvm.skew is None) == (choix == "gauss")
+
+
+# ------------------------------------------------- lignes de maillage obliques aux frontières (C50)
+def _oblique_channel(n, swirl=False):
+    """Canal 3 × 1 en parallélogrammes à 45° : Green-Gauss est exact à l'intérieur (asymétrie
+    nulle), mais le pied de la perpendiculaire est loin du centre des faces frontières."""
+    from microrans.mesh2d import Mesh2D, rectangle_mesh
+    m = rectangle_mesh(0, 3, 0, 1, 3 * n, n, names=dict(left="e", right="s", bottom="b", top="h"))
+    P = m.points.copy()
+    P[:, 0] += P[:, 1]
+    if swirl:
+        P[:, 1] += 1.0
+    return Mesh2D(P, m.cells_as_lists(), {p.name: m.patch_face_nodes(p.name) for p in m.patches},
+                  {p.name: p.type for p in m.patches})
+
+
+def test_poiseuille_on_oblique_mesh_second_order():
+    """Avant : « auto » ne corrigeait pas ce maillage ; ordre 0.9 en vitesse et 0.4 en pression."""
+    err = []
+    for n in (12, 24):
+        m = _oblique_channel(n)
+        prof = {"type": "inlet", "U": ["6*y*(1-y)", 0.0]}
+        s = Solver2D(m, 0.02, {"e": prof, "s": prof, "b": {"type": "wall"}, "h": {"type": "wall"}})
+        assert s.run_steady(max_iter=300, tol=1e-8)
+        x, y = m.cell_centers.T
+        dp = s.p + 12 * 0.02 * x
+        err.append((np.sqrt(np.mean((s.U[:, 0] - 6 * y * (1 - y)) ** 2 + s.U[:, 1] ** 2)),
+                    np.std(dp)))
+    order = np.log2(np.array(err[0]) / np.array(err[1]))
+    assert order[0] > 1.8 and order[1] > 1.6
+    assert err[1][0] < 1.5e-3                                     # vitesse moyenne 1
+
+
+def test_swirl_between_cylinders_on_oblique_mesh():
+    """Taylor-Couette en rotation propre, u_θ imposée variable sur les frontières latérales
+    obliques : mêmes compléments que la vitesse et les scalaires (oubliés pour u_θ)."""
+    err = []
+    for n in (8, 16):
+        m = _oblique_channel(n, swirl=True)                       # rayons 1 et 2
+        ut = "-y/3 + 4/(3*y)"
+        side = {"type": "inlet", "U": [0.0, 0.0], "U_theta": ut}
+        s = Solver2D(m, 0.1, {"e": side, "s": side, "b": {"type": "wall", "omega": 1.0},
+                              "h": {"type": "wall"}}, axisymmetric=True, swirl=True)
+        s.run_steady(max_iter=200, tol=1e-9)
+        r = m.cell_centers[:, 1]
+        err.append(np.sqrt(np.mean((s.scalars["U_theta"] - (-r / 3 + 4 / (3 * r))) ** 2)))
+    assert np.log2(err[0] / err[1]) > 1.7
+
+
+def test_rectangles_keep_plain_green_gauss():
+    from microrans.fv2d.fvm import FVM
+    from microrans.mesh2d import rectangle_mesh
+    assert FVM(rectangle_mesh(0, 1, 0, 1, 8, 8, grading=(5.0, 20.0))).skew is None
+    assert FVM(_oblique_channel(8)).skew is not None
+
+
+def test_wall_friction_on_oblique_mesh_with_varying_wall_velocity():
+    """Point d'arrêt U = (x, −y) au-dessus d'une paroi étirée U = (x, 0) : aucun frottement.
+    (U_P − U_paroi)/d seul en affiche un de ν par unité de surface (mailles à 45°)."""
+    m = _oblique_channel(12)
+    out = {"type": "inlet", "U": ["x", "-y"]}
+    s = Solver2D(m, 0.1, {"e": out, "s": out, "h": out, "b": {"type": "wall", "U": ["x", 0.0]}})
+    assert s.run_steady(max_iter=300, tol=1e-8)
+    assert abs(float(s.forces(["b"])["b"]["viscous"][0])) < 0.02 * 0.1 * 3.0
+    assert np.median(np.abs(s.wall_shear("b")[1])) < 0.01 * 0.1       # coins exclus

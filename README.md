@@ -136,9 +136,9 @@ flux aux faces, niveaux de temps de BDF2/AB2, Δt adaptatif, historique ; en com
 stationnaire, aussi le pilotage du CFL implicite, le limiteur gelé et la circulation du
 tourbillon de champ lointain) : un calcul interrompu puis repris donne un résultat
 identique au bit près (tests ; campagne 7 de `docs/audit_utilisateur.md` sur les exemples).
-Seule exception, le solveur **couplé** : sa factorisation, réutilisée d'une itération à
-l'autre, n'est pas sauvegardée ; NACA 0012 coupé à 20 itérations sur 40 : C_d à 1.3e-6 près
-(écart relatif), vitesses à 4e-5 au plus, et même solution une fois convergé.
+C'est vrai aussi du solveur **couplé** depuis le 23 décembre 2026 : la matrice factorisée,
+réutilisée d'une itération à l'autre, est dans le fichier (32 768 mailles : 7.6 Mo et 0.4 s, au
+lieu de 2.0 Mo et 0.1 s).
 Si les réglages du solveur compressible ou l'écoulement amont changent à la reprise, le
 pilotage du CFL repart de zéro (comme un nouveau calcul). Sur un
 **autre maillage**, les champs sont interpolés (comme `mapFields` d'OpenFOAM) : cavité 128²
@@ -344,7 +344,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
 | Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` | buoyantBoussinesq d'OpenFOAM |
 | Scalaires passifs | transport convection-diffusion (D + ν_t/Sc_t), sources, limiteur de Barth-Jespersen (`linearUpwindLimited`), bilans par frontière, âge du fluide | `scalarTransport` / `cellLimited` d'OpenFOAM, UDS de Fluent |
-| Non newtonien | ν(γ̇) : loi puissance, Carreau(-Yasuda), Cross, Herschel-Bulkley / Bingham (bi-viscosité), Casson ; ν pariétal au cisaillement de paroi ; sous-relaxation de Picard | `generalisedNewtonian` d'OpenFOAM, « Non-Newtonian » de Fluent |
+| Non newtonien | ν(γ̇) : loi puissance, Carreau(-Yasuda), Cross, Herschel-Bulkley / Bingham (bi-viscosité), Casson ; ν pariétal au cisaillement de paroi ; itération de Picard, sous-relaxation locale réduite là où ν oscille | `generalisedNewtonian` d'OpenFOAM, « Non-Newtonian » de Fluent |
 | Milieux poreux | Darcy-Forchheimer (vitesse superficielle), tenseurs anisotropes tournés, terme diagonal implicite, résistance incluse dans le gradient de pression imposé aux parois (`fixedFluxPressure`) | `explicitPorositySource` d'OpenFOAM, « Porous zone » de Fluent |
 | Rotation propre | u_θ transportée (axisymétrique) : termes −ν_eff u_θ/r², −(∂ν_eff/∂r) u_θ/r, −u_r u_θ/r, force centrifuge u_θ²/r, parois tournantes (Ω r), couple pariétal avec τ_rθ = ν r ∂(u_θ/r)/∂r | `wedge` + 3e composante d'OpenFOAM, « Axisymmetric swirl » de Fluent |
 | Disques actuateurs | poussée et couple répartis dans une zone mince (uniforme ou Hough-Ordway), C_T ou poussée imposés, vitesse au disque et puissance | `actuationDiskSource` d'OpenFOAM, « fan / virtual blade » de Fluent |
@@ -516,7 +516,8 @@ deux côtés, écart affiché). Sélection d'un matériel Intel précis : `backe
   la correction). Sous-relaxation de la température : `relax_T = 1` converge 3 à 5 fois plus
   vite en convection naturelle (de Vahl Davis, SIMPLEC : Ra = 10³ 452 → 153 itérations,
   10⁵ 264 → 85, 10⁶ 650 → 124, Nusselt identique) mais **diverge** sur une stratification
-  stable (Ra = 10⁵) : le défaut reste 0.9, l'exemple de convection naturelle utilise 1.
+  stable (Ra = 10⁵) : le défaut reste 0.9 avec flottabilité, l'exemple de convection naturelle
+  utilise 1. Sans flottabilité (`beta = 0`), le défaut est 1 depuis le 23 décembre 2026.
 - **Turbulence** : termes sources linéarisés par Newton (partie explicite ≥ 0, puits implicite),
   indispensable aux grands pas de temps.
 
@@ -686,10 +687,12 @@ quasi nul : ~0.1 %). Valeurs de cette section remesurées après la correction l
 | Cavité entraînée Re = 100, 64² | profils u, v | écart max 0.004 / 0.009 (l'écart au minimum de u croît en raffinant, voir « Incertitude de maillage ») | Ghia et al. (1982) |
 | Cylindre Re = 20, O-grid, champ lointain à R = 40 diamètres | C_d | 2.037 (96×64) ; 2.033 (192×128) ; incertitude de maillage 0.09 % | 2.045 (Dennis & Chang 1970) ; l'écart dépend de R : 2.080 à R = 20, 2.019 à R = 80 (voir « Incertitude de maillage ») |
 | Cylindre Re = 100 | St, C_d, C_l | tableau § 5.1 | St 0.164–0.167 ; C_d 1.32–1.35 ; C_l ≈ 0.32–0.34 |
+| Solutions manufacturées, 7 physiques × 4 familles de maillages | ordre en espace | tableau à la fin de cette section | 2 (exact) |
 | Canal turbulent Re_τ = 395, SA | U_b | 17.6402 | 17.6398 (solveur 1D) |
 | Plaque plane Re_L = 5e6, SA / SST, y⁺ ≈ 0.5 (7 168 cellules) | C_f(x = 0.97) | 0.00273 / 0.00260 | 0.00273 (Schultz-Grunow), 0.00287 (White) |
 | idem, **lois de paroi**, y⁺ ≈ 90 (2 688 cellules), SA / SST / k-ω | C_f(x = 0.97) | 0.00278 / 0.00273 / 0.00288 | idem |
 | Canal Re_τ = 2000, **lois de paroi**, 1re cellule à y⁺ ≈ 50 (24 cellules), SA / SST / k-ω | U_b / U_b résolu (1D, y⁺ = 0.2) | −2.3 % / +3.5 % / −0.5 % | même modèle résolu ; y⁺ ≈ 25 : −3.6 / +4.8 / −0.3 % |
+| Canal chauffé Re_τ = 2000, SST, **lois de paroi**, y⁺ = 30 à 80 : Pr = 0.71 ; 7 ; 100 | Nusselt / Gnielinski | +3 à +7 % ; −1 à +2 % ; −4 à −5 % | corrélation ; même modèle résolu : +16 % ; +7 % ; −12 % |
 | NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4220 ; 0.01224 (R = 300 : 0.4280 ; 0.01184 ; avant C36 : 0.4322 ; 0.01266 à R = 30) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
 | idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01191 (0.00313) ; 0.4249 — O : 0.01194 (0.00318) ; 0.4241 (résidus à 1e-9) | les deux familles s'accordent à 0.3 % depuis C36 (§ 8, point 6) ; pas de référence embarquée |
 | NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; remesurée le 23 décembre 2026 après C36 et C37, 667 itérations en tout ; C_l à 14° : 1.281, avant : 1.36 ; **pas convergé en maillage à cette incidence** : 1.342 et C_d 0.0304 au lieu de 0.0347 avec 192 mailles autour du profil, en O comme en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1056 /° ; \|C_m\| < 0.013 jusqu'à 10°, 0.023 à 14° ; C_l(−α) = −C_l(α) à 2e-7 près ; C_l(0) = −3e-10 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
@@ -738,6 +741,8 @@ quasi nul : ~0.1 %). Valeurs de cette section remesurées après la correction l
 | Bouchon poreux anisotrope (d = 100/400, f = 2/8) tourné de 30° | ∂p/∂x, ∂p/∂y au cœur ; vitesse | exacts à 1e-5 ; u = U, v < 1e-6 | −K·U (exact) |
 | Filtre dans une conduite (exemple, Re = 100) | puissance dissipée | 15.10 | 15 (estimation 1D, profil plat) |
 | Taylor-Couette (R2/R1 = 2) | ordre u_θ ; couple (32 cellules) ; couples intérieur + extérieur | 1.9 ; écart 1.5e-4 (ordre 2) ; 3.5e-7 | exact ; 0 |
+| Taylor-Couette, plan (x, y), cylindre intérieur tournant : newtonien ; loi puissance n = 0.5 et 1.5 | couple du cylindre (1 024 / 4 096 cellules) | +2.7 / +1.5 % ; +2.4 / +1.4 % ; +2.8 / +1.5 % | exact (avant C45 : −36 %) |
+| idem, rotation propre (`swirl`), loi puissance n = 0.5 et 1.5 | couple (32 cellules) | −0.3 % ; +0.004 % | exact |
 | Tuyau tournant (rotation solide) | u_θ ; p(R) − p(0) | Ω r (2e-5, itératif) ; Ω²R²/2 à 1 % | exact |
 | Éolienne en disque actuateur, C_T = 0.5 | vitesse au disque et puissance : 120×60 / 240×120 (Re = 100) ; 240×120 (Re = 500) | −0.76 % / +0.81 % ; +0.09 % | théorie de Froude (a = 0.146, C_P = 0.427) |
 | Disque avec couple Q | flux de moment cinétique en sortie | Q à 2 % | conservation |
@@ -794,6 +799,30 @@ Plus : conduction pure (profil linéaire exact à 1e-8), flux imposé (T paroi =
 | Tube, 1 599 / 2 806 / 6 965 tétraèdres | dp/dx | −2.2 / +0.7 / −1.0 % (section du maillage 1.8 % trop petite au plus grossier : erreurs en partie compensées) | Hagen-Poiseuille |
 | Sphère Re = 100, 12 380 / 20 825 / 39 448 tétraèdres | C_d | 1.089 / 1.086 / 1.087 (axisymétrique : 1.090 ; Green-Gauss simple, 20 825 : 1.168) | 1.085 (Fornberg 1988) |
 | Sortie VTK (hexaèdres, prismes) | volumes recalculés par la bibliothèque VTK 9.7 | égaux à 2e-14 (binaire ; 2e-8 en texte) | volumes du solveur |
+
+### Solutions manufacturées (2D, `tools/audit/c21_solutions_manufacturees.py`)
+
+Une solution choisie (vitesse, pression, u_θ, scalaire, toutes variables dans les deux
+directions), la source qui la rend exacte calculée par dérivation formelle, et la vitesse imposée
+aux frontières. Contrairement à Poiseuille ou à Taylor-Couette, aucun terme n'est nul : un terme
+faux ou oublié empêche l'erreur de diminuer. Ordre mesuré entre 32² et 64² mailles (vitesse /
+pression / u_θ), solveur couplé, le 23 décembre 2026 :
+
+| Physique | Rectangles | Courbé | Déplacé au hasard | Triangles |
+|---|---|---|---|---|
+| plan | 2.0 / 2.0 | 2.0 / 1.9 | 2.0 / 2.0 | 1.9 / 1.3 |
+| plan, loi puissance n = 0.5 | 1.8 / 1.9 | 2.0 / 1.9 | 1.9 / 1.9 | 1.9 / 1.4 |
+| plan, zone poreuse (Darcy-Forchheimer) | 2.4 / 1.6 | 2.4 / 1.6 | 2.3 / 1.6 | 2.4 / 1.5 |
+| axisymétrique | 2.0 / 2.0 | 2.0 / 1.9 | 2.0 / 1.9 | 1.9 / 1.3 |
+| axisymétrique, loi puissance n = 0.5 | 1.9 / 1.9 | 2.0 / 1.9 | 1.9 / 1.9 | 1.9 / 1.4 |
+| axisymétrique avec rotation propre | 2.4 / 1.6 / 1.8 | 2.3 / 1.6 / 1.8 | 2.5 / 1.8 / 1.8 | 2.1 / 1.7 / 1.8 |
+| idem, loi puissance n = 1.5 | 2.4 / 1.6 / 1.8 | 2.3 / 1.6 / 1.9 | 2.4 / 1.8 / 1.8 | 2.0 / 1.6 / 1.7 |
+
+« Courbé » : quadrilatères réguliers sur un maillage déformé en douceur, lignes obliques aux
+frontières (ordre 1 avant C50, voir `docs/audit_utilisateur.md`) ; « déplacé au hasard » : sommets
+bougés de ±20 % de la maille ; triangles : les mêmes, coupés en deux. Scalaire passif : ordre 1.9 à 2.3 dans tous les cas. La
+pression reste entre l'ordre 1.3 et 1.6 sur triangles et avec une force volumique (poreux,
+rotation). Non couverts par cette campagne : turbulence, 3D, instationnaire, compressible.
 
 ### Incertitude de maillage (GCI, Celik et al. 2008)
 
@@ -1020,8 +1049,10 @@ redonne l'ancien fichier texte, identique octet pour octet.
    **Lois de paroi** : la loi de Spalding impose une loi log universelle (κ = 0.41, B = 5.2) ;
    chaque modèle résolu a la sienne, d'où 2 à 5 % d'écart sur le débit par rapport au même
    modèle résolu (canal ci-dessus) ; moins précises dans la zone tampon (y⁺ ≈ 5-30) ; pas pour
-   le k-ε Launder-Sharma (bas-Reynolds) ; pas de loi de paroi thermique (la température reste
-   « résolue »).
+   le k-ε Launder-Sharma (bas-Reynolds). Température et scalaires : loi de paroi de Kader
+   (1981) depuis le 23 décembre 2026 (C47 ; avant, flux de chaleur 3.5 fois trop faible sur la
+   plaque plane à y⁺ ≈ 95). Nusselt à −1 / +7 % de Gnielinski pour y⁺ de 30 à 80 (SST, Pr 0.71
+   et 7) ; en zone tampon, jusqu'à +20 % (SST) et +43 % (SA).
 5. **k-ω / SST** : sensibles à la hauteur de la 1re maille (condition pariétale de Menter) ;
    plaque plane SST 5 % sous les corrélations.
    **k-ε (Launder-Sharma)** a deux solutions stationnaires, turbulente et laminaire, et trouvait
@@ -1114,9 +1145,14 @@ redonne l'ancien fichier texte, identique octet pour octet.
 12. **Axisymétrique** : axe = x, rayon = y ; rotation propre (`swirl`) laminaire validée
    (Taylor-Couette), avec turbulence non validée (les modèles RANS ne prennent pas en compte
    la stabilisation par la rotation : pas de correction de courbure / rotation). Terme E du k-ε Launder-Sharma : dérivées
-   secondes circonférentielles négligées.
+   secondes circonférentielles négligées. La quantité de mouvement axiale n'est conservée qu'à
+   l'erreur de discrétisation près : sphère Re = 100, traînée déduite des frontières ouvertes
+   +9.3 / +2.4 / +0.6 % (1 024 / 4 096 / 16 384 mailles), alors que l'effort affiché, lu sur la
+   sphère, varie de 0.3 % seulement. Se fier à l'effort affiché.
 13. **Non newtonien** : laminaire uniquement (combinaison avec un modèle RANS refusée : non
-   validée). Fluides à seuil : régularisation bi-visqueuse (`nu_max` = viscosité du
+   validée). Jusqu'au 23 décembre 2026, une cavité rhéofluidifiante à Re = 100 ne convergeait
+   jamais (C51) ; un fluide à seuil reste lent (Bingham : 389 itérations en couplé, pas convergé
+   en 1 500 avec SIMPLEC). Fluides à seuil : régularisation bi-visqueuse (`nu_max` = viscosité du
    « bouchon », qui s'écoule très lentement au lieu d'être rigide) ; ordre ~1.3 à cause de
    la surface d'écoulement. Pas de viscoélasticité (Oldroyd-B…), ni de thixotropie. Thermique
    : Pr est défini avec la viscosité de référence ν (ou ν(γ̇_ref)). Écoulement entraîné par
@@ -1163,8 +1199,9 @@ redonne l'ancien fichier texte, identique octet pour octet.
      modèles (il faudrait un modèle non linéaire ou aux tensions de Reynolds), pas du
      code 3D ;
    - gradient : ordre ~1 seulement sur maillages irréguliers (triangles, tétraèdres,
-     mailles gauchies ; ordre 2 sur hexaèdres réguliers ou resserrés). Sans la correction
-     d'asymétrie (avant le 23 décembre 2026 en 2D), il n'y convergeait pas du tout ;
+     mailles gauchies ; ordre 2 sur hexaèdres réguliers ou resserrés), mais vitesse d'ordre 2
+     (§ 6, solutions manufacturées). Sans la correction d'asymétrie (avant le 23 décembre 2026
+     en 2D), le gradient n'y convergeait pas du tout ;
    - LU directe seulement sous 2 000 cellules en 3D (au-delà : AMG ; LU 3D de 32 768
      cellules : 7 s par résolution contre 0.04 s en AMG).
 
@@ -1174,7 +1211,7 @@ Validation NASA TMR (profils, plaque plane ; site inaccessible depuis l'environn
 développement) ; exemples NACA en maillage en C et domaine plus grand (§ 8, points 6 et 6b) ;
 parallélisme multi-cœur (Numba) ou CuPy validé sur carte ; transition avec gradient de
 pression et décollement laminaire (T3C, profils à bas Reynolds), rugosité, crossflow ;
-corrections de courbure et de rotation, loi de paroi thermique et k-ε haut-Reynolds ;
+corrections de courbure et de rotation, k-ε haut-Reynolds ;
 viscoélasticité ; compressible turbulent (RANS) et axisymétrique ; solveur
 couplé : énergie et turbulence dans le système couplé, préconditionneur multigrille par blocs
 pour les grands maillages. 3D : mailleur général (tétraèdres,

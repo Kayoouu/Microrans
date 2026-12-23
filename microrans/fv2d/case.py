@@ -123,6 +123,9 @@ def _apply_incidence(cfg: dict, dim: int = 2) -> tuple[dict, list]:
     for name, spec in bcs.items():
         spec = dict(spec)
         if spec["type"] in ("inlet", "farfield"):
+            if "U" not in spec:                           # avant : KeyError
+                raise ValueError(f"[boundary.{name}] flow_rate : débit normal à la frontière, "
+                                 "impossible à incliner (angle_of_attack) ; donner U.")
             spec["U"] = rot(spec["U"], f"[boundary.{name}]")
         out[name] = spec
     return out, rot(U0, "[initial] U")
@@ -266,6 +269,9 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
             cfg = {**cfg, "initial": {**cfg.get("initial", {}), "restart": str(path)}}
             fmg = {"levels": fmg, "wall_time_s": round(time.perf_counter() - t_f, 2)}
     solver = build_solver(cfg, base_dir, verbose, mesh=mesh)
+    if verbose and solver.model_name == "sa" and cfg.get("turbulence"):
+        print("[turbulence] intensity, viscosity_ratio : pas lus par le modèle SA (ν̃ = 3ν en amont, "
+              "ν_t/ν = 0.21).", flush=True)
     Uref = solver.U_ref                     # = choose_reference_velocity (une seule règle)
     Lref = ph.get("reference_length", 1.0)
     qdyn = 0.5 * Uref ** 2 * Lref
@@ -435,8 +441,11 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
             summary.setdefault("warnings", []).append(
                 f"turbulence éteinte : ν_t / ν ≤ {ratio:.2g} dans tout le domaine, le résultat est "
                 "celui d'un écoulement laminaire malgré le modèle de turbulence. Normal à petit "
-                "nombre de Reynolds ; sinon, repartir d'une turbulence plus forte ([turbulence] "
-                "intensity et viscosity_ratio, par exemple 0.01 et 50).")
+                "nombre de Reynolds" + (
+                    " (SA : ν̃ = 3ν en amont, [turbulence] n'est pas lu)."
+                    if solver.model_name == "sa" else
+                    " ; sinon, repartir d'une turbulence plus forte ([turbulence] intensity et "
+                    "viscosity_ratio, par exemple 0.01 et 50)."))
     for name, f in solver.forces(force_patches).items():
         summary.setdefault(name, {}).update(
             Cd=float(f["total"] @ ed * kF), Cl=0.0 if axi else float(f["total"] @ el * kF),
@@ -481,11 +490,10 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                 header += ",T_bulk,Nu_bulk"
         # L7 : de quoi refaire l'intégration des efforts du résumé (tableur, autre code) :
         # F = Σ (p n + τ) × area, n normale unitaire sortant du fluide (vers la paroi),
-        # τ = ν (U_P − U_paroi) / d vecteur frottement du résumé (tau_w en est la composante
+        # τ vecteur frottement du résumé (Solver2D.wall_traction ; tau_w en est la composante
         # tangentielle) ; area : par unité d'envergure en 2D, sur 360° en axisymétrique
         sl, fvm = solver.patch_slices[name], solver.fvm
-        tv = (solver.nu_wall[sl] / fvm.dperp[sl])[:, None] * (solver.U[fvm.Pb[sl]]
-                                                             - solver.U_fixed[sl])
+        tv = solver.wall_traction(sl) / fvm.magSb[sl][:, None]
         cols += [pb, fvm.magSb[sl] * (2 * np.pi if axi else 1.0), *fvm.nb_hat[sl].T, *tv.T]
         header += ",p,area," + ",".join(f"n{c}" for c in "xyz"[:dim]) + "," + ",".join(
             f"tau_{c}" for c in "xyz"[:dim])

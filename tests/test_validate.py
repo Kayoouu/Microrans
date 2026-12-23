@@ -177,6 +177,7 @@ _BAD = [
         "model": "power_law", "K": 0.1, "n": 0.5}), "non newtonien en laminaire uniquement"),
     (_set(("boundary", "lid", "omega"), "abc"), "[boundary.lid] omega = 'abc' : nombre attendu"),
     (_set(("boundary", "lid", "q"), "1,5"), "[boundary.lid] q = '1,5' : nombre attendu"),
+    (_set(("boundary", "lid", "T"), "2*z"), "[boundary.lid] T = '2*z' : nombre attendu, ou"),
 ]
 
 

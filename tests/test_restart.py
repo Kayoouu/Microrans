@@ -66,16 +66,17 @@ def test_steady_restart_exact_and_history_continues(tmp_path):
     assert [h["iteration"] for h in c.history] == list(range(1, a.iterations + 1))
 
 
-def test_coupled_restart_same_solution(tmp_path):
-    """Couplé : la factorisation réutilisée n'est pas sauvegardée, donc reprise à la tolérance
-    du solveur linéaire près et non au bit près (README, § 3) ; même nombre d'itérations."""
+def test_coupled_restart_is_bitwise_exact(tmp_path):
+    """Couplé : la matrice factorisée, réutilisée d'une itération à l'autre, est dans le fichier
+    de reprise (sinon : reprise à la tolérance du solveur linéaire près seulement)."""
     a, b, c = (_cavity(24, algorithm="coupled") for _ in range(3))
     a.run_steady(max_iter=14, tol=1e-30)
     b.run_steady(max_iter=6, tol=1e-30)
     save_checkpoint(b, tmp_path / "c.npz")
     load_checkpoint(c, tmp_path / "c.npz")
     c.run_steady(max_iter=8, tol=1e-30)
-    assert c.iterations_total == 14 and np.abs(a.U - c.U).max() < 1e-6
+    assert c.iterations_total == 14
+    assert np.array_equal(a.U, c.U) and np.array_equal(a.p, c.p)
     assert [h["iteration"] for h in c.history] == list(range(1, 15))
 
 

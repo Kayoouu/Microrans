@@ -238,7 +238,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `reference_area` | axisymétrique : aire de référence de Cd (défaut π L²/4) | incompressible seulement |
 | `model` | laminar \| sa \| ke \| kw \| sst \| sst_gamma (défaut laminar) | incompressible seulement |
 | `body_force` | force volumique [fx, fy] (3D : [fx, fy, fz] ; conduite périodique) | incompressible seulement |
-| `angle_of_attack` | incidence (°) de l'écoulement amont |  |
+| `angle_of_attack` | incidence (°) : tourne la vitesse amont (inlet, farfield, [flow]) et les axes de Cd et Cl |  |
 | `axisymmetric` | true : axisymétrique (x = axe, y = rayon) |  |
 | `swirl` | true : rotation propre (axisymétrique) | incompressible seulement |
 
@@ -261,7 +261,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `tau_y` | contrainte seuil |  |
 | `nu_min` | borne inférieure de ν |  |
 | `nu_max` | borne supérieure de ν |  |
-| `relax` | sous-relaxation de ν (défaut 0.5) |  |
+| `relax` | sous-relaxation de ν (défaut 0.5 ; réduite là où ν oscille) |  |
 | `gamma_ref` | taux de cisaillement de référence (défaut U_ref / L_ref) |  |
 
 ## `[flow]` — écoulement amont (compressible) (compressible seulement)
@@ -300,12 +300,12 @@ Contenu libre, sous la forme `nom = valeur`.
 | `temperature` | = T | compressible seulement |
 | `mach` | Mach initial (direction amont) | compressible seulement |
 
-## `[turbulence]` — turbulence amont (incompressible seulement)
+## `[turbulence]` — turbulence amont (k-ε, k-ω, SST, transition) (incompressible seulement)
 
 | Clé | Signification | S'applique à |
 |---|---|---|
-| `intensity` | intensité turbulente amont (défaut 0.001) |  |
-| `viscosity_ratio` | ν_t/ν amont (défaut 0.1) |  |
+| `intensity` | intensité turbulente amont (défaut 0.001 ; pas lue par SA) |  |
+| `viscosity_ratio` | ν_t/ν amont (défaut 0.1 ; pas lu par SA : ν̃ = 3ν, ν_t/ν = 0.21) |  |
 
 ## `[energy]` — thermique (incompressible seulement)
 
@@ -378,17 +378,17 @@ Contenu libre, sous la forme `nom = valeur`.
 | `U` | vitesse [ux, uy] (3D : [ux, uy, uz] ; valeurs ou formules en x, y, z) |  |
 | `p` | pression |  |
 | `p0` | pression totale |  |
-| `T` | température |  |
-| `q` | flux de chaleur pariétal | incompressible seulement |
+| `T` | température (incompressible : avec [energy] ; valeur ou formule en x, y, z) |  |
+| `q` | flux de chaleur pariétal (avec [energy] ; valeur ou formule en x, y, z) | incompressible seulement |
 | `flow_rate` | débit (au lieu de U) | incompressible seulement |
-| `profile` | profil du débit : uniform \| parabolic | incompressible seulement |
-| `U_theta` | vitesse de rotation (swirl) | incompressible seulement |
-| `omega` | paroi tournante (rad/s, swirl) | incompressible seulement |
+| `profile` | profil du débit (avec flow_rate) : uniform \| parabolic | incompressible seulement |
+| `U_theta` | vitesse de rotation (avec swirl) | incompressible seulement |
+| `omega` | paroi tournante (rad/s, avec swirl ; cylindre tournant dans le plan : U = ["-ω*(y - yc)", "ω*(x - xc)"] en nombres) | incompressible seulement |
 | `mach` | Mach | compressible seulement |
 | `pressure` | = p | compressible seulement |
 | `temperature` | = T | compressible seulement |
 | `density` | masse volumique | compressible seulement |
-| `velocity` | vitesse [u, v] | compressible seulement |
+| `velocity` | = U | compressible seulement |
 | `angle` | direction de l'écoulement (°) | compressible seulement |
 | `direction` | direction [dx, dy] | compressible seulement |
 | `total_pressure` | = p0 | compressible seulement |
@@ -451,7 +451,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `order` | 1 \| 2 (défaut) |  | 2 | compressible seulement |
 | `pseudo_cfl` | CFL de pseudo-temps (stationnaire pseudo-transitoire) | auto |  | incompressible seulement |
 | `pseudo_dt` | pas de pseudo-temps (stationnaire pseudo-transitoire) | auto |  | incompressible seulement |
-| `relax_T` | sous-relaxation de la température (défaut 0.9) | 0.9 |  | incompressible seulement |
+| `relax_T` | sous-relaxation de la température (défaut : 0.9 avec flottabilité, sinon 1 : la température n'agit pas sur l'écoulement) | auto |  | incompressible seulement |
 | `relax_U` | sous-relaxation de la vitesse (défaut auto) | auto |  | incompressible seulement |
 | `relax_p` | sous-relaxation de la pression (défaut 1) | 1 |  | incompressible seulement |
 | `relax_scalar` | sous-relaxation des scalaires (défaut 1) | 1 |  | incompressible seulement |

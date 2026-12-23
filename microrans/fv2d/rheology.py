@@ -49,8 +49,8 @@ class Rheology:
                                                                     "relax")}
         if self.model == "bingham":
             self.p["n"] = 1.0
-        # sous-relaxation de ν en stationnaire (itération de Picard) : sans elle, la loi
-        # puissance rhéofluidifiante oscille et diverge au démarrage (ν = nu_max où U = 0)
+        # sous-relaxation de ν en stationnaire (itération de Picard) : valeur de départ et
+        # maximum, réduite localement là où ν oscille (Solver2D._relax_viscosity)
         self.relax = float(spec.get("relax", 0.5))
         self.gamma_ref = float(gamma_ref)
         nref = float(self._raw(np.array([self.gamma_ref]), np)[0])

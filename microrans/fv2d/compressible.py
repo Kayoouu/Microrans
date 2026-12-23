@@ -881,6 +881,13 @@ class CompressibleSolver2D:
         flux = _FLUX_FUNCS[s.flux]
         Fi = np.vstack(flux(WL, WR, self.nx, self.ny, g, s.entropy_fix))
         Fb = np.vstack(flux(Wf, self.ghost(Wf), self.nbx, self.nby, g, s.entropy_fix))
+        w = self.is_noslip
+        if w.any():
+            # paroi adhérente : pression seule. Le flux de Roe avec l'état miroir (−u, −v) y
+            # laissait passer ρ u_t u_n (reconstruit, ≠ 0), un frottement non affiché (C49)
+            pn = Fb[1, w] * self.nbx[w] + Fb[2, w] * self.nby[w]
+            Fb[:, w] = 0.0
+            Fb[1, w], Fb[2, w] = pn * self.nbx[w], pn * self.nby[w]
         if viscous:
             Fvi, Fvb = self._viscous_flux(X, Xb, gx, gy)
             Fi -= Fvi
@@ -1394,8 +1401,12 @@ def _angle(st: State) -> float:
 
 
 def _state_from_spec(spec: dict, default: State) -> State:
-    """État imposé d'une condition (farfield, supersonic_inlet) : mach, pressure,
-    temperature, density, angle (°) ou velocity ; valeurs manquantes : `default`."""
+    """État imposé d'une condition (farfield, supersonic_inlet) : mach, pressure (ou p),
+    temperature (ou T), density, angle (°) ou velocity (ou U) ; valeurs manquantes : `default`.
+    Avant le 23 décembre 2026 : p, T et U ignorés sans message (C43)."""
+    for long, short in (("pressure", "p"), ("temperature", "T"), ("velocity", "U")):
+        if long not in spec and short in spec:
+            spec = {**spec, long: spec[short]}
     keys = ("mach", "pressure", "temperature", "density", "velocity", "angle")
     if not any(k in spec for k in keys):
         return default

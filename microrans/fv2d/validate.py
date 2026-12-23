@@ -171,7 +171,8 @@ SCHEMA = Table({
         "model_options": Table({}, "options du modèle (sa : ft2 ; sst_gamma : "
                                "kato_launder)", INC, free=True),
         "body_force": K("force volumique [fx, fy] (3D : [fx, fy, fz] ; conduite périodique)", INC),
-        "angle_of_attack": K("incidence (°) de l'écoulement amont"),
+        "angle_of_attack": K("incidence (°) : tourne la vitesse amont (inlet, farfield, [flow]) "
+                             "et les axes de Cd et Cl"),
         "axisymmetric": K("true : axisymétrique (x = axe, y = rayon)"),
         "swirl": K("true : rotation propre (axisymétrique)", INC),
         "viscosity": Table({
@@ -184,7 +185,7 @@ SCHEMA = Table({
                                                                    "(défaut 2)"),
             "m": K("cross : temps caractéristique"), "tau_y": K("contrainte seuil"),
             "nu_min": K("borne inférieure de ν"), "nu_max": K("borne supérieure de ν"),
-            "relax": K("sous-relaxation de ν (défaut 0.5)"),
+            "relax": K("sous-relaxation de ν (défaut 0.5 ; réduite là où ν oscille)"),
             "gamma_ref": K("taux de cisaillement de référence (défaut U_ref / L_ref)")},
             "fluide non newtonien", INC),
     }, "physique"),
@@ -211,9 +212,11 @@ SCHEMA = Table({
         "pressure": K("= p", COMP), "T": K("température (formule possible)", COMP),
         "temperature": K("= T", COMP), "mach": K("Mach initial (direction amont)", COMP),
     }, "état initial"),
-    "turbulence": Table({"intensity": K("intensité turbulente amont (défaut 0.001)"),
-                         "viscosity_ratio": K("ν_t/ν amont (défaut 0.1)")},
-                        "turbulence amont", INC),
+    "turbulence": Table({"intensity": K("intensité turbulente amont (défaut 0.001 ; pas lue par "
+                                        "SA)"),
+                         "viscosity_ratio": K("ν_t/ν amont (défaut 0.1 ; pas lu par SA : "
+                                              "ν̃ = 3ν, ν_t/ν = 0.21)")},
+                        "turbulence amont (k-ε, k-ω, SST, transition)", INC),
     "energy": Table({
         "enabled": K("false : thermique désactivée"), "Pr": K("nombre de Prandtl"),
         "Pr_t": K("Prandtl turbulent (défaut 0.85)"),
@@ -250,16 +253,18 @@ SCHEMA = Table({
                   "farfield, axis, pressure_inlet ; compressible : farfield, inlet, outlet, "
                   "supersonic_inlet, supersonic_outlet, slip_wall, symmetry, wall)"),
         "U": K("vitesse [ux, uy] (3D : [ux, uy, uz] ; valeurs ou formules en x, y, z)"),
-        "p": K("pression"), "p0": K("pression totale"), "T": K("température"),
-        "q": K("flux de chaleur pariétal", INC),
+        "p": K("pression"), "p0": K("pression totale"),
+        "T": K("température (incompressible : avec [energy] ; valeur ou formule en x, y, z)"),
+        "q": K("flux de chaleur pariétal (avec [energy] ; valeur ou formule en x, y, z)", INC),
         "flow_rate": K("débit (au lieu de U)", INC),
-        "profile": K("profil du débit : uniform | parabolic", INC),
+        "profile": K("profil du débit (avec flow_rate) : uniform | parabolic", INC),
         "scalars": Table({}, "valeurs des scalaires", INC, free=True),
         "scalar_flux": Table({}, "flux des scalaires", INC, free=True),
-        "U_theta": K("vitesse de rotation (swirl)", INC),
-        "omega": K("paroi tournante (rad/s, swirl)", INC),
+        "U_theta": K("vitesse de rotation (avec swirl)", INC),
+        "omega": K("paroi tournante (rad/s, avec swirl ; cylindre tournant dans le plan : "
+                   "U = [\"-ω*(y - yc)\", \"ω*(x - xc)\"] en nombres)", INC),
         "mach": K("Mach", COMP), "pressure": K("= p", COMP), "temperature": K("= T", COMP),
-        "density": K("masse volumique", COMP), "velocity": K("vitesse [u, v]", COMP),
+        "density": K("masse volumique", COMP), "velocity": K("= U", COMP),
         "angle": K("direction de l'écoulement (°)", COMP),
         "direction": K("direction [dx, dy]", COMP),
         "total_pressure": K("= p0", COMP), "T0": K("température totale", COMP),
@@ -312,7 +317,8 @@ _SOLVER_DOC = {
     "relax_p": "sous-relaxation de la pression (défaut 1)",
     "relax_turb": "sous-relaxation de la turbulence (défaut 0.8)",
     "relax_turb_cfl": "stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C)",
-    "relax_T": "sous-relaxation de la température (défaut 0.9)",
+    "relax_T": "sous-relaxation de la température (défaut : 0.9 avec flottabilité, sinon 1 : "
+               "la température n'agit pas sur l'écoulement)",
     "relax_scalar": "sous-relaxation des scalaires (défaut 1)",
     "pseudo_dt": "pas de pseudo-temps (stationnaire pseudo-transitoire)",
     "pseudo_cfl": "CFL de pseudo-temps (stationnaire pseudo-transitoire)",
@@ -576,6 +582,25 @@ class _Values:
             self.errors.append(f"[{sec}] {key} = {v!r} inconnu. Choix : {', '.join(choices)}"
                                + (f" — vouliez-vous dire « {best} » ?" if best else "."))
         return norm
+
+    def formula(self, sec: str, d: dict, key: str, dim: int | None = 2):
+        """Nombre, ou formule en x, y (, z) : évaluée en un point pour refuser « 1,5 », une
+        variable inconnue… avant le maillage."""
+        v = d.get(key)
+        if v is None or _isnum(v):
+            return
+        import numpy as np
+
+        from ..safe_expr import evaluate
+        coord = {"x": 0.3, "y": 0.7} if dim == 2 else {"x": 0.3, "y": 0.7, "z": 0.2}
+        try:
+            if not isinstance(v, str):
+                raise ValueError("ni un nombre ni un texte")
+            with np.errstate(all="ignore"):
+                evaluate(v, coord)
+        except (ValueError, ArithmeticError) as exc:
+            self.errors.append(f"[{sec}] {key} = {v!r} : nombre attendu, ou formule en "
+                               f"{', '.join(coord)} ({str(exc).rstrip('.')}).")
 
     def vec2(self, sec: str, d: dict, key: str, dim: int | None = 2):
         """[a, b] (3D : [a, b, c]) : nombres ou formules en x, y (, z). dim None (fichier de
@@ -943,8 +968,10 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             continue
         for k in ("U", "velocity", "direction"):
             V.vec2(sec, spec, k, dim)
-        for k in (("q", "omega", "flow_rate") if kind == INC else ("angle",)):
+        for k in (("omega", "flow_rate") if kind == INC else ("angle",)):
             V.num(sec, spec, k)                     # pas de formule pour ces valeurs
+        for k in ("T", "q") if kind == INC else ():
+            V.formula(sec, spec, k, dim)
         t = str(spec["type"]).lower()
         if kind == INC and t == "inlet" and "U" not in spec and "flow_rate" not in spec:
             errors.append(f"[{sec}] (inlet) : donner la vitesse U = [ux, uy] ou le débit "
@@ -1167,6 +1194,11 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True,
             c.warnings.append(big)
         if not c.errors:
             _check_bodies(cfg, mesh_type, c.errors, c.warnings)
+        from .unused import shapes, unused
+        if mesh_type in _TRI_HYB + _OC:
+            c.warnings += shapes(cfg, mesh_type)
+        if not mesh_only:
+            c.warnings += unused(cfg, kind, case_dim(cfg, base_dir))
     if c.errors:                                  # une faute de frappe explique souvent l'erreur
         raise ValueError("\n".join(c.errors + [f"Remarque : {w}" for w in c.warnings]))
     return c.warnings
