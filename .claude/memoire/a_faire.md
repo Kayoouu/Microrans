@@ -27,11 +27,15 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [x] S1b `algorithm = "auto"` : couplé en 2D jusqu'à 100 000 mailles, SIMPLEC si transition,
       flottabilité, 3D, carte graphique ; repli sur SIMPLEC si le couplé diverge ; pas de
       pseudo-temps h/u_τ en canal périodique SA.
-- [ ] S1c **C33, mailleur (résultat faux silencieux)** : dans un grand domaine, la taille
-      demandée sur un petit corps n'est pas vue (triangles / hybride) : NACA 2412 à 200 cordes,
-      C_d +45 %. Correction prête dans scratchpad `mail/` (points de départ par blocs, `h_min`
-      mesuré sur les corps) ; il faut AUSSI des points serrés au nez (cosinus ou courbure) :
-      0.01417 → 0.01102 (maillage en O : 0.01135).
+- [x] S1c Mailleur : tailles ignorées près d'un petit corps (C33 : hybride et petites zones de
+      raffinement ; triangles purs autour d'un corps non touchés), courbure du corps
+      (`surface_angle`), triangles plats au bord (C34), géométrie loin de l'origine (C35).
+- [ ] S1d **C36, maillage en O (résultat faux silencieux)** : éventail du sillage de 5 rangées
+      quel que soit n : C_l +16 % à Re = 100, C_d +5 % à Re 2e6. Lissage des normales ∝ n²
+      (essais : scratchpad `hyb/lisse.py`, `lisse_t.py`) ; remesurer exemples NACA, polaire, GCI,
+      transsonique, chiffres du README ; ellipse touchée aussi ; cylindre non.
+- [ ] S1e Campagne `tools/audit/c18_invariances.py` (translation, rotation, miroir, échelle,
+      vitesse) : écrite, à lancer sur tous les cas ; SIMPLEC : comparer à convergence.
 - [x] S2 Critères d'arrêt : compressible (C30), `--continue` (C31), sauvegarde auto (C32), U21.
 - [x] S2a Profils et sondes (C28, agent B) : points intérieurs perdus, valeurs sur les faces.
 - [x] S2b Gradient axisymétrique dans le plan méridien (C29) : sphère 5 fois plus précise.

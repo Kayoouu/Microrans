@@ -36,6 +36,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `center` | centre du maillage en O (défaut : centre du corps) | maillage ogrid |
 | `h_max` | taille maximale des triangles (défaut 1) | maillage unstructured, hybrid |
 | `h_surface` | taille des mailles sur les corps (défaut 0.05) | maillage unstructured, hybrid |
+| `surface_angle` | angle maximal (degrés) entre deux mailles voisines d'un corps : mailles plus petites que h_surface là où la courbure l'exige, bord d'attaque et bord de fuite (défaut 6 ; 0 : pas constant) | maillage unstructured, hybrid |
 | `growth` | croissance de la taille avec la distance au corps (défaut 0.2) | maillage unstructured, hybrid |
 | `max_iter` | itérations du mailleur DistMesh (défaut 300) | maillage unstructured, hybrid |
 | `path` | fichier .msh (Gmsh) ou .su2 | maillage file |

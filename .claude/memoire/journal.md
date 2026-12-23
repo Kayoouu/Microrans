@@ -3,6 +3,34 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-22 — Sprint, S1c : mailleur (C33, C34, C35)
+
+- Départ : agent D, « hybride C_d +50 % » sur un NACA. Une cause supposée (pas constant au
+  nez) réfutée seule : points en cosinus → 0.0191, pire. Carte des pertes de pression totale,
+  puis dessin du maillage : triangles trop gros près du corps → `h_min` cherché au hasard.
+  Il fallait les deux corrections : 0.01646 → 0.01417 (h_min) → 0.01068 (+ courbure).
+- NACA 2412, α = 3°, Re 2e6, SA, 200 cordes : maillage en O 128×80 : 0.01135 / 0.5514 ;
+  256×160 : 0.01104 / 0.5513 (extrapolé à l'ordre 2 supposé : 0.01094) ; hybride 6° : 0.01068 / 0.5504 ; 8° : 0.01061 / 0.5503 ;
+  12° : 0.01073 / 0.5531 (75 à 79 it). Le O n'est pas convergé en maillage : l'erreur
+  réelle de l'hybride est sans doute plus proche de −2.4 % que de −3.3 %.
+- C34 : le couplé divergeait à 8, 10 et 12° et pas à 6° : j'avais d'abord choisi 6° « parce
+  que ça marche ». Systèmes linéaires résolus exactement, diverge aussi en décentré, dans les
+  coins du domaine → cellules voisines de triangles plats. À retenir : une divergence dans un
+  coin du domaine = regarder la géométrie des cellules avant le schéma.
+- C35 : le test de C34, écrit en coordonnées géographiques, a révélé la perte de précision des
+  aires et des centres en 2D.
+- Arbitrage (Re = 100, profil seul) : hybride 0.427 / 0.249, triangles 0.430 / 0.248, maillage en
+  C 0.424 / 0.246, maillage en O 0.438 / 0.287 : le O est faux → C36. Donc l'écart hybride / O
+  ci-dessus est surtout l'erreur du O. Règle : deux maillages d'une même famille qui
+  s'accordent ne prouvent rien ; prendre un arbitre d'une autre famille.
+- Deux profils (`mesh_naca_multi`, Re = 100), profil principal : 6° h 0.01 : 0.4341 / 0.7570 ; 3°
+  h 0.005 : 0.4336 / 0.7582 ; pas constant 0.01 : 0.4386 / 0.7672 ; pas constant 0.005 : 0.4473 /
+  0.7698 : le pas constant ne converge pas (une seule maille au bord de fuite, même cause).
+- Triangles purs : le C_d du cylindre bouge de 0.4 % quand l'arrangement change (2.226 →
+  2.217) ; l'ancien « +3.6 % » du README n'était plus vrai (0.1 à 0.6 % remesuré).
+- Preuves : deux tests C33 passaient d'abord sur l'ancien code (domaine de 150 m au lieu de
+  300 m) → refaits ; 5 tests échouent avant (outil `echoue_avant.py`).
+
 ## 2026-12-22 — Sprint, S1b : `algorithm = "auto"`
 
 - Comparaison SIMPLEC / couplé sur 17 cas (tableau README § 5.5) : 14 gains de 2.4 à 22,

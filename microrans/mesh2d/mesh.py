@@ -120,7 +120,10 @@ class Mesh2D:
         p = self.points
         a = np.where(valid, cn, 0)
         b = np.where(valid, cn[rows, nxt], 0)
-        cross = np.where(valid, p[a, 0] * p[b, 1] - p[b, 0] * p[a, 1], 0.0)
+        org = p[cn[:, 0]][:, None]                    # origine locale (voir _build_geometry)
+        xa, ya, xb, yb = p[a, 0] - org[..., 0], p[a, 1] - org[..., 1], p[b, 0] - org[..., 0], \
+            p[b, 1] - org[..., 1]
+        cross = np.where(valid, xa * yb - xb * ya, 0.0)
         area = 0.5 * cross.sum(axis=1)
         if np.any(np.abs(area) < 1e-300):
             raise ValueError("Cellule(s) d'aire nulle.")
@@ -264,13 +267,18 @@ class Mesh2D:
         rows = np.arange(len(nv))[:, None]
         ia = np.where(valid, cn, 0)
         ib = np.where(valid, cn[rows, nxt], 0)
-        xa, ya, xb, yb = p[ia, 0], p[ia, 1], p[ib, 0], p[ib, 1]
+        # C35 : coordonnées relatives au premier sommet de la cellule. Avec les coordonnées
+        # absolues, l'arrondi croît comme (distance à l'origine / maille)³ : domaine de 1 m en
+        # (1000, 6500), mailles de 0.02 : centres faux de 44 % de la maille, sans message
+        org = p[cn[:, 0]]
+        xa, ya = p[ia, 0] - org[:, :1], p[ia, 1] - org[:, 1:]
+        xb, yb = p[ib, 0] - org[:, :1], p[ib, 1] - org[:, 1:]
         cross = np.where(valid, xa * yb - xb * ya, 0.0)
         area = 0.5 * cross.sum(axis=1)
         cx = np.sum((xa + xb) * cross, axis=1) / (6.0 * area)
         cy = np.sum((ya + yb) * cross, axis=1) / (6.0 * area)
         self.cell_volumes = area
-        self.cell_centers = np.column_stack([cx, cy])
+        self.cell_centers = org + np.column_stack([cx, cy])
 
         fa, fb = p[self.face_nodes[:, 0]], p[self.face_nodes[:, 1]]
         self.face_centers = 0.5 * (fa + fb)

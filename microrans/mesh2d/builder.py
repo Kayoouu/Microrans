@@ -27,7 +27,7 @@ from .io import read_mesh
 from .mesh import Mesh2D
 from .cgrid import c_grid
 from .ogrid import o_grid
-from .unstructured import hybrid_mesh, triangulate
+from .unstructured import hybrid_mesh, surface_refinement, triangulate
 
 MESH_TYPES = ("blocks", "rectangle", "ogrid", "cgrid", "unstructured", "hybrid", "file", "box")
 
@@ -135,8 +135,9 @@ def _build_mesh(cfg: dict, base_dir=".", verbose: bool = False) -> Mesh2D:
                       m.get("wake_length"), m.get("first_height", 1e-3))
     outer = _outer(cfg)
     refs = []
+    angle = float(m.get("surface_angle", 6.0))
     for b in bodies:
-        refs.append({"shape": b, "h": m.get("h_surface", 0.05), "growth": m.get("growth", 0.2)})
+        refs.append(surface_refinement(b, m.get("h_surface", 0.05), angle, m.get("growth", 0.2)))
     for r in m.get("refinements", []):
         r = dict(r)
         shape = shape_from_dict(r.pop("shape"))
@@ -153,7 +154,8 @@ def _build_mesh(cfg: dict, base_dir=".", verbose: bool = False) -> Mesh2D:
                            lay.get("n", 10), lay.get("first_height", 1e-3), lay.get("ratio", 1.2),
                            m.get("growth", 0.2), refinements=[r for r in refs if r["shape"]
                                                               not in bodies],
-                           max_iter=m.get("max_iter", 300), verbose=verbose)
+                           max_iter=m.get("max_iter", 300), verbose=verbose,
+                           surface_angle=angle)
     raise ValueError(f"Type de maillage inconnu '{kind}'. Choix : {', '.join(MESH_TYPES)}")
 
 
@@ -178,5 +180,6 @@ PRESETS = {
     "naca0012-hybrid": lambda: hybrid_mesh(
         Rectangle(-5, -5, 10, 5, names={"left": "inlet", "right": "outlet", "bottom": "bottom",
                                         "top": "top"}),
-        [NACA4("0012", name="airfoil").as_wall()], 0.6, 0.01, 20, 1e-5, 1.3, 0.15),
+        [NACA4("0012", name="airfoil").as_wall()], 0.6, 0.01, 20, 1e-5, 1.3, 0.15,
+        surface_angle=6.0),
 }

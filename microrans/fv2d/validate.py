@@ -136,6 +136,9 @@ SCHEMA = Table({
         "center": K("centre du maillage en O (défaut : centre du corps)", types=(OGRID,)),
         "h_max": K("taille maximale des triangles (défaut 1)", types=_TRI_HYB),
         "h_surface": K("taille des mailles sur les corps (défaut 0.05)", types=_TRI_HYB),
+        "surface_angle": K("angle maximal (degrés) entre deux mailles voisines d'un corps : mailles "
+                           "plus petites que h_surface là où la courbure l'exige, bord d'attaque et "
+                           "bord de fuite (défaut 6 ; 0 : pas constant)", types=_TRI_HYB),
         "growth": K("croissance de la taille avec la distance au corps (défaut 0.2)",
                     types=_TRI_HYB),
         "max_iter": K("itérations du mailleur DistMesh (défaut 300)", types=_TRI_HYB),
@@ -664,6 +667,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
                 V.num("mesh", m, "n_wake", ge=1, integer=True)
                 V.num("mesh", m, "wake_length", gt=0)
         elif mesh_type in _TRI_HYB:
+            V.num("mesh", m, "surface_angle", ge=0, le=90)
             for k in ("h_max", "h_surface", "growth"):
                 V.num("mesh", m, k, gt=0)
             V.num("mesh", m, "max_iter", ge=1, integer=True)

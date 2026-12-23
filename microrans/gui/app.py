@@ -464,6 +464,8 @@ class MainWindow(QMainWindow):
         self.box_unst, f = _form("Tailles (triangles)")
         f.addRow("Taille max (loin)", B.sci(("mesh", "h_max"), 1.0))
         f.addRow("Taille sur les corps", B.sci(("mesh", "h_surface"), 0.05))
+        f.addRow("Angle max entre mailles des corps (°)",
+                 B.sci(("mesh", "surface_angle"), 6.0))
         f.addRow("Croissance avec la distance", B.sci(("mesh", "growth"), 0.2))
         lay.addWidget(self.box_unst)
         self.box_layers, f = _form("Couches limites (hybride)")
@@ -1167,15 +1169,17 @@ class MainWindow(QMainWindow):
                 "ogrid": {"n_around", "n_radial", "farfield_radius", "first_height", "center"},
                 "cgrid": {"n_around", "n_radial", "farfield_radius", "first_height", "n_wake",
                           "wake_length"},
-                "unstructured": {"h_max", "h_surface", "growth", "refinements", "max_iter"},
-                "hybrid": {"h_max", "h_surface", "growth", "refinements", "max_iter", "layers"},
+                "unstructured": {"h_max", "h_surface", "surface_angle", "growth", "refinements",
+                                 "max_iter"},
+                "hybrid": {"h_max", "h_surface", "surface_angle", "growth", "refinements",
+                           "max_iter", "layers"},
                 "file": {"path", "patch_types"},
                 "blocks": set()}.get(kind)              # blocs : onglet TOML seulement
         if keep is None:
             return
         managed = {"x0", "x1", "y0", "y1", "nx", "ny", "grading", "names", "n_around",
                    "n_radial", "farfield_radius", "first_height", "h_max", "h_surface", "growth",
-                   "layers", "path", "z0", "z1", "nz", "n_wake", "wake_length"}
+                   "surface_angle", "layers", "path", "z0", "z1", "nz", "n_wake", "wake_length"}
         for k in list(m):
             if k in managed and k not in keep:
                 m.pop(k)

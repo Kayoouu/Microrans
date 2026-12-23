@@ -56,7 +56,7 @@ def resample_closed(points: np.ndarray, n: int | None = None, h: float | None = 
 
 
 def signed_area(points: np.ndarray) -> float:
-    x, y = points[:, 0], points[:, 1]
+    x, y = (points - points[0]).T if len(points) else (np.zeros(0), np.zeros(0))
     return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
 
 
@@ -76,6 +76,10 @@ class Shape:
     def boundary_curve(self, n: int | None = None, h: float | None = None) -> np.ndarray:
         """Polyligne fermée (sens trigonométrique, sans point dupliqué)."""
         raise NotImplementedError(f"{type(self).__name__} n'a pas de frontière paramétrée unique.")
+
+    def native_curve(self) -> np.ndarray:
+        """Polyligne fermée la plus fidèle à la forme (mesure de la courbure)."""
+        return self.boundary_curve(n=2000)
 
     def corners(self) -> np.ndarray:
         """Points anguleux à conserver comme points fixes lors du maillage."""
@@ -278,6 +282,9 @@ class Polygon(Shape):
             return self.points.copy()
         return resample_closed(self.points, n=n, h=h, corner_angle=self.sharp_angle)
 
+    def native_curve(self):
+        return self.points.copy()                 # un rééchantillonnage déplacerait les sommets
+
 
 class Ellipse(Polygon):
     def __init__(self, center=(0.0, 0.0), a: float = 1.0, b: float = 0.5, n: int = 256,
@@ -357,6 +364,9 @@ class NACA4(Polygon):
             return Polygon(naca4_points(self.code, self.chord, n + 2, self.closed_te,
                                         self.trailing_edge)).points
         return super().boundary_curve(n, h)
+
+    def native_curve(self):
+        return self.boundary_curve(n=2000)        # formule du profil, pas ses 201 points
 
 
 class Spline(Polygon):
@@ -472,6 +482,9 @@ class Transformed(Shape):
 
     def boundary_curve(self, n=None, h=None):
         return self.forward(self.shape.boundary_curve(n=n, h=None if h is None else h / self.factor))
+
+    def native_curve(self):
+        return self.forward(self.shape.native_curve())
 
     def corners(self):
         c = self.shape.corners()

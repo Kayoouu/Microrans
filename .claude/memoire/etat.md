@@ -8,7 +8,10 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- Dernier lot : **S1, relaxation locale de la turbulence** (2026-12-22, C26, C27) :
+- Lots du sprint (22 décembre ; détail : `journal.md`) : S1c mailleur (C33 à C35,
+  `surface_angle`) ; S1b `algorithm = "auto"` ; S2 critères d'arrêt (C30 à C32) ; S2b gradient
+  axisymétrique (C29) ; S2a profils et sondes (C28).
+  Avant : **S1, relaxation locale de la turbulence** (2026-12-22, C26, C27) :
   `relax_turb_cfl = 20` ; maillage en C convergé (couplé, 1e-9 en 71 à 113 it), canaux fins
   sans O(N²), couplé NACA 109 → 65 it ; `forces_check` par composante, fenêtre it/5.
   Avant : **audit 3 partie 2, `monitor_tol`** (2026-10-19) : mesuré sur 24
@@ -24,9 +27,9 @@
   orthogonal** (16) : défaut `nonorth_limit = 1`, plus de plateau des résidus (pseudo_cfl :
   garder 0.5) ; **G1 / C24** (14-15) : Rhie-Chow sur la diagonale physique, SIMPLE =
   couplé ; audit 3 partie 1 (13) ; maillage en C, GCI, F1 à F4, audit 2 : `journal.md`.
-- Exécutables de 20b0f9d (monitor_tol, docs) : run https://github.com/Kayoouu/Microrans/actions/runs/39198781641
-  (Windows : artefact 12162609319, Linux : 12162997772 ; expirent le 2027-01-17). CI verte
-  (tests https://github.com/Kayoouu/Microrans/actions/runs/39198772733).
+- Exécutables de 0e023a3 (auto) : run https://github.com/Kayoouu/Microrans/actions/runs/51193645612
+  (Windows : artefact 17604758497, Linux : 17604109856 ; expirent le 2027-03-22). CI verte
+  (tests https://github.com/Kayoouu/Microrans/actions/runs/51193644817).
 - Suite de tests : 523 (521 réussis, 2 ignorés), 5 à 11 min en série sur la machine de session.
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.

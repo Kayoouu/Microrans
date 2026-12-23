@@ -227,6 +227,7 @@ Liste complète des clés, avec leur signification et leurs valeurs par défaut 
 type = "hybrid"
 h_max = 1.0
 h_surface = 0.04
+surface_angle = 6          # mailles plus petites où le corps est courbé (0 : pas constant)
 layers = { n = 12, first_height = 2e-3, ratio = 1.2 }
 [[bodies]]
 type = "naca"              # circle | rectangle | ellipse | naca | polygon | spline | file
@@ -1004,8 +1005,16 @@ redonne l'ancien fichier texte, identique octet pour octet.
    « résolue »).
 5. **k-ω / SST** : sensibles à la hauteur de la 1re maille (condition pariétale de Menter) ;
    plaque plane SST 5 % sous les corrélations.
-6. **Maillages** : triangles purs → traînée 3.6 % plus forte que l'hybride à tailles égales ;
-   DistMesh lent au-delà de ~15 000 cellules. **Maillage en C** (`type = "cgrid"`,
+6. **Maillages** : triangles purs et hybride à tailles égales (cylindre, Re = 20, 20 500 et
+   21 400 cellules) : C_d 2.217 et 2.214 ; sur triangles purs, changer l'arrangement des
+   triangles à tailles égales déplace le C_d de 0.4 % et laisse un C_l parasite de 0.004 à
+   0.009. DistMesh lent : 12 à 50 s pour 20 000 cellules. **Profil en hybride** (NACA 2412,
+   α = 3°, Re = 2·10⁶, SA, domaine de 200 cordes, 20 435 cellules) : C_d 0.01068 et C_l
+   0.5504, contre 0.01104 et 0.5513 pour un maillage en O de 40 960 cellules (−3.3 % et
+   −0.2 % ; le maillage en O surestime lui-même la traînée : audit, C36). Jusqu'au 22 décembre 2026, le même fichier donnait un C_d 49 % trop fort (0.01646)
+   **sans avertissement** : pas constant sur le corps (50° entre deux mailles du bord
+   d'attaque) et taille demandée ignorée près du corps dans un grand domaine (C33) ; refaire
+   les calculs de profil en hybride antérieurs. **Maillage en C** (`type = "cgrid"`,
    expérimental) : profils à bord de fuite fermé ou pointu seulement ; **prendre
    `algorithm = "coupled"`** (choisi par défaut ; avertissement avec SIMPLEC). Jusqu'au 22 décembre 2026, il ne
    convergeait pas (« NON CONVERGÉ » après 10 000 itérations) : la sous-relaxation bloquait la

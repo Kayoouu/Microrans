@@ -121,6 +121,8 @@ def _interpolator(src, dst):
         keep = ext > 1e-9 * max(float(ext.max()), 1e-300)
         if not keep.all():
             src, dst = src[:, keep], dst[:, keep]
+    c = src.mean(axis=0)                           # C35 : qhull perd des points loin de 0
+    src, dst = src - c, dst - c
     tri = Delaunay(src)
     near = cKDTree(src).query(dst)[1]
 

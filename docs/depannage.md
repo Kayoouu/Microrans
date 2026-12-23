@@ -117,7 +117,8 @@ La même alerte apparaît dans la page « 2. Maillage » de l'interface et dans
 `microrans mesh`. Les seuils (70° et 4) sont ceux d'OpenFOAM. Ce sont des seuils d'alerte
 usuels, pas une limite au-delà de laquelle le calcul échoue à coup sûr. Pour améliorer le
 maillage :
-- mailles plus fines là où la géométrie est fine (`h_surface`) ;
+- mailles plus fines là où la géométrie est fine (`h_surface`) ; `surface_angle` (6° par
+  défaut) les resserre déjà là où le corps est courbé et au bord de fuite ;
 - `growth` plus faible ;
 - plus d'itérations du mailleur (`[mesh] max_iter`).
 

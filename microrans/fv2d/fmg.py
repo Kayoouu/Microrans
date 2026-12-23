@@ -54,6 +54,7 @@ def coarsen_config(cfg: dict, level: int) -> dict | None:
         elif kind in ("unstructured", "hybrid"):
             m["h_max"] = 2.0 * m.get("h_max", 1.0)
             m["h_surface"] = 2.0 * m.get("h_surface", 0.05)
+            m["surface_angle"] = 2.0 * m.get("surface_angle", 6.0)
             for r in m.get("refinements", []):
                 if "h" in r:
                     r["h"] = 2.0 * r["h"]
