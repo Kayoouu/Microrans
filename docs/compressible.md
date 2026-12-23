@@ -30,7 +30,7 @@ Mach, Cp, entropie ; figures ; `checkpoint.npz` et reprise exacte ou interpolée
 | Élément | Choix | Référence |
 |---|---|---|
 | Flux convectifs | Roe (défaut) avec correction d'entropie de Harten (δ = 0.1 c̃) ; HLLC en option | Roe 1981 ; Blazek (2015) éq. 4.89-4.91 ; Toro (2009) § 10.4 |
-| Ordre 2 | reconstruction MUSCL des variables primitives, gradient de Green-Gauss | Blazek § 5.3 |
+| Ordre 2 | reconstruction MUSCL des variables primitives, gradient de Green-Gauss, corrigé de l'asymétrie du maillage si besoin (triangles, profils : `[solver] gradient`) | Blazek § 5.3 |
 | Limiteur | Venkatakrishnan (seuil ε de Wang : indépendant des unités ; `venkat_k` = 0.05 par défaut, comme SU2, **0.3 pour les profils** : § 3.5), Barth-Jespersen, aucun ; gel optionnel (`limiter_freeze`, **à éviter** : voir § 3.5) | Venkatakrishnan 1995 ; Wang 2000 ; SU2 |
 | Flux visqueux | gradient aux faces moyen + correction selon PN | Blazek § 5.4 ; Weiss et al. 1999 |
 | Temps (instationnaire) | SSP-RK3, pas global au CFL | Shu & Osher 1988 |
@@ -117,15 +117,15 @@ de 1re maille 2e-3 × 192 / n_autour. Tous les calculs ci-dessous sont convergé
 relatifs < 1e-7).
 
 **M = 0.8, α = 1.25°** (transsonique : choc à l'extrados vers x = 0.64, choc faible à
-l'intrados vers x = 0.34), remesuré le 23 décembre 2026 (correction C36 du maillage en O) :
+l'intrados vers x = 0.34), remesuré le 23 décembre 2026 (corrections C36 du maillage en O et C37 du gradient) :
 
 | Maillage | Cellules | C_l | C_d | C_m (¼ de corde, cabreur > 0) | Itérations |
 |---|---:|---:|---:|---:|---:|
-| O 96 × 32 | 3 072 | 0.3440 | 0.02344 | −0.0361 | 198 |
+| O 96 × 32 | 3 072 | 0.3438 | 0.02348 | −0.0361 | 203 |
 | O 192 × 64 (exemple) | 12 288 | 0.3505 | 0.02272 | −0.0375 | 375 |
-| **O 384 × 128** | 49 152 | **0.3524** | **0.02266** | −0.0380 | 770 |
-| C 96 × 32 | 5 120 | 0.3489 | 0.02322 | −0.0372 | 287 |
-| C 192 × 64 | 20 480 | 0.3478 | 0.02246 | −0.0367 | 646 |
+| **O 384 × 128** | 49 152 | **0.3524** | **0.02265** | −0.0380 | 770 |
+| C 96 × 32 | 5 120 | 0.3488 | 0.02348 | −0.0372 | 287 |
+| C 192 × 64 | 20 480 | 0.3478 | 0.02246 | −0.0368 | 646 |
 | C 384 × 128 | 81 920 | 0.3532 | 0.02268 | −0.0383 | 1154 |
 | référence de l'atelier High-Order CFD (RWTH) | | 0.35291 | 0.022746 | | |
 
@@ -158,7 +158,7 @@ explications avancées alors (lot 30) ne tiennent plus une fois le maillage corr
 
    | C_l (C_d) | K = 0.05 | 0.1 | 0.3 | sans limiteur |
    |---|---:|---:|---:|---:|
-   | 96 × 32, implicite | 0.3436 (0.02385) | 0.3438 (0.02366) | 0.3440 (0.02344) | 0.3441 (0.02336) |
+   | 96 × 32, implicite | 0.3434 (0.02388) | 0.3437 (0.02370) | 0.3438 (0.02348) | 0.3439 (0.02340) |
    | 192 × 64, implicite | 0.3501 (0.02279) | 0.3502 (0.02274) | 0.3505 (0.02272) | 0.3506 (0.02272) |
    | 96 × 32, RK3 | 0.3436 (0.02385) | | 0.3440 (0.02344) | |
 
@@ -178,13 +178,13 @@ une erreur numérique)
 
 | Maillage | Cellules | C_l (K = 0.3) | C_d (exact : 0) | C_l (K = 0.05) | C_d (K = 0.05) | C_l (sans limiteur) |
 |---|---:|---:|---:|---:|---:|---:|
-| O 96 × 32 | 3 072 | 0.1722 | 0.00185 | 0.1707 | 0.00255 | 0.1728 |
+| O 96 × 32 | 3 072 | 0.1719 | 0.00194 | 0.1705 | 0.00262 | 0.1725 |
 | O 192 × 64 | 12 288 | 0.1772 | 0.00030 | 0.1765 | 0.00046 | 0.1773 |
-| C 96 × 32 | 5 120 | 0.1717 | 0.00171 | | | |
+| C 96 × 32 | 5 120 | 0.1715 | 0.00211 | | | |
 | C 192 × 64 | 20 480 | 0.1771 | 0.00021 | | | |
 
 Même en écoulement régulier, K = 0.05 limite au bord d'attaque et augmente la traînée
-parasite (+38 % sur 96 × 32). Contrôle indépendant du C_l
+parasite (+35 % sur 96 × 32). Contrôle indépendant du C_l
 subsonique : méthode des panneaux (Hess-Smith, vérifiée sur des profils de Joukowski et de
 Kármán-Trefftz à solution exacte) sur le même profil : C_l incompressible = 0.15093 ; à
 M = 0.5, Prandtl-Glauert 0.1743, Kármán-Tsien (appliqué aux C_p) 0.1821 : la valeur
@@ -291,8 +291,8 @@ jour), 6 min 50 s pour 49 152 cellules (868 itérations ; ~13 min avant).
 2. **Transsonique (NACA 0012, M = 0.8)** : C_l à −0.15 % et C_d à −0.4 % (384 × 128) d'une
    référence **lue seulement dans un extrait** (§ 3.5). Chocs vers x = 0.64 (extrados) et 0.34 (intrados),
    comme dans la littérature (≈ 0.6 et ≈ 0.35) ; forme de C_p non comparée point par point.
-   Le résultat dépend de la définition du bord de fuite (ouvert : +4 %) et du seuil du
-   limiteur (`venkat_k` 0.05 : jusqu'à −5 % sur maillage grossier).
+   Le résultat dépend un peu de la définition du bord de fuite (ouvert : +1.3 % sur C_l) ; le
+   seuil du limiteur compte pour 0.15 % au plus (§ 3.5).
 3. **`limiter_freeze`** : un gel avant que la solution soit établie donne une solution
    convergée mais fausse, sans que les résidus le signalent (§ 3.5).
 4. **Pilotage du CFL implicite** calibré sur deux cas (NACA transsonique, plaque plane).
@@ -306,10 +306,11 @@ jour), 6 min 50 s pour 49 152 cellules (868 itérations ; ~13 min avant).
    incompressible est le bon outil.
 7. **Coût** : ~8-9 µs par itération et par cellule en implicite ; au-delà de ~50 000
    cellules, compter plus de 10 minutes par calcul stationnaire.
-8. **Solution stationnaire pas toujours unique avec un seuil de limiteur bas** :
-   `venkat_k = 0.05` (défaut) : implicite et RK3 convergent vers deux solutions distantes
-   de 0.7 % en C_l (NACA 96 × 32) ; avec 0.3 (exemple NACA) ou sans limiteur, une seule
-   solution (§ 3.5). Le défaut n'a pas été changé : les cas à chocs forts (rampe M = 2,
-   Sod) n'ont pas été remesurés avec 0.3.
+8. **Le limiteur dépend un peu des axes** : il agit sur chaque composante de la vitesse
+   séparément. Le même cas tourné de 37°, à convergence (résidus à 1e-8), s'écarte dans une
+   maille isolée de 1.3 % (rampe M = 2, pression) ou de 0.6 % (plaque plane, vitesse), mais
+   de 0.004 % et 0.0002 % en moyenne ; sans limiteur, de 1e-13 et 3e-8. Le seuil par défaut
+   est `venkat_k = 0.05` ; les cas à chocs forts (rampe M = 2, Sod) n'ont pas été mesurés avec
+   0.3, employé pour les profils.
 9. **Couverture de la validation** : pas de cas visqueux avec choc (interaction choc /
    couche limite), un seul cas instationnaire (Sod).

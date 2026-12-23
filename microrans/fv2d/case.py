@@ -206,6 +206,8 @@ def build_solver(cfg: dict, base_dir=".", verbose=False, mesh=None):
                   + (f" ; variables absentes (valeurs amont) : {ri['ignored']}"
                      if ri["ignored"] else ""))
         return solver
+    if solver.model_name == "ke" and cfg.get("solver", {}).get("mode", "steady") == "steady":
+        solver.turbulent_start()
     amp = init.get("perturbation", 0.0)
     if amp:
         # tourbillon gaussien dans le sillage pour déclencher une instabilité (lâcher) ;
@@ -426,6 +428,15 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
         save_checkpoint(solver, ckpt, hist)
         summary["checkpoint"] = str(ckpt)
     solver.to_cpu()                     # post-traitement sur CPU (no-op si déjà CPU)
+    if solver.model.variables and solver.model_name != "sst_gamma":
+        ratio = float(solver.nut.max()) / solver.nu
+        summary["nut_ratio_max"] = ratio
+        if ratio < 1.0:
+            summary.setdefault("warnings", []).append(
+                f"turbulence éteinte : ν_t / ν ≤ {ratio:.2g} dans tout le domaine, le résultat est "
+                "celui d'un écoulement laminaire malgré le modèle de turbulence. Normal à petit "
+                "nombre de Reynolds ; sinon, repartir d'une turbulence plus forte ([turbulence] "
+                "intensity et viscosity_ratio, par exemple 0.01 et 50).")
     for name, f in solver.forces(force_patches).items():
         summary.setdefault(name, {}).update(
             Cd=float(f["total"] @ ed * kF), Cl=0.0 if axi else float(f["total"] @ el * kF),

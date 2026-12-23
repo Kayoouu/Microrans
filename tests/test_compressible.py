@@ -325,13 +325,13 @@ def test_monitor_tol_follows_slow_explicit_convergence():
     """monitor_tol en RK3 : la fenêtre fixe de 200 itérations, comparée à ses deux bouts,
     annonçait « convergé (efforts stabilisés) » à 1 100 itérations avec C_l à −2.5 % et C_d
     à −3.1 % (48 × 16, M = 0.7, α = 4°, monitor_tol = 1e-3 ; maillage d'avant C36). Référence :
-    résidus à 1e-10 en implicite, 1e-9 en RK3 (même solution à 1e-7 près)."""
+    résidus à 1e-10 en implicite (remesurée après C37)."""
     S = _naca(48, 16, 0.7, 4.0, steady_scheme="rk3", cfl=2.0, tol=1e-30, monitor_tol=1e-3,
               max_iter=6000)
     assert S.run_steady() and S.converged == "forces"
     cd, cl = _cd_cl(S)
-    assert cl == pytest.approx(0.645618, rel=2e-3)
-    assert cd == pytest.approx(0.0309442, rel=2e-3)
+    assert cl == pytest.approx(0.643624, rel=2e-3)
+    assert cd == pytest.approx(0.0320709, rel=2e-3)
 
 
 def test_no_stop_during_first_order_phase():

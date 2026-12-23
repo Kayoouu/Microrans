@@ -81,23 +81,19 @@ poursuivre (--continue, ou « Continuer le calcul précédent ») ; qualité du 
 « Maillage » en tête du calcul) ; conditions aux limites ; sous-relaxations plus faibles.
 ```
 
-Les pistes ont été essayées sur `mesh_naca_multi` : profil à volet, 17 880 triangles,
-laminaire Re = 100. Ce cas est l'exemple de maillage `mesh_naca_multi.toml`, complété par
-ν = 0.01, une entrée U = (1, 0), une sortie, des symétries haut et bas et deux parois.
+Causes les plus fréquentes : une condition aux limites manquante ou inversée, un maillage très
+déformé, un départ trop loin de la solution. Avec `algorithm = "auto"` (défaut), un solveur
+couplé qui diverge est déjà relancé avec SIMPLEC, sans rien demander. Si le message apparaît quand
+même, partir du schéma `upwind`, plus stable, puis revenir à `linearUpwind` et continuer.
 
-| Essai | Résultat mesuré |
-|---|---|
-| `linearUpwind` (défaut) | diverge à l'itération 28 |
-| `linearUpwindLimited` | diverge à l'itération 40 |
-| `relax_U = 0.5`, ou pseudo-transitoire (`pseudo_cfl`) | divergent aussi |
-| `upwind` seul | ne diverge pas ; Cl = 0.665 après 400 itérations, non convergé |
-| `upwind` 400 itérations, puis `linearUpwind` en continuant | ne diverge pas ; Cl = 0.755 ; résidus en baisse régulière (3.5·10⁻⁵ à 800 itérations) |
+**Ne pas garder le résultat en `upwind`** : il est moins précis. Mesuré sur un profil à volet
+(`mesh_naca_multi.toml` complété par Re = 100, une entrée, une sortie et deux parois ; 24 382
+mailles), convergé dans les deux cas en 39 itérations :
 
-Ce qu'il faut retenir :
-- Le résultat en `upwind` seul n'est pas un résultat final : Cl diffère de 12 % de celui
-  obtenu en `linearUpwind`. `upwind` sert à passer le démarrage.
-- Sur ce maillage, la ligne de qualité affichait déjà le problème :
-  `ATTENTION : asymétrie max 19.25 > 4`.
+| Convection de U | C_l du profil | C_d du profil |
+|---|---|---|
+| `linearUpwind` (défaut) | 0.753 | 0.426 |
+| `upwind` | 0.790 (+4.8 %) | 0.455 (+7.0 %) |
 
 **Procédure en ligne de commande** :
 
@@ -252,6 +248,24 @@ Où lire y⁺ :
 
 Dans les exemples fournis, y⁺ max vaut au plus 1.8 en traitement résolu, et 143 avec lois
 de paroi.
+
+### « Turbulence éteinte »
+
+```
+ATTENTION : turbulence éteinte : ν_t / ν ≤ 0.02 dans tout le domaine, le résultat est celui
+d'un écoulement laminaire malgré le modèle de turbulence. Normal à petit nombre de Reynolds …
+```
+
+Le modèle de turbulence est actif, mais la viscosité turbulente reste partout inférieure à la
+viscosité du fluide : le calcul a donné un écoulement **laminaire**. C'est normal si le Reynolds
+est bas. Sinon le frottement est faux : plaque plane, Re = 5e6, k-ε, 960 mailles : C_d = 0.0008
+au lieu de 0.0066, « Convergé » (cas corrigé le 23 décembre 2026 ; il partait d'un champ peu
+turbulent).
+
+À faire : vérifier `nu` et les unités (Reynolds = vitesse × longueur / `nu`) ; augmenter la
+turbulence d'entrée (`[turbulence] intensity = 0.01`, `viscosity_ratio = 50`) ; préférer SA ou
+SST à k-ε. Le rapport maximal est dans `summary.json`, clé `nut_ratio_max`. Pas de message pour
+`sst_gamma` : un écoulement laminaire y est un résultat normal.
 
 ### Écoulement réellement instationnaire calculé en stationnaire
 

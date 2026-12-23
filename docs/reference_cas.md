@@ -428,7 +428,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `fmg_levels` | démarrage multigrille : niveaux grossiers (défaut 0) |  |  | incompressible seulement |
 | `fmg_tol` | démarrage multigrille : tolérance des niveaux grossiers |  |  | incompressible seulement |
 | `forces_check` | arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; compressible : le dernier quart des itérations ; défaut 1e-4 ; 0 : désactivé) | 0.0001 | 0.0001 |  |
-| `gradient` | auto (défaut) \| gauss \| least_squares ; auto : moindres carrés et valeurs ramenées au centre des faces si le maillage 3D contient des tétraèdres ou des pyramides, Green-Gauss sinon (docs/maillage_3d_gmsh.md) | `auto` |  | incompressible seulement |
+| `gradient` | auto (défaut) \| gauss \| corrected ; auto : Green-Gauss, corrigé de l'asymétrie du maillage là où il se trompe de plus de 1 à 3 % sur un champ linéaire (triangles, hybride, tétraèdres, bord de fuite des profils en O…) ; Green-Gauss simple partout sur un maillage régulier | `auto` | `auto` |  |
 | `implicit_jacobian` | roe \| rusanov |  | `roe` | compressible seulement |
 | `limiter` | venkatakrishnan (défaut) \| barth_jespersen \| none |  | `venkatakrishnan` | compressible seulement |
 | `limiter_freeze` | limiteur gelé après N itérations (défaut 0 : jamais) |  | 0 | compressible seulement |

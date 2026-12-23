@@ -127,5 +127,26 @@ def test_cgrid_turbulence_converges(tmp_path):
     c["solver"].update(algorithm="coupled", max_iter=150, tol=1e-8)
     s = run_case(c, out_dir=tmp_path, verbose=False, plot=False)
     assert s["converged"] and s["iterations"] < 120, s["iterations"]
-    assert s["airfoil"]["Cl"] == pytest.approx(0.41100, abs=2e-4)
-    assert s["airfoil"]["Cd"] == pytest.approx(0.015393, abs=2e-5)
+    # C37 (gradient corrigé) : 0.41530 et 0.015870 ; avant 0.41100 et 0.015393 (256 mailles sur le
+    # profil : C_l = 0.425, C_d = 0.0119)
+    assert s["airfoil"]["Cl"] == pytest.approx(0.41530, abs=2e-4)
+    assert s["airfoil"]["Cd"] == pytest.approx(0.015870, abs=2e-5)
+
+
+def test_coupled_converges_with_a_far_boundary(tmp_path):
+    """C38 : champ lointain à 100 cordes. Sans la part de la source explicite dans la borne de
+    relaxation (SOURCE_RATE), ν̃ s'emballe derrière le bord de fuite : divergence à la 20e
+    itération (128 mailles : 28e, 11e à 300 cordes, 20e à α = 14°)."""
+    import copy
+
+    from microrans.cli import examples_dir
+    from microrans.fv2d.case import run_case
+    from microrans.mesh2d.builder import load_config
+    c = copy.deepcopy(load_config(examples_dir() / "naca0012_sa.toml"))
+    c["mesh"].update(type="cgrid", n_around=96, n_radial=50, n_wake=24, farfield_radius=100.0,
+                     first_height=2e-5 * 128 / 96)
+    c["solver"].pop("monitor_tol", None)
+    c["solver"].update(algorithm="coupled", max_iter=150, tol=1e-7)
+    s = run_case(c, out_dir=tmp_path, verbose=False, plot=False)
+    assert s["converged"] and s["iterations"] < 100, s["iterations"]
+    assert s["airfoil"]["Cl"] == pytest.approx(0.43037, abs=2e-4)

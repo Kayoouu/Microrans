@@ -33,8 +33,9 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [x] S1d **C36, éventail du bord de fuite** (résultat faux silencieux) : maillage en O et couches
       hybrides ; O et C s'accordent (0.2 à 0.3 %) ; transsonique : C_l 0.3524 (réf. 0.3529) ;
       chiffres du README remesurés. Reste : GCI du NACA en 4 niveaux si machine calme.
-- [ ] S1e Campagne `tools/audit/c18_invariances.py` (translation, rotation, miroir, échelle,
-      vitesse) : écrite, à lancer sur tous les cas ; SIMPLEC : comparer à convergence.
+- [x] S1e Campagne `tools/audit/c18_invariances.py` (translation, rotation, miroir, échelle,
+      vitesse) : tous les cas faits le 23 (a trouvé C39 et C41 ;
+      variantes inverses comprises, 5 cas : ≤ 1.2e-6 ; T3A, URANS : ≤ 1.6e-5). Fini.
 - [x] S2 Critères d'arrêt : compressible (C30), `--continue` (C31), sauvegarde auto (C32), U21.
 - [x] S2a Profils et sondes (C28, agent B) : points intérieurs perdus, valeurs sur les faces.
 - [x] S2b Gradient axisymétrique dans le plan méridien (C29) : sphère 5 fois plus précise.
@@ -47,11 +48,11 @@ Plan (ordre ; cocher au fur et à mesure) :
       en cours) → décision de l'utilisateur (question posée le 22).
 - [ ] S6 Audit 4 complet (jalon A : 0 résultat faux silencieux).
 - [x] S7 Jalon B : import de maillage 3D Gmsh (agent E, intégré le 23) ; `docs/maillage_3d_gmsh.md`.
-- [ ] S7b **C37, gradient 2D sur triangles** : Green-Gauss sans correction d'asymétrie : erreur
-      d'ordre 0 de 17 % en moyenne (≤ 0.5 % en O et en rectangle) ; cylindre Re 40, triangles :
-      C_d 1.567 → 1.632 → 1.647 en raffinant (moindres carrés : 1.549 → 1.545). Couplé rendu
-      compatible (correction différée) ; reste : critère géométrique pour « auto », hybride,
-      turbulent, compressible, coût, tests, docs.
+- [x] S7b **C37**, gradient faux sur triangles, hybride, tétraèdres : Green-Gauss corrigé de
+      l'asymétrie, localement. Trouvés en le vérifiant : C38 (couplé + SA, maillage en C), C39 (k-ε
+      laminaire selon les unités), C40 (k-ω et k-ε divergents sur un profil). Reste : k-ε avec
+      SIMPLEC sur profil ; compressible Green-Gauss, NACA O 96 × 32, M = 0.7, α = 4° : pas convergé
+      en 1 000 it, avec ou sans correction (antérieur).
 - [ ] S8 Bilan du sprint, exécutables, docs.
 
 ## À faire

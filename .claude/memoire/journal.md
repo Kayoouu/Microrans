@@ -3,6 +3,74 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint : C38 à C41, quatre défauts trouvés en vérifiant C37
+
+- **C38** (introduit par C26, la veille) : couplé + SA divergeait sur maillage en C à R = 100 et
+  300 cordes, et à 14°. Bissection par commits (`git archive` de 7 révisions) : 0e023a3 diverge à
+  la 51e itération, b90354d à la 28e. Cause : c_b2|∇ν̃|² explicite, quadratique, sans frein depuis
+  la relaxation locale. `SOURCE_RATE = 0.2` pour ν̃ seulement ; sur k et ω il fait diverger k-ω.
+- **C39** : k-ε Launder-Sharma, deux solutions stationnaires ; les planchers 1e-14 (dimensionnés)
+  décidaient. Planchers à l'échelle, départ turbulent, avertissement « turbulence éteinte ».
+  Départ ν_t/ν = 50 : le couplé échoue sur la plaque de l'exemple ; 10 marche sur les 4 cas.
+- **C40** : ω et ε négatifs près des parois. Essais sur 5 maillages (O 64 / 96 / 128, C 64 / 96) :
+  part négative du second membre passée dans la diagonale (Patankar) : k-ω couplé converge,
+  SIMPLEC et k-ε non ; correction bornée à 0.5 ou 0.33 : 3 à 4 maillages sur 5 selon la valeur ;
+  sans correction d'asymétrie sur ω : pire. Retenu : correction bornée à 0.5 ET portée par le
+  coefficient de la face (toujours ≥ 0) : k-ω 5 sur 5. k-ε : 3 sur 5 (les deux
+  en C : pas convergés après 700 itérations ; C_l à 5e-4 et C_d à 3e-3 près, en relatif, des essais
+  convergés avec une borne de 0.33) ; SIMPLEC, O 128 : k-ω 647 it, k-ε pas convergé en 800.
+- Un test peut cesser de protéger : celui de C38 (R = 300, 64 mailles) passait sans C38 une fois
+  C37 et C40 faits ; remplacé par R = 100, 96 mailles (diverge à la 20e itération sans C38).
+- **C41** : j'avais écrit C39 « corrigé » sur la foi d'un test à 960 mailles ; la campagne
+  d'invariances sur l'exemple entier (7 168) donnait encore 0.18 d'écart à U = 100 : couplé
+  divergent, repli sur SIMPLEC. Norme du résidu GMRES = U²·L + U·L. Système mis à l'échelle par
+  `U_ref` ; par `u_scale` (max |U|, variable) la plaque k-ε diverge même à U = 1 : le couplé k-ε
+  est à la limite de la stabilité au départ.
+- Méthode : c'est en écrivant « k-ω diverge sur le NACA » dans les limites que j'ai vu qu'il
+  convergeait deux commits plus tôt. Un défaut à documenter se cherche d'abord dans l'historique.
+
+## 2026-12-23 — Sprint, S7b : gradient faux sur triangles et en hybride (C37)
+
+- Green-Gauss prend la valeur d'une face là où la droite des centres la coupe : erreur d'ordre 0
+  sur maillage irrégulier (champ linéaire : 17 à 35 % en moyenne ; O-grid d'un cercle et
+  rectangles ≤ 0.1 %). Cylindre Re 40, triangles : C_d 1.567 → 1.662 en raffinant ; corrigé
+  1.548 à 1.552.
+- Essais : moindres carrés partout (ajoutés le même jour pour les tétraèdres) : diverge à la 9e
+  itération sur un NACA hybride (couches étirées), et à la 210e sur le cylindre hybride ; mélange
+  moindres carrés / Green-Gauss : idem. Retenu : Green-Gauss + valeur ramenée au centre de la
+  face, système linéaire résolu par Jacobi par blocs, 1 à 5 passes choisies pour < 0.1 % sur un
+  champ linéaire. Sur tétraèdres : 15 % moins précis que les moindres carrés en vitesse (canal),
+  mais un seul algorithme, qui marche avec le couplé, l'axisymétrique et le compressible.
+- Piège 1 : la correction faisait diverger le NACA en O à 64 mailles (12e itération) : au bord de
+  fuite le point d'interpolation sort de la face (jusqu'à 15 épaisseurs de maille). Décalage borné
+  à la demi-largeur de la face.
+- Piège 2 : la clé `gradient` n'était pas transmise au solveur compressible (`_SETTINGS`) ; vu
+  dans la table de référence générée (« incompressible seulement »), pas par les tests.
+- Piège 3 (de méthode) : j'ai d'abord « confirmé » le C_d des triangles par une valeur du README
+  venue d'un autre domaine (coïncidence). Arbitre refait : quadrilatères multi-blocs dans le même
+  domaine, 2.1718 / 2.1700 / 2.1697 ; triangles 2.217 → 2.177, hybride 2.214 → 2.168. L'accord
+  2.217 / 2.214 du README avait servi de validation croisée : même erreur des deux côtés.
+- Piège 4, trouvé en remesurant les chiffres publiés, juste avant la poussée : corriger PARTOUT
+  dégrade les maillages réguliers courbes. NACA 0012 à 10°, maillage en C de 128 / 192 / 256 /
+  360 mailles : C_d 0.01125 / 0.01106 / 0.01142 / 0.01182, contre 0.01325 / 0.01230 / 0.01222 en
+  Green-Gauss (même limite, ~0.0122) ; traînée parasite d'Euler à M = 0.5 : +17 à +43 %. Autour
+  d'une paroi courbe l'asymétrie vient de la courbure des lignes et décroît comme h² (bord
+  d'attaque : 2.5 / 0.6 / 0.35 % à 96 / 192 / 256 mailles) ; dans une couche limite, G·r fausse une
+  moyenne déjà juste. Ablation : c'est le décalage des débits qui agit. Terme de courbure
+  ⅛(G_P − G_N)·d essayé sur une couche limite courbe analytique : gradient meilleur dès 24 mailles
+  sur le demi-cercle, mais valeur aux faces 2 à 40 fois plus fausse ; abandonné.
+  Retenu : correction LOCALE, nulle sous 1 % d'erreur de Green-Gauss, entière au-delà de 3 % ;
+  mêmes gains sur triangles et hybride, profils réguliers au moins aussi bons qu'avant.
+- Piège 5 : k-ε divergeait à la 5e itération sur tétraèdres (la version publiée le matin
+  convergeait) : correction non orthogonale de k, ε, ω. Bornée d'abord en 3D seulement, puis
+  traitée partout par C40.
+- Au moins une passe : sinon, 6 mailles du bord de fuite gardaient 10 à 38 % d'erreur (O 384 × 128).
+- « auto » : corrigé si une cellule au moins se trompe de plus de 3 % (une règle sur la moyenne
+  ratait quelques mailles tordues dans un grand maillage régulier).
+- Compressible : même opérateur ; tourbillon d'Euler sur triangles gradués : erreur −14 à −62 %.
+- S1e, fin : le compressible tourné de 37° s'écarte de 1.3 % (une maille) : limiteur appliqué
+  composante par composante ; 1e-14 sans limiteur ; moyenne 4e-5. Documenté, pas corrigé.
+
 ## 2026-12-23 — Sprint, S7 : import de maillages 3D Gmsh (agent E, relu et fusionné)
 
 - Lecture MSH 2.2 / 4.1 / 4.2, texte et binaire ; tétraèdres, pyramides, prismes, hexaèdres ;

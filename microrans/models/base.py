@@ -41,6 +41,8 @@ class TurbulenceModel(ABC):
     name: str = "base"
     label: str = "base"
     variables: tuple[str, ...] = ()
+    # valeurs plancher pour U = 1 et ν = 1e-6 (2D / 3D : ramenées au cas par scaled_floors ;
+    # 1D : telles quelles, u_τ = 1)
     floors: dict[str, float] = {}
     # variables à gradient nul aux parois (au lieu de la valeur `wall_value` imposée)
     wall_zero_gradient: tuple[str, ...] = ()
@@ -76,6 +78,18 @@ class TurbulenceModel(ABC):
                           viscosity_ratio: float = 0.1, length: float = 1.0) -> dict[str, float]:
         """Valeurs amont (entrée / champ lointain) à partir de I = u'/U et ν_t/ν."""
         return {}
+
+    def scaled_floors(self, velocity: float) -> dict[str, float]:
+        """Planchers dans les unités du cas : k ∝ U², ω ∝ U²/ν, ε ∝ U⁴/ν (échelles connues sans
+        longueur de référence). En valeur absolue, leur rapport dépendait des unités et
+        choisissait la solution : k-ε, plaque plane, Re = 5e6 : turbulente à U = 1 m/s,
+        laminaire à U = 100 m/s (C39)."""
+        U2 = float(velocity) ** 2
+        if U2 <= 0.0:
+            return dict(self.floors)
+        rate = 1e-6 * U2 / self.nu
+        unit = {"k": U2, "omega": rate, "eps": U2 * rate}
+        return {name: v * unit.get(name, 1.0) for name, v in self.floors.items()}
 
     # -- utilitaires -------------------------------------------------------------
     def wall_value(self, name: str, d1) -> np.ndarray:

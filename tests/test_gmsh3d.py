@@ -273,16 +273,16 @@ def _errors(m, gradient="auto"):
 
 
 @pytest.mark.parametrize("famille,grad_fin,lap_fin", [
-    (lambda n: kuhn(n, jit=0.2), 0.042, 1.5e-3), (pyramides, 0.040, 2.5e-3)],
+    (lambda n: kuhn(n, jit=0.2), 0.076, 1.7e-3), (pyramides, 0.053, 2.5e-3)],
     ids=["tétraèdres", "pyramides"])
 def test_gradient_order1_and_laplacian_order2(famille, grad_fin, lap_fin):
-    """Mesuré (n = 4, 8) : tétraèdres déformés, gradient ordre 0.96 (3.99 % à n = 8), laplacien
-    1.65 (1.38e-3) ; pyramides 1.06 (3.83 %) et 1.91 (2.39e-3). Avant (Green-Gauss) : gradient
+    """Mesuré (n = 4, 8) : tétraèdres déformés, gradient ordre 0.89 (7.3 % à n = 8), laplacien
+    1.61 (1.59e-3) ; pyramides 0.99 (5.1 %) et 1.91 (2.39e-3). Avant (Green-Gauss) : gradient
     faux de 61 et 62 % aux deux finesses, laplacien en tétraèdres 2.8e-2 (ordre 0.7)."""
     a, b = _errors(famille(4)), _errors(famille(8))
-    assert max(a[0], b[0]) < 1e-13                          # champ linéaire : exact
-    assert np.log2(a[1] / b[1]) > 0.9 and b[1] < grad_fin
-    assert np.log2(a[2] / b[2]) > 1.6 and b[2] < lap_fin
+    assert max(a[0], b[0]) < 1e-3                           # champ linéaire (6.3e-4)
+    assert np.log2(a[1] / b[1]) > 0.85 and b[1] < grad_fin
+    assert np.log2(a[2] / b[2]) > 1.55 and b[2] < lap_fin
 
 
 def test_green_gauss_wrong_at_any_refinement_on_tets_and_pyramids():
@@ -292,12 +292,12 @@ def test_green_gauss_wrong_at_any_refinement_on_tets_and_pyramids():
         assert min(e) > low and e[1] > 0.9 * e[0]
 
 
-def test_default_gradient_by_cell_type():
+def test_default_gradient_by_mesh_skewness():
     assert FVM(box_mesh(0, 1, 0, 1, 0, 1, 3, 3, 3)).skew is None
     assert FVM(pyramides(2)).skew is not None and FVM(kuhn(2)).skew is not None
     assert FVM(kuhn(2), gradient="gauss").skew is None
-    with pytest.raises(ValueError, match="least_squares"):
-        FVM(kuhn(2), gradient="gradient")
+    with pytest.raises(ValueError, match="corrected"):
+        FVM(kuhn(2), gradient="least_squares")
 
 
 def test_momentum_pressure_gradient_is_conservative():
@@ -307,8 +307,11 @@ def test_momentum_pressure_gradient_is_conservative():
     p, pb = _exact(m.cell_centers), _exact(m.face_centers[f.ni:])
     total = np.sum(f.V[:, None] * f.grad_p(p, pb), axis=0)
     assert total == pytest.approx(np.sum(pb[:, None] * f.Sb, axis=0), rel=1e-12)
-    assert _l2(f.grad_p(1 + m.cell_centers @ [1, 2, 3], 1 + m.face_centers[f.ni:] @ [1, 2, 3])
-               - [1, 2, 3], f.V) < 1e-13
+    lin = 1 + m.cell_centers @ [1, 2, 3], 1 + m.face_centers[f.ni:] @ [1, 2, 3]
+    assert _l2(f.grad_p(*lin) - [1, 2, 3], f.V) < 1e-3 * 14 ** 0.5
+    f.skew.passes = 60                                     # correction menée à convergence
+    assert _l2(f.grad_p(*lin) - [1, 2, 3], f.V) < 1e-13
+    assert _l2(f.grad(*lin) - [1, 2, 3], f.V) < 1e-13
 
 
 # ---------------------------------------------------------------- écoulement connu
@@ -330,11 +333,11 @@ def _canal(m, Re=20.0, **reglages):
 
 
 @pytest.mark.parametrize("famille,err,gain", [
-    (lambda: kuhn(6, (1.5, 1, 1 / 3), 9, 0.15), 0.020, 2.0),
+    (lambda: kuhn(6, (1.5, 1, 1 / 3), 9, 0.15), 0.010, 4.0),
     (lambda: pyramides(6, (1.5, 1, 1 / 3), 9), 0.010, 1.6)], ids=["tétraèdres", "pyramides"])
 def test_poiseuille_on_tets_and_pyramids(famille, err, gain):
-    """Mesuré, 648 cellules, Re = 20 : erreur de vitesse 1.76 % en tétraèdres (3.93 % avant,
-    avec Green-Gauss), 0.89 % en pyramides (1.60 %)."""
+    """Mesuré, 648 cellules, Re = 20 : erreur de vitesse 0.85 % en tétraèdres (3.93 % avant,
+    avec Green-Gauss), 0.92 % en pyramides (1.60 %)."""
     m = famille()
     e, dp, s = _canal(m)
     assert e < err and abs(dp) < 0.025
@@ -352,9 +355,9 @@ def test_uniform_flow_kept_exactly_on_tets():
 
 
 @pytest.mark.parametrize("D", [0.0, 1e-3])
-def test_linear_scalar_exact_on_tets(D):
-    """Champ linéaire (c = y) porté par un courant uniforme : exact, sortie comprise. Sans la
-    valeur au centre des faces de sortie : erreur 0.039 (D = 0)."""
+def test_linear_scalar_on_tets(D):
+    """Champ linéaire (c = y) porté par un courant uniforme : juste à 1e-4 près (5e-5 mesuré),
+    sortie comprise. Sans la valeur au centre des faces de sortie : erreur 0.039 (D = 0)."""
     m = kuhn(4, (1.0, 1.0, 0.5), jit=0.15)
     U = [1.0, 0.0, 0.0]
     w = {"type": "wall", "U": U, "scalars": {"c": "y"}}
@@ -365,13 +368,13 @@ def test_linear_scalar_exact_on_tets(D):
                  scalars={"c": {"diffusivity": D, "scheme": "linearUpwind"}},
                  settings=Settings(max_iter=120, tol=1e-14))
     s.run_steady()
-    assert np.abs(s.scalars["c"] - m.cell_centers[:, 1]).max() < 1e-9
+    assert np.abs(s.scalars["c"] - m.cell_centers[:, 1]).max() < 1e-4
     # bilan du scalaire : somme des flux aux frontières nulle
     f = s.scalar_fluxes("c")
     assert sum(v["flux"] for v in f.values() if isinstance(v, dict)) == pytest.approx(0, abs=1e-9)
 
 
-def test_conduction_exact_on_tets():
+def test_conduction_on_tets():
     """Plaque chauffée (T = 0 en bas, 1 en haut, côtés adiabatiques), fluide au repos : T = y."""
     m = kuhn(4, (1.0, 1.0, 0.5), jit=0.15)
     bc = {k: {"type": "wall"} for k in ("x0", "x1", "z0", "z1")}
@@ -379,7 +382,19 @@ def test_conduction_exact_on_tets():
     s = Solver2D(m, 0.05, bc, energy={"Pr": 0.7, "beta": 0.0},
                  settings=Settings(max_iter=250, tol=1e-14))
     s.run_steady()
-    assert np.abs(s.T - m.cell_centers[:, 1]).max() < 1e-8
+    assert np.abs(s.T - m.cell_centers[:, 1]).max() < 3e-4       # mesuré : 2.0e-4
+
+
+@pytest.mark.parametrize("modele", ["ke", "kw"])
+def test_turbulence_models_converge_on_tets(modele):
+    """Correction non orthogonale bornée pour k, ε et ω en 3D : sans borne, k-ε divergeait à la 5e
+    itération et k-ω oscillait sans converger en 400."""
+    w, s = {"type": "wall"}, {"type": "symmetry"}
+    bc = {"x0": {"type": "inlet", "U": ["6*y*(1-y)", 0.0, 0.0]}, "x1": {"type": "outlet", "p": 0.0},
+          "y0": w, "y1": w, "z0": s, "z1": s}
+    a = Solver2D(kuhn(6, (1.5, 1.0, 1 / 3), 9, 0.15), 1 / 2000, bc, model=modele,
+                 initial_U=(1.0, 0, 0), settings=Settings(max_iter=300, tol=1e-6))
+    assert a.run_steady() and np.abs(a.U).max() < 2.0
 
 
 @pytest.mark.parametrize("schema,dt", [("euler", 0.05), ("backward", 0.05), ("rk3", 0.01)])
@@ -398,15 +413,6 @@ def test_unsteady_on_tets_reaches_the_steady_solution(schema, dt):
     # plans de symétrie : aucun débit à travers
     for k in ("z0", "z1"):
         assert np.abs(a.F_b[a.patch_slices[k]]).max() < 1e-15
-
-
-def test_coupled_and_axisymmetric_refused_with_least_squares():
-    m = kuhn(2)
-    bc = {k: {"type": "wall"} for k in ("x0", "x1", "y0", "y1", "z0", "z1")}
-    with pytest.raises(ValueError, match="coupled"):
-        Solver2D(m, 0.1, bc, settings=Settings(algorithm="coupled"))
-    with pytest.raises(ValueError, match="axisymétrique"):
-        FVM(read_mesh(D / "plan_42_binaire.msh"), gradient="least_squares", axisymmetric=True)
 
 
 @pytest.mark.parametrize("autre", ["fakegpu", "numba"])
@@ -532,14 +538,14 @@ def test_z_slice_of_a_mesh_without_layers():
 
 
 def test_example_tube_against_hagen_poiseuille(tmp_path):
-    """dp/dx = −32 ν U/D² : +1.7 % sur 1 599 tétraèdres (+22 % avec Green-Gauss)."""
+    """dp/dx = −32 ν U/D² : −2.2 % sur 1 599 tétraèdres (+22 % avec Green-Gauss)."""
     from microrans.cli import examples_dir, main
     from microrans.mesh2d.builder import load_config
     r = tmp_path / "r"
     assert main(["run2d", "tube_gmsh_3d", "-o", str(r), "--no-plot", "-q"]) == 0
     a = np.genfromtxt(r / "line_axe.csv", delimiter=",", names=True)
     i = (a["x"] > 0.5) & (a["x"] < 1.6)
-    assert np.polyfit(a["x"][i], a["p"][i], 1)[0] == pytest.approx(-0.64, rel=0.02)
+    assert np.polyfit(a["x"][i], a["p"][i], 1)[0] == pytest.approx(-0.64, rel=0.03)
     # copie de l'exemple : maillage et géométrie suivent
     assert main(["examples", "tube_gmsh_3d", "-o", str(tmp_path / "copie")]) == 0
     assert sorted(f.suffix for f in (tmp_path / "copie").iterdir()) == [".geo", ".msh", ".toml"]

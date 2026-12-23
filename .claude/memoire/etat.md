@@ -8,7 +8,11 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : S7 import Gmsh 3D ; S1d éventail du bord de fuite
+- Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : C37 gradient corrigé (triangles,
+  hybride, tétraèdres ; local, `gradient = "auto"`) ; C38 couplé + SA (`SOURCE_RATE`) ; C39 k-ε
+  laminaire selon les unités ; C40 k, ε, ω positifs (`FVM.assemble(monotone=True)`) ; C41 système
+  couplé sans dimension ; S7 import
+  Gmsh 3D ; S1d éventail du bord de fuite
   (C36 : maillages en O et hybride) ; S1c mailleur (C33 à C35,
   `surface_angle`) ; S1b `algorithm = "auto"` ; S2 critères d'arrêt (C30 à C32) ; S2b gradient
   axisymétrique (C29) ; S2a profils et sondes (C28).
@@ -28,10 +32,9 @@
   orthogonal** (16) : défaut `nonorth_limit = 1`, plus de plateau des résidus (pseudo_cfl :
   garder 0.5) ; **G1 / C24** (14-15) : Rhie-Chow sur la diagonale physique, SIMPLE =
   couplé ; audit 3 partie 1 (13) ; maillage en C, GCI, F1 à F4, audit 2 : `journal.md`.
-- Exécutables de 8fd2a86 (C36, avant l'import Gmsh) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51216436171 (Windows : artefact 17614925778,
-  Linux : 17613003372 ; expirent le 2027-03-23) ; tests verts :
-  https://github.com/Kayoouu/Microrans/actions/runs/51216270063.
+- Exécutables de 2849f11 (import Gmsh, **avant C37 à C40**) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51221314261 (Windows : artefact 17616521374,
+  Linux : 17616836088 ; expirent le 2027-03-23).
 - Suite de tests : 612 (609 réussis, 3 ignorés), 17 min à 3 processus, machine chargée (12 min
   le même jour, moins chargée).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
@@ -115,6 +118,10 @@ calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1
 - Profil en O : 256 mailles autour pour C_d à 0.5 % ; à 128 (exemples), +2.5 %.
 - Transition γ validée seulement sur plaques sans gradient de pression.
 - 3D : pas de mailleur général ; import Gmsh (tétraèdres : ×2 par cellule, turbulence non validée).
+- k-ε autour d'un profil : pas convergé avec SIMPLEC (800 it) ni en maillage en C ; plusieurs
+  solutions voisines (C_d 0.0126 à 0.0135) : déconseillé (README § 8, limite 5).
+- À refaire par l'utilisateur : calculs antérieurs au 23 décembre sur triangles ou en hybride
+  (C37), profils en O (C36), k-ε (C39).
 
 ## Fichiers clés
 

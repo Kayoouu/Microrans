@@ -40,6 +40,10 @@ dans `CLAUDE.md` ; cette page dit comment les appliquer avec les outils `tools/d
    invisible sur les exemples isolés. Comparer un balayage à une **référence menée à
    convergence** (tol 1e-11), pas à un autre balayage : en continuation, l'arrêt sur `tol`
    laisse jusqu'à 2 % d'erreur d'itération (C25 ; chiffres C24 du 15 octobre faussés).
+   Turbulence, gradient ou solveur couplé touchés : `python tools/dev/banc_turbulence.py` en
+   arrière-plan (20 cas, HEAD contre l'arbre) **avant** la poussée ; C26 poussé sans lui avait
+   rendu le couplé divergent (C38), la suite passait.
+   Opérateur changé partout : remesurer d'abord un profil en O et en C (C37).
    Critère d'arrêt choisi sur des historiques enregistrés : le confirmer par le calcul réel
    complet (C25 : un 1er garde-fou bon sur 36 historiques a laissé passer 1.3e-3 à 12°).
    Script de comparaison (avant / après sur tous les exemples) : vérifier d'abord qu'il

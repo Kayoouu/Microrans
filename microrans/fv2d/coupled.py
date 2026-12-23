@@ -200,9 +200,22 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
             rhs[c::3] -= np.bincount(Pb, pbeta * SB, nc)
 
     # --- continuité : Σ flux sortants = 0
-    gradp = fvm.grad(p, s.boundary_p(p))
+    pb = s.boundary_p(p)
+    gradp = fvm.grad(p, pb)
+    gp_cell = gradp                       # gradient de p de l'équation de quantité de mouvement
+    skew_i, skew_b = 0.0, 0.0
+    if fvm.skew is not None:
+        # maillage asymétrique (gradient.py) : écarts entre valeurs au centre des faces et
+        # interpolation linéaire, calculés avec l'itéré précédent (correction différée)
+        gp_cell = fvm.grad_p(p, pb, gradp)
+        dp = (gp_cell - fvm.gauss(p, pa * p[Pb] + pbeta)) * V[:, None]
+        rhs[0::3] -= dp[:, 0]
+        rhs[1::3] -= dp[:, 1]
+        Ub = s.boundary_U(U)
+        skew_i = fvm.skew.flux(U, Ub, Si)
+        skew_b = np.sum((Ub - U[Pb]) * Sb, axis=1)
     # partie explicite des flux internes : (r_AU ∇p)‾·S (+ forces aux faces), non orthogonal
-    E_i = np.sum(fvm.interp(rAU[:, None] * gradp) * Si, axis=1)
+    E_i = np.sum(fvm.interp(rAU[:, None] * gp_cell) * Si, axis=1) + skew_i
     if s._has_force():
         fc, ff = s.cell_force(), s.cell_force(face=True)
         E_i = E_i + np.sum((rA_f[:, None] * ff - fvm.interp(rAU[:, None] * fc)) * Si, axis=1)
@@ -232,7 +245,7 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
             rows.append(3 * Pb + 2)
             cols.append(3 * Pb + c)
             vals.append(np.where(zg, Sb[:, c], 0.0))
-        Fb_const += np.where(zg, rAb * np.sum(gradp[Pb] * Sb, axis=1), 0.0)
+        Fb_const += np.where(zg, rAb * np.sum(gp_cell[Pb] * Sb, axis=1) + skew_b, 0.0)
         if s._has_force():
             fb = np.sum(s._boundary_force() * Sb, axis=1)
             Fb_const += np.where(np.asarray(s.kindP) == 1, rAb * fb, 0.0)
@@ -256,7 +269,16 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
     # jour), normalisé comme « continuity » : Σ|Σ_f F_f| / (U_ref · Σ|S_f|)
     s.residuals_now["p"] = float(np.sum(np.abs(r0[2::3]))) / (
         s.u_scale * fvm.total_area + 1e-300)
-    x = _solve(s, A, rhs, x0, r0)
+    # système sans dimension : lignes de quantité de mouvement divisées par U, inconnue p / U.
+    # Sinon la norme du résidu additionne des U²·L et des U·L : à U = 100 m/s la continuité
+    # était mal résolue, et une plaque plane en k-ε qui convergeait à U = 1 divergeait (C41)
+    u = float(s.U_ref)
+    if u > 0.0 and u != 1.0:
+        row, col = np.tile([1.0 / u, 1.0 / u, 1.0], nc), np.tile([1.0, 1.0, u], nc)
+        A.data *= np.repeat(row, np.diff(A.indptr)) * col[A.indices]
+        x = _solve(s, A, rhs * row, x0 / col, r0 * row) * col
+    else:
+        x = _solve(s, A, rhs, x0, r0)
     X = x.reshape(nc, 3)
     s.U = np.ascontiguousarray(X[:, :2])
     s.p = np.ascontiguousarray(X[:, 2])

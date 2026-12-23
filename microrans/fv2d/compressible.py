@@ -312,6 +312,7 @@ class CompressibleSettings:
     order: int = 2                        # 1 | 2 (MUSCL)
     limiter: str = "venkatakrishnan"      # venkatakrishnan | barth_jespersen | none
     venkat_k: float = 0.05                # seuil de Wang : ε = K (max − min global)
+    gradient: str = "auto"                # auto | gauss | corrected (gradient.py)
     limiter_freeze: int = 0               # > 0 : limiteur gelé après cette itération
     entropy_fix: float = 0.1              # Harten : δ = entropy_fix · c̃ (Roe)
     cfl: float = 0.8
@@ -421,7 +422,7 @@ class CompressibleSolver2D:
         self.gas = gas
         self.fs = freestream
         self.settings = settings or CompressibleSettings()
-        self.fvm = FVM(mesh, "cpu")
+        self.fvm = FVM(mesh, "cpu", gradient=self.settings.gradient)
         self.backend, self.xp = self.fvm.backend, np
         self.axisymmetric = False
         # attributs d'interface communs avec Solver2D (interface graphique, échantillonnage)
@@ -523,10 +524,14 @@ class CompressibleSolver2D:
         self.GxT, self.GyT = ops
 
     def gradient(self, X, Xb):
-        """Gradients de Green-Gauss de k variables : X (k, nc), Xb (k, nb) ->
-        (gx, gy) chacun (k, nc)."""
+        """Gradients de Green-Gauss, corrigés de l'asymétrie du maillage s'il le demande
+        (gradient.py), de k variables : X (k, nc), Xb (k, nb) -> (gx, gy) chacun (k, nc)."""
         ext = np.hstack([X, Xb])
-        return np.asarray(ext @ self.GxT), np.asarray(ext @ self.GyT)
+        gx, gy = np.asarray(ext @ self.GxT), np.asarray(ext @ self.GyT)
+        if self.fvm.skew is not None:
+            for k in range(len(X)):
+                gx[k], gy[k] = self.fvm.skew.correct(np.column_stack([gx[k], gy[k]])).T
+        return gx, gy
 
     def _stencil(self):
         """Pochoir du limiteur : pour chaque cellule, ses voisines par face (cellule ou

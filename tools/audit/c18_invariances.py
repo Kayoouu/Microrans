@@ -10,7 +10,8 @@ toujours près de l'origine, en axes x / y, avec L = 1 et U = 1).
 Nombre d'itérations fixé (tol = 0) : deux calculs équivalents doivent rester à l'arrondi près,
 même non convergés. Écart affiché : max |Δ| / échelle sur toutes les cellules.
 T : translation (1000, 6500) ; R : rotation de 37° ; M : miroir y → −y ; S : longueurs × 1e-3 ;
-V : vitesses × 100 (nombres sans dimension inchangés).
+V : vitesses × 100 ; s et v : longueurs × 1000 et vitesses × 0.01 (nombres sans dimension
+inchangés). Un seuil en valeur absolue peut n'agir que dans un sens.
 
 Écart à nombre d'itérations fixé mais pas à convergence : arrêt des solveurs linéaires à une
 itération près, ou terme explicite (symétrie inclinée du couplé). À convergence (--tol 1e-9),
@@ -37,7 +38,9 @@ TRANSFOS = {"0": (ID, (0, 0), 1.0, 1.0),           # même calcul relancé : bru
             "R": (np.array([[np.cos(TH), -np.sin(TH)], [np.sin(TH), np.cos(TH)]]), (0, 0), 1, 1),
             "M": (np.diag([1.0, -1.0]), (0, 0), 1.0, 1.0),
             "S": (ID, (0, 0), 1e-3, 1.0),
-            "V": (ID, (0, 0), 1.0, 100.0)}
+            "V": (ID, (0, 0), 1.0, 100.0),
+            "s": (ID, (0, 0), 1e3, 1.0),
+            "v": (ID, (0, 0), 1.0, 0.01)}
 
 
 def maillage(m, A, t, s):

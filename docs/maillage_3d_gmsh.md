@@ -158,13 +158,14 @@ Mesuré avec trois finesses (dp/dx : pente de `line_axe.csv` entre x = 0.5 et 1.
 
 | `h` | tétraèdres | dp/dx | écart | vitesse sur l'axe | itérations |
 |---|---|---|---|---|---|
-| 0.17 (fourni) | 1 599 | −0.651 | +1.7 % | 2.057 | 119 |
-| 0.14 | 2 806 | −0.647 | +1.0 % | 1.997 | 161 |
-| 0.10 | 6 965 | −0.639 | −0.2 % | 2.020 | 210 |
+| 0.17 (fourni) | 1 599 | −0.626 | −2.2 % | 1.988 | 119 |
+| 0.14 | 2 806 | −0.644 | +0.7 % | 1.975 | 149 |
+| 0.10 | 6 965 | −0.633 | −1.0 % | 2.036 | 199 |
 
 Une partie de l'écart vient de la forme : le cercle devient un polygone, 1.8 % plus petit que
 le disque pour `h` = 0.17. Les petites valeurs du tableau cachent donc des erreurs qui se
-compensent : l'écart local de vitesse, au même maillage, atteint 0.12 pour une vitesse de 2.
+compensent : l'écart local de vitesse atteint 0.17 au premier maillage et 0.07 au dernier, pour
+une vitesse de 2.
 
 Raffiner deux ou trois fois et comparer est la seule façon de savoir si un maillage suffit.
 Diviser `h` par 2 multiplie le nombre de cellules par 8.
@@ -218,7 +219,7 @@ Physical Surface("sortie") = {s(0)};
 Physical Surface("paroi")  = {s(2)};
 Mesh.MeshSizeMax = 0.17;
 ```
-Ces prismes ne sont pas plus précis ici : 1 500 prismes donnent dp/dx +6.1 %, 7 208 donnent
+Ces prismes ne sont pas plus précis ici : 1 500 prismes donnent dp/dx +5.8 %, 7 208 donnent
 +2.1 %. Leur intérêt est de pouvoir allonger les couches dans le sens de l'écoulement ou les
 serrer près d'une paroi, ce que des tétraèdres réguliers ne permettent pas.
 
@@ -251,19 +252,20 @@ Messages et corrections : [`depannage.md`](depannage.md), § 1.
 
 ## 9. Précision mesurée
 
-Sur tétraèdres et pyramides, le gradient « de Green-Gauss », employé ailleurs, est faux de 41
-à 62 % quel que soit le raffinement. microrans y emploie donc un gradient aux moindres carrés
-et ramène les débits au centre des faces. C'est automatique (`[solver] gradient = "auto"`) dès
-que le maillage 3D contient un tétraèdre ou une pyramide.
+Sur tétraèdres et pyramides, le gradient « de Green-Gauss » simple est faux de 41 à 62 % quel que
+soit le raffinement : il prend la valeur d'une face là où la droite des deux centres la coupe, pas
+en son centre. microrans ramène donc les valeurs et les débits au centre des faces. C'est
+automatique (`[solver] gradient = "auto"`), en 2D aussi (triangles, hybride). Mesures du
+23 décembre 2026.
 
 **Opérateurs**, sur un cube unité, solution exp(x)·sin(2y)·(1 + z²), erreurs L2 relatives sur
 trois finesses, ordre entre les deux plus fines (« avant » : Green-Gauss, `gradient = "gauss"`) :
 
 | Maillage | cellules | gradient avant | gradient | ordre | laplacien avant | laplacien | ordre |
 |---|---|---|---|---|---|---|---|
-| tétraèdres de Gmsh | 679 / 4 545 / 33 291 | 41 / 45 / 45 % | 5.5 / 3.0 / 1.5 % | 1.0 | 1.5e-2 / 7.0e-3 / 3.9e-3 | 4.4e-3 / 1.3e-3 / 3.2e-4 | 2.1 |
-| pyramides (6 par cube) | 750 / 6 000 / 24 576 | 62 / 62 / 62 % | 6.2 / 3.0 / 1.9 % | 1.0 | 5.9e-3 / 1.5e-3 / 6.1e-4 | identique | 2.0 |
-| tétraèdres, pyramides, prismes et hexaèdres de Gmsh | 594 / 3 592 / 24 897 | 41 % | 5.2 / 2.7 / 1.4 % | 1.1 | 1.4e-2 / 6.5e-3 / 3.4e-3 | 4.7e-3 / 1.2e-3 / 3.2e-4 | 2.0 |
+| tétraèdres de Gmsh | 679 / 4 545 / 33 291 | 41 / 45 / 45 % | 9.0 / 4.9 / 2.5 % | 1.0 | 1.5e-2 / 7.0e-3 / 3.9e-3 | 5.1e-3 / 1.5e-3 / 3.7e-4 | 2.1 |
+| pyramides (6 par cube) | 750 / 6 000 / 24 576 | 62 / 62 / 62 % | 8.1 / 4.1 / 2.5 % | 1.0 | 5.9e-3 / 1.5e-3 / 6.1e-4 | identique | 2.0 |
+| tétraèdres, pyramides, prismes et hexaèdres de Gmsh | 594 / 3 592 / 24 897 | 41 % | 8.0 / 4.3 / 2.3 % | 1.0 | 1.4e-2 / 6.5e-3 / 3.4e-3 | 5.4e-3 / 1.4e-3 / 3.7e-4 | 2.0 |
 
 **Écoulement plan de Poiseuille** (pavé 2 × 1 × 0.5, profil exact à l'entrée), erreur L2 sur
 la vitesse :
@@ -272,37 +274,34 @@ la vitesse :
 |---|---|---|---|---|
 | hexaèdres | 216 / 1 728 | 1.5e-2 / 4.0e-3 | 9.4e-3 / 3.1e-3 | 2.0e-3 / 1.6e-3 |
 | hexaèdres | 8 000 | | 1.2e-3 | |
-| tétraèdres de Gmsh | 1 189 / 7 810 / 34 017 | 9.7e-3 / 3.1e-3 / 1.2e-3 | 1.2e-2 / 3.6e-3 / 1.2e-3 | 2.1e-2 / 7.8e-3 / 3.0e-3 |
-| pyramides | 1 296 / 10 368 | 8.3e-3 / 2.1e-3 | 1.1e-2 / 2.7e-3 | 2.0e-2 / 5.5e-3 |
+| tétraèdres de Gmsh | 1 189 / 7 810 / 34 017 | 1.1e-2 / 3.7e-3 / 1.4e-3 | 1.4e-2 / 4.2e-3 / 1.4e-3 | 2.9e-2 / 1.0e-2 / 3.6e-3 |
+| pyramides | 1 296 / 10 368 | 8.6e-3 / 2.2e-3 | 1.0e-2 / 2.7e-3 | 1.7e-2 / 5.1e-3 |
 | tétraèdres, avant | 34 017 | | 1.3e-2 | |
 
-L'ordre mesuré sur la vitesse est de 1.6 à 2.2 en tétraèdres et de 1.8 à 2.0 en pyramides.
+L'ordre mesuré sur la vitesse est de 1.7 à 2.2 en tétraèdres et de 1.7 à 2.0 en pyramides.
 Perte de charge à Re = 100, 34 017
 tétraèdres : −0.4 % (+17 % avant).
 
-**Conduite carrée**, Re = 100, comparée à la série exacte, erreur L2 sur la vitesse : 2.9e-2
-puis 7.8e-3 avec 2 103 puis 15 093 tétraèdres (8.7e-2 puis 3.7e-2 avant) ; 1.8e-2, 7.6e-3 et
+**Conduite carrée**, Re = 100, comparée à la série exacte, erreur L2 sur la vitesse : 3.6e-2
+puis 9.3e-3 avec 2 103 puis 15 093 tétraèdres (8.7e-2 puis 3.7e-2 avant) ; 1.8e-2, 7.6e-3 et
 3.1e-3 avec 432, 3 456 et 16 000 hexaèdres.
 
-**Sphère**, Re = 100 (quart de sphère, domaine de 24 × 8 × 8 diamètres) : C_d 1.080, 1.077 et
-1.081 avec 12 380, 20 825 et 39 448 tétraèdres. La référence est 1.085 (Fornberg 1988) ; le
+**Sphère**, Re = 100 (quart de sphère, domaine de 24 × 8 × 8 diamètres) : C_d 1.089, 1.086 et
+1.087 avec 12 380, 20 825 et 39 448 tétraèdres. La référence est 1.085 (Fornberg 1988) ; le
 calcul axisymétrique de microrans donne 1.090. Avant : 1.168 avec 20 825 tétraèdres. Le calcul
-le plus fin s'est arrêté à 600 itérations (max_iter) sans être déclaré convergé ; repris de là,
-il l'est 2 itérations plus loin, C_d inchangé (1.0812).
+le plus fin s'est arrêté à 600 itérations (max_iter) sans être déclaré convergé.
 
-**Coût** : une itération prend 16 à 17 µs par tétraèdre, contre 8 à 9 µs par hexaèdre (34 000
+**Coût** (mesuré le 22 décembre, avant la correction locale ; à remesurer) : une itération prend 16 à 17 µs par tétraèdre, contre 8 à 9 µs par hexaèdre (34 000
 cellules, laminaire, même machine, essais alternés). À erreur de vitesse égale (1.2e-3,
 Poiseuille, Re = 100), 34 017 tétraèdres demandent 229 s et 8 000 hexaèdres 10.5 s.
 
 La perte de charge est plus fragile que la vitesse quand le maillage est grossier et le
-Reynolds élevé. À Re = 1000, avec 1 189 tétraèdres, dp/dx a le mauvais signe (−127 %) ;
-7 810 : −0.8 % ; 34 017 : +1.7 %. Avec 216 et 1 728 hexaèdres : −22 % et −11 %.
+Reynolds élevé. À Re = 1000, avec 1 189 tétraèdres, dp/dx est 6 fois trop faible (−83 %) ;
+7 810 : −6.6 % ; 34 017 : +1.8 %. Avec 216 et 1 728 hexaèdres : −22 % et −11 %.
 
 Refaire les mesures sur tétraèdres (cube, Poiseuille, sphère) :
 `tools/validation/tetraedres.py`.
 
-Ce qui n'est pas validé sur tétraèdres : la turbulence. Les modèles SA, k-ε et SST tournent
-et convergent sur un petit canal, sans comparaison à une référence. k-ω (Wilcox) n'y converge
-pas avec les réglages par défaut (k oscille) : la correction non orthogonale, sans limite par
-défaut, l'en empêche. `[solver] nonorth_limit = 0.33` suffit (canal de 1 536 tétraèdres,
-Re = 10⁴ : 225 itérations, contre 500 sans converger) ; SST converge sans rien changer (220).
+Ce qui n'est pas validé sur tétraèdres : la turbulence. Les modèles SA, k-ω, SST et k-ε tournent
+et convergent sur un petit canal (648 et 2 700 tétraèdres, Re = 2 000 : 191 à 260 itérations), sans
+comparaison à une référence.

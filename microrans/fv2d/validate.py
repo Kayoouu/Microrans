@@ -338,9 +338,10 @@ _SOLVER_DOC = {
     "n_nonorth": "corrections non orthogonales (défaut 1)",
     "nonorth_limit": "limiteur ψ de la correction non orthogonale (défaut 1 : aucun ; < 1 la borne, "
                      "au prix de résidus bloqués : 0.5 → p vers 1e-4 sur le NACA de l'exemple)",
-    "gradient": "auto (défaut) | gauss | least_squares ; auto : moindres carrés et valeurs "
-                "ramenées au centre des faces si le maillage 3D contient des tétraèdres ou des "
-                "pyramides, Green-Gauss sinon (docs/maillage_3d_gmsh.md)",
+    "gradient": "auto (défaut) | gauss | corrected ; auto : Green-Gauss, corrigé de l'asymétrie "
+                "du maillage là où il se trompe de plus de 1 à 3 % sur un champ linéaire "
+                "(triangles, hybride, tétraèdres, bord de fuite des profils en O…) ; "
+                "Green-Gauss simple partout sur un maillage régulier",
     # communs
     "max_iter": "itérations maximales (stationnaire)",
     "tol": "critère de convergence sur les résidus",
@@ -849,6 +850,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
     V.num("solver", sc, "monitor_tol", gt=0)
     V.num("solver", sc, "monitor_window", ge=1, integer=True)
     V.num("solver", sc, "forces_check", ge=0)
+    V.choice("solver", sc, "gradient", ("auto", "gauss", "corrected"))
     oc = cfg.get("output") if isinstance(cfg.get("output"), dict) else {}
     vf = oc.get("vtk_format", "binary")
     if str(vf).lower() not in ("binary", "ascii"):
@@ -887,7 +889,6 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         for k in ("convection_U", "convection_turb", "convection_T"):
             V.choice("solver", sc, k, ("upwind", "linearUpwind", "linearUpwindLimited"),
                      lower=False)
-        V.choice("solver", sc, "gradient", ("auto", "gauss", "least_squares"))
         from ..linalg import SOLVERS
         for k in ("solver_p", "solver_U", "solver_turb"):
             V.choice("solver", sc, k, tuple(SOLVERS), lower=False)

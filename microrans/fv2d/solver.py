@@ -118,7 +118,8 @@ class Settings:
     # la turbulence mettait des dizaines de milliers d'itérations à traverser le sillage.
     # Ajout borné par V·(taux convectif / relax_turb_cfl + |rot U| / 2.5 + 5 β*·ω en k-ω) : la
     # diffusion, linéaire et implicite, n'est plus freinée. Pas en k-ε : sans gain, et une
-    # borne trop faible relaminarise le canal (mesuré). 0 : sous-relaxation uniforme partout
+    # borne trop faible relaminarise le canal (mesuré). 0 : sous-relaxation uniforme partout.
+    # Spalart-Allmaras : s'y ajoute SOURCE_RATE·S/ν̃, S la source explicite (C38)
     relax_turb_cfl: float = 20.0
     # stationnaire pseudo-transitoire : pas de pseudo-temps global (remplace relax_U/relax_T ;
     # conseillé sur maillages très fins et étirés, voir README)
@@ -183,12 +184,23 @@ class Settings:
     # implicite) ; sans limiteur : résidus à 1e-12, stable sur les 5 cas de
     # tools/validation/nonorth_limiteur.py (jusqu'à 78°).
     nonorth_limit: float = 1.0
-    # gradient : auto | gauss | least_squares ; auto : moindres carrés si le maillage 3D a des
-    # tétraèdres ou des pyramides (Green-Gauss y est faux de 41 à 62 %, même en raffinant :
-    # fv2d/gradient.py), Green-Gauss sinon
+    # gradient : auto | gauss | corrected ; auto : Green-Gauss, corrigé de l'asymétrie du
+    # maillage (fv2d/gradient.py) là où il se trompe de plus de 1 à 3 % sur un champ linéaire
+    # (triangles, hybride, tétraèdres, bord de fuite des profils en O…)
     gradient: str = "auto"
 
 
+# équations dont l'inconnue doit rester positive (FVM.assemble, monotone). La correction non
+# orthogonale explicite rendait ω et ε négatifs près des parois (ils y varient en 1/d²), donc
+# ramenés à leur plancher, et ν_t s'emballait : k-ω et k-ε divergeaient autour du NACA de
+# l'exemple, k-ε sur tétraèdres (C40)
+POSITIVE = ("k", "eps", "omega")
+# relaxation locale, Spalart-Allmaras : part du taux S/ν̃ de la source explicite dans la borne.
+# Une itération ne peut alors multiplier ν̃ que par 1 + 1/0.2 = 6 au plus. Sans elle, c_b2|∇ν̃|²
+# (quadratique, explicite) emballait ν̃ derrière le bord de fuite : maillage en C, couplé,
+# divergence à la 28e itération (R = 100 cordes) ou la 20e (α = 14°). Pas en k-ω ni en SST : k et
+# ω, freinés différemment, faisaient diverger k-ω sur le NACA de l'exemple
+SOURCE_RATE = 0.2
 # algorithm = "auto" : au-delà, SIMPLEC (factorisation LU : ~1 Go à 100 000 cellules)
 AUTO_COUPLED_MAX = 100_000
 
@@ -469,7 +481,7 @@ class Step2D:
         diag, up, lo, rhs = fvm.assemble(s.F_i, s.F_b, gam_i, gam_b, bc, grad_phi=grad,
                                          scheme=scheme, bounded=s.steady, phi=phi,
                                          nonorth_limit=s.settings.nonorth_limit,
-                                         grad_conv=gconv)
+                                         grad_conv=gconv, monotone=name in POSITIVE)
         V = fvm.V
         rhs += xp.asarray(source) * V
         diag += xp.asarray(sink) * V
@@ -479,7 +491,10 @@ class Step2D:
         if self.relax < 1.0:
             extra = (1.0 - self.relax) / self.relax * diag
             if self._bound is not None:
-                extra = xp.minimum(extra, self._bound)
+                bound = self._bound
+                if name == "nu_tilde" and _active(source):
+                    bound = bound + SOURCE_RATE * V * xp.asarray(source) / xp.maximum(phi, 1e-300)
+                extra = xp.minimum(extra, bound)
             rhs += extra * phi
             diag = diag + extra
         if s.wall_function and name == "omega":
@@ -604,10 +619,6 @@ class Solver2D:
         if self.settings.algorithm.upper() == "COUPLED" and self.backend.is_gpu:
             raise ValueError("[solver] algorithm = \"coupled\" : CPU seulement (backend = "
                              "\"cpu\") ; sur carte graphique, utiliser SIMPLEC.")
-        if self.settings.algorithm.upper() == "COUPLED" and fvm.skew is not None:
-            raise ValueError("[solver] gradient = \"least_squares\" : pas avec algorithm = "
-                             "\"coupled\" (gradient de pression implicite de Green-Gauss) ; "
-                             "utiliser SIMPLEC.")
         self._auto_relax_U = self.settings.relax_U is None
         self._auto_pseudo_dt = False
         if self.algorithm_choice and self.settings.algorithm == "coupled":
@@ -642,9 +653,11 @@ class Solver2D:
                              "limite laminaire doit être résolue, y⁺ ≈ 1).")
         self.nu_wall = xp.full(fvm.nb, self.nu)     # viscosité effective aux faces de paroi
         self.u_tau_wall = xp.zeros(fvm.nb)
-        ti = {"intensity": 0.001, "viscosity_ratio": 0.1, **(turbulence_inflow or {})}
+        ti = self.turbulence_inflow = {"intensity": 0.001, "viscosity_ratio": 0.1,
+                                       **(turbulence_inflow or {})}
         self.freestream = self.model.freestream_values(self.U_ref, ti["intensity"],
                                                        ti["viscosity_ratio"])
+        self.model.floors = self.model.scaled_floors(self.U_ref)
         # champs
         nc = fvm.nc
         self.U = (xp.tile(xp.asarray(np.asarray(initial_U, dtype=float)), (nc, 1))
@@ -1093,6 +1106,18 @@ class Solver2D:
             d[sl] = t / dp[sl]
         return a, b, g, d
 
+    def turbulent_start(self, intensity=0.05, viscosity_ratio=10.0):
+        """k-ε stationnaire : départ d'un champ fortement turbulent (l'entrée garde ses valeurs).
+
+        Launder-Sharma a deux solutions stationnaires sur une couche limite, turbulente et
+        laminaire, et la seconde est trouvée sans bruit quand le champ de départ est peu
+        turbulent : plaque plane, Re = 5e6, 960 mailles, turbulence de l'exemple : C_d = 0.0008
+        au lieu de 0.0066, « convergé » (C39)."""
+        ti = self.turbulence_inflow
+        for k, v in self.model.freestream_values(self.U_ref, max(ti["intensity"], intensity), max(
+                ti["viscosity_ratio"], viscosity_ratio)).items():
+            self.state[k][:] = v
+
     def boundary_U(self, U, smooth=None):
         """Vitesse aux faces frontières. smooth : champ dont le gradient sert à passer du pied
         de la perpendiculaire au centre de la face (défaut : U ; maillage asymétrique)."""
@@ -1192,7 +1217,7 @@ class Solver2D:
         """Débits de la vitesse des cellules à travers les faces internes."""
         fvm = self.fvm
         F = self.xp.sum(fvm.interp(U) * fvm.Si, axis=1)
-        return F if fvm.skew is None else F + fvm.skew.flux(U, self.boundary_U(U))
+        return F if fvm.skew is None else F + fvm.skew.flux(U, self.boundary_U(U), fvm.Si)
 
     def grad_U(self, U):
         xp = self.xp
@@ -1478,10 +1503,13 @@ class Solver2D:
         phib = self.boundary_scalar(name)
         D = sp["diffusivity"]
         gam_b = xp.where(self.is_wall, D, D + self.nut[fvm.Pb] / sp["Sc_t"])
+        if fvm.skew is not None:                      # mêmes flux que dans l'équation
+            G = fvm.grad(phi, phib)
+            phib = xp.where(a != 0.0, a * phi[fvm.Pb] + b
+                            + xp.sum(G[fvm.Pb] * fvm.skew.tb, axis=1), phib)
         flux = self.F_b * phib - gam_b * fvm.magSb * (g * phi[fvm.Pb] + d)
-        if fvm.skew is not None:                      # même flux que dans l'équation
-            flux = flux - gam_b * fvm.magSb * fvm.tangent_dn(
-                (a, b, g, d), fvm.grad(phi, phib))
+        if fvm.skew is not None:
+            flux = flux - gam_b * fvm.magSb * fvm.tangent_dn((a, b, g, d), G)
         k = 2.0 * np.pi if self.axisymmetric else 1.0
         out = {}
         for p in self.mesh.patches:
@@ -1625,7 +1653,8 @@ class Solver2D:
         if fvm.skew is not None:
             # asymétrie du maillage : vitesse au centre de la face, avec le gradient de U
             # (champ lisse ; celui de HbyA contient les sauts de rAU d'une cellule à l'autre)
-            phiHbyA_i = phiHbyA_i + fvm.skew.flux(self.U, self.boundary_U(self.U))
+            phiHbyA_i = phiHbyA_i + fvm.skew.flux(
+                self.U, self.boundary_U(self.U), fvm.Si)
         if self._has_force():
             # force évaluée AUX FACES (comme le gradient de pression) au lieu de
             # l'interpolation de la force des cellules : l'équilibre hydrostatique
@@ -1746,7 +1775,6 @@ class Solver2D:
                 ("transition", model == "sst_gamma"),
                 ("flottabilité", self.energy is not None and bool(self.energy.get("beta"))),
                 ("relax_p imposé", self.settings.relax_p != Settings.relax_p),
-                ("gradient aux moindres carrés", self.fvm.skew is not None),
                 (f"plus de {AUTO_COUPLED_MAX} mailles", self.fvm.nc > AUTO_COUPLED_MAX)):
             if on:
                 return "SIMPLEC", f"automatique : {reason}"

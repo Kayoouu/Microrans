@@ -22,18 +22,16 @@ from ..linalg import LinearSolver, array_module
 from ..mesh2d.mesh import Mesh2D
 
 
-def gradient_method(mesh, choice: str = "auto", axisymmetric: bool = False) -> str:
-    """« gauss » (Green-Gauss) ou « least_squares » (moindres carrés) ; auto : moindres
-    carrés si le maillage contient des tétraèdres ou des pyramides (Green-Gauss y est faux de
-    41 à 62 %, à tout raffinement : gradient.py), Green-Gauss sinon."""
-    if choice not in ("auto", "gauss", "least_squares"):
-        raise ValueError(f"[solver] gradient = {choice!r} inconnu : auto, gauss ou "
-                         "least_squares.")
+def gradient_method(mesh, choice: str = "auto") -> str:
+    """« gauss » (Green-Gauss) ou « corrected » (Green-Gauss corrigé de l'asymétrie du
+    maillage : gradient.py). auto : corrigé dès que Green-Gauss se trompe de plus de 3 % sur
+    un champ linéaire dans une cellule (triangles, hybride, tétraèdres, profils en O ou en C ;
+    la correction reste locale : gradient.local_weight)."""
+    if choice not in ("auto", "gauss", "corrected"):
+        raise ValueError(f"[solver] gradient = {choice!r} inconnu : auto, gauss ou corrected.")
     if choice == "auto":
-        tets = getattr(mesh, "dim", 2) == 3 and bool(np.any(np.isin(mesh.cell_nv, (4, 5))))
-        return "least_squares" if tets else "gauss"
-    if choice == "least_squares" and axisymmetric:
-        raise ValueError("[solver] gradient = \"least_squares\" : pas en axisymétrique.")
+        from .gradient import ERROR_RANGE, gauss_error
+        return "corrected" if gauss_error(mesh).max() > ERROR_RANGE[1] else "gauss"
     return choice
 
 
@@ -124,11 +122,11 @@ class FVM:
             self.gSi, self.gSb = np.ascontiguousarray(self.gSi), np.ascontiguousarray(self.gSb)
             self.w = np.ascontiguousarray(self.w, dtype=float)
 
-        self.gradient = gradient_method(m, gradient, self.axisymmetric)
+        self.gradient = gradient_method(m, gradient)
         self.skew = None
-        if self.gradient == "least_squares":
-            from .gradient import SkewGradient
-            self.skew = SkewGradient(m, be)
+        if self.gradient == "corrected":
+            from .gradient import SkewCorrection
+            self.skew = SkewCorrection(m, be, self.gauss)
 
     def zeros(self, *shape):
         return self.xp.zeros(shape if len(shape) > 1 else shape[0])
@@ -167,10 +165,12 @@ class FVM:
         return out
 
     def grad(self, phi, phi_b):
-        """Gradient de Green-Gauss (interpolation linéaire, valeurs frontières imposées), ou
-        aux moindres carrés (gradient.py) si le maillage le demande."""
-        if self.skew is not None:
-            return self.skew.grad(phi, phi_b)
+        """Gradient de Green-Gauss, corrigé de l'asymétrie du maillage (gradient.py) si le
+        maillage le demande. phi_b : valeurs aux centres des faces frontières."""
+        return self.gauss(phi, phi_b) if self.skew is None else self.skew.grad(phi, phi_b)
+
+    def gauss(self, phi, phi_b):
+        """Gradient de Green-Gauss (interpolation linéaire, valeurs frontières imposées)."""
         if self.fast and phi.dtype == np.float64:
             g = np.empty((self.nc, self.dim))
             ptr, fac, sgn = self._k_all
@@ -184,15 +184,14 @@ class FVM:
 
     def grad_p(self, p, p_b, g=None):
         """Gradient de pression de l'équation de quantité de mouvement. Maillage asymétrique :
-        Σ p_f S_f / V avec p_f ramenée au centre de la face, qui conserve la quantité de
-        mouvement (la somme des moindres carrés, non : +8.6 % sur le bilan des efforts d'un
-        canal de 216 tétraèdres). g : gradient de p déjà calculé (facultatif)."""
+        Σ p_f S_f / V avec p_f ramenée au centre de la face, qui conserve exactement la
+        quantité de mouvement. g : gradient de p déjà calculé (facultatif)."""
         g = self.grad(p, p_b) if g is None else g
         if self.skew is None:
             return g
         pf = self.interp(p) + self.skew.shift(g)
-        return self.xp.stack([self.sum_faces(pf * self.Si[:, k], p_b * self.Sb[:, k])
-                              for k in range(self.dim)], axis=1) / self.V[:, None]
+        return self.xp.stack([self.sum_faces(pf * self.gSi[:, k], p_b * self.gSb[:, k])
+                              for k in range(self.dim)], axis=1) / self.gV[:, None]
 
     def face_values(self, phi, phi_b, foot):
         """Valeurs aux centres des faces frontières à partir de φ_b = α φ_P + β. foot : faces à
@@ -290,18 +289,28 @@ class FVM:
 
     def assemble(self, F_i, F_b, gam_i, gam_b, bc, grad_phi=None, scheme="upwind",
                  bounded=False, phi=None, nonorth_limit: float | None = 1.0, grad_conv=None,
-                 tangent=False):
+                 tangent=False, monotone=False):
         """Convection (flux F) + diffusion (Γ) d'un scalaire. Retourne (diag, upper, lower, rhs).
 
         grad_conv : gradient utilisé par la correction linearUpwind (par défaut grad_phi ;
         gradient limité pour linearUpwindLimited), grad_phi servant à la correction non
-        orthogonale de la diffusion. tangent : corrections d'asymétrie aux faces frontières."""
+        orthogonale de la diffusion. tangent : corrections d'asymétrie aux faces frontières.
+        monotone : correction non orthogonale portée par le coefficient de la face,
+        Γg·(1 + corr / (Γg (φ_N − φ_P))), et non par le second membre. Avec nonorth_limit ≤ 0.5
+        le coefficient reste ≥ 0 : φ ne peut pas devenir négatif ; même solution convergée."""
         xp = self.xp
         P, N = self.P, self.N
         alpha, beta, gamma, delta = bc
         Fp = xp.maximum(F_i, 0.0)
         Fm = xp.minimum(F_i, 0.0)
         dcoef = gam_i * self.g
+        monotone = monotone and grad_phi is not None and not self.orthogonal
+        if monotone:
+            two_points = dcoef * (phi[N] - phi[P])
+            some = two_points != 0.0
+            lim = 0.5 if nonorth_limit is None else min(nonorth_limit, 0.5)
+            nf = self.nonorth_flux(gam_i, grad_phi, phi, lim)
+            dcoef = dcoef * (1.0 + xp.where(some, nf / xp.where(some, two_points, 1.0), 0.0))
         diag = (self._sum(P, Fp + dcoef) + self._sum(N, -Fm + dcoef)
                 + self._sum_b(F_b * alpha - gam_b * self.magSb * gamma))
         upper = Fm - dcoef
@@ -316,7 +325,7 @@ class FVM:
                                 xp.sum(gc[N] * self.rN, axis=1))
                 fc = F_i * corr
                 rhs = rhs - (self._sum(P, fc) - self._sum(N, fc))
-            if not self.orthogonal and bool(xp.any(gam_i)):
+            if not monotone and not self.orthogonal and bool(xp.any(gam_i)):
                 lim = nonorth_limit if phi is not None else None
                 nf = self.nonorth_flux(gam_i, grad_phi, phi, lim)
                 rhs = rhs + self._sum(P, nf) - self._sum(N, nf)
