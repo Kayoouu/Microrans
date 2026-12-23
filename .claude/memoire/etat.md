@@ -14,7 +14,8 @@
   C44 clés sans effet (`fv2d/unused.py`) ; C45 couple des parois tournantes ; C46 swirl + non
   newtonien ; C47 loi de paroi thermique (Kader) ; C48 `relax_T` auto ; C49 Roe à la paroi ; C50
   ordre 1 sur maillages à lignes obliques aux frontières, flux affiché en triangles ; C51
-  convergence des fluides non newtoniens. À refaire par l'utilisateur : README § 8, audit C43 à C50.
+  convergence des fluides non newtoniens ; c22 (compressible) : C52 masse des enceintes fermées,
+  C53 flux de chaleur des parois mobiles. À refaire par l'utilisateur : README § 8, audit C43 à C50.
 - Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : C37 gradient corrigé (triangles,
   hybride, tétraèdres ; local, `gradient = "auto"`) ; C38 couplé + SA (`SOURCE_RATE`) ; C39 k-ε
   laminaire selon les unités ; C40 k, ε, ω positifs (`FVM.assemble(monotone=True)`) ; C41 système
@@ -39,10 +40,11 @@
   orthogonal** (16) : défaut `nonorth_limit = 1`, plus de plateau des résidus (pseudo_cfl :
   garder 0.5) ; **G1 / C24** (14-15) : Rhie-Chow sur la diagonale physique, SIMPLE =
   couplé ; audit 3 partie 1 (13) ; maillage en C, GCI, F1 à F4, audit 2 : `journal.md`.
-- Exécutables de 895495e (**avant C42 à C51**) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51261201013 (Windows : artefact 17633027352,
-  Linux : 17632412894 ; expirent le 2027-03-23).
-- Suite de tests : 684 (681 réussis, 3 ignorés), 13.5 min avec deux autres calculs en parallèle (23 décembre).
+- Exécutables de b88956d (C42 à C51 compris, **avant C52**) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51284168229 (Windows : artefact 17642915052,
+  Linux : 17641723466 ; expirent le 2027-03-23). Lien donné à l'utilisateur le 23 décembre
+  (« je peux tester l'outil ? ») : attendre et traiter ses retours en premier.
+- Suite de tests : 687 (684 réussis, 3 ignorés), 11 min avec d'autres calculs en parallèle (23 décembre).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

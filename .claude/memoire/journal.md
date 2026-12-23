@@ -3,6 +3,16 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint, audit 4, suite : c22, C52 et C53 (compressible)
+
+- c22, solutions manufacturées : Euler ouvert, supersonique, glissement ; laminaire en enceinte
+  fermée (T imposée, Sutherland, adiabatique). Après correction, ordre 1.3 à 2.1 partout (frottement
+  et q en triangles : 1). Première version de la campagne : cas mal posés (champ lointain avec
+  cisaillement imposé à la frontière), erreur qui ne décroissait pas : la campagne, pas le code.
+- C52 masse, C53 q des parois mobiles : lignes de l'audit. Un RK3 à M = 0.3 sur 16² mailles n'est
+  pas convergé en 20 000 itérations (implicite : 151) : temps visqueux de la cavité, pas un défaut.
+- Une suite lancée sans `env.sh` : 48 erreurs d'import en 2 s, à ne pas prendre pour des échecs.
+
 ## 2026-12-23 — Sprint, audit 4 : C42 à C51, quatre campagnes de cohérence
 
 - **c19** (chaque clé modifiée une par une sur 15 cas) → C43 et C44. En vérifiant un avertissement

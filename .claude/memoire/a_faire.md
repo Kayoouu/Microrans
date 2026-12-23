@@ -47,10 +47,16 @@ Plan (ordre ; cocher au fur et à mesure) :
       en 3D (10⁶) et multi-cœur, gain chiffré → décision de l'utilisateur.
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
-- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c21 (C42 à C51). Reste, dans
-      l'ordre : solutions manufacturées en compressible laminaire (parois et frontières obliques),
-      instationnaire (ordre en temps avec toutes les physiques), 3D, turbulence (au moins SA) ;
-      puis relire chaque ligne « limites » du README : vraie, à jour ?
+- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c22 (C42 à C53).
+      **EN COURS, C54** (c23, ordre en temps ; code dans le scratchpad, `snap24`, pas dans le
+      dépôt) : en PIMPLE l'état final dépend de Δt (cavité forcée 16² : 1 à 2.6 % ; coude, près de
+      la sortie : 3 %) et l'ordre tombe à ≈ 0.5, parce que r_AU = V/(a_P + V/Δt) est interpolé.
+      Remède vérifié : équation propre à c = F − U_f·S, r₀ dc/dt + c = D(r₀), r₀ = V/a_P sans le
+      terme en temps, faces à pression imposée comprises (historique `Fb`) → état stationnaire
+      conservé à 1e-9, ordre 2. Reste : `turbulence_every_outer` par défaut ? (ordre 2 au lieu de
+      0.7 à 1 ; mesurer le coût), pression de Crank-Nicolson = milieu du pas (à documenter), tests,
+      README § 5.1, cylindre Re 100 à remesurer, banc.
+      Puis, dans l'ordre : 3D, turbulence (au moins SA) ; puis relire chaque ligne « limites » du README : vraie, à jour ?
 - [x] S7 Jalon B : import de maillage 3D Gmsh (agent E, intégré le 23) ; `docs/maillage_3d_gmsh.md`.
 - [x] S7b **C37**, gradient faux sur triangles, hybride, tétraèdres : Green-Gauss corrigé de
       l'asymétrie, localement. Trouvés en le vérifiant : C38 (couplé + SA, maillage en C), C39 (k-ε

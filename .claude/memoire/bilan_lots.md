@@ -35,6 +35,7 @@ et trouvés plus tard (à remplir rétroactivement).
 | 2026-12-23 | Sprint S1d : éventail du bord de fuite (C36) | non estimé (trouvé en cours de sprint) | 22/12 ≈ 23:30 → commit 23/12 ≈ 01:25 (≈ 40 calculs de profils ; 2 suites) | 5 | — | explication fausse du lot 30 (références choisies pour coller au résultat, une seule famille de maillage) → toujours un arbitre d'une autre famille avant d'« expliquer » un écart |
 | 2026-12-23 | Sprint S7b : C37, puis C38 à C41 | non estimé | 23/12 ≈ 01:30 → ≈ 05:40 (≈ 4 h ; 8 suites dont 6 arrêtées ou refaites) | 20 | C26 (la veille) : couplé + SA divergent en maillage en C (C38), vu en remesurant ; versions intermédiaires de C37 et C38 : k-ω divergent, vu avant la poussée | (1) correction appliquée partout d'abord, dégradant les profils : vu seulement en remesurant tous les chiffres publiés → pour tout changement d'opérateur, remesurer d'abord les profils O / C (10 s chacun) ; (2) un banc de 11 cas turbulents aurait montré C38 et C40 dès C26 → le lancer avant toute poussée qui touche solver.py ou fvm.py |
 | 2026-12-23 | Sprint, audit 4 : C42 à C51 (c18 à c21) | non estimé | 23/12 ≈ 05:40 → ≈ 08:10 (≈ 2 h 30 ; 5 suites dont 3 refaites, 3 bancs) | 38 | C37 (le matin même) : flux de chaleur affiché faux sur triangles à flux imposé (C50), vu en relisant tous les flux de paroi | une correction qui change une valeur au bord : relire chaque lecteur de cette valeur (`grep boundary_`), pas seulement l'équation |
+| 2026-12-23 | Sprint, audit 4 : C52, C53 (c22) | non estimé | 23/12 ≈ 07:55 → ≈ 08:40 (≈ 45 min, en même temps que la poussée de C51 et le début de C54) | 3 | campagne compressible écrite avec deux cas mal posés, refaits ; suite lancée une fois sans l'environnement | valider une campagne nouvelle sur un cas bien posé avant de lire ses chiffres |
 
 ## Indicateur du jalon A : résultats faux silencieux trouvés par audit
 
@@ -50,7 +51,7 @@ la tendance est indicative.
 | 2 approfondi | 2 (+1 limite) | C15, C21 ; limite : C17 (reprise annoncée exacte, ne l'était pas) |
 | 3, partie 1 (2026-10-13) | 3 | C24 (solution convergée dépendant de `pseudo_cfl` : C_d +0.75 % ; `relax_U` : déjà écrit au README, mais pas l'effet de pseudo_cfl, expliqué à tort) ; figures : L8 (sondes tracées sous « résidu normalisé »), L9 (bruit 1e-15 tracé à pleine échelle dans les profils, comme U17). Partie 2 à faire |
 | Sprint, avant l'audit 4 (22 et 23 décembre) | au moins 6 | C30 (compressible « convergé » à tort), C33 (hybride, C_d +49 %), C35 (loin de l'origine), C36 (profils en O, C_l +16 % à Re 100), C37 (triangles, hybride), C39 (k-ε laminaire). Tous antérieurs à l'audit 3, qui ne les avait pas vus : il comparait à des références et à lui-même, pas à une autre famille de maillage ni au même cas dans d'autres unités |
-| 4, campagnes c18 à c21 (23 décembre, en cours) | 7 | C41 (unité de vitesse), C43 (état amont compressible), C45 (couple −36 %), C46 (swirl non newtonien, couple × 480), C47 (chaleur ÷ 3.5 en loi de paroi ; limite écrite, sans message), C49 (0.27 %), C50 (ordre 1 en maillage oblique ; flux affiché) |
+| 4, campagnes c18 à c22 (23 décembre, en cours) | 9 | C41 (unité de vitesse), C43 (état amont compressible), C45 (couple −36 %), C46 (swirl non newtonien, couple × 480), C47 (chaleur ÷ 3.5 en loi de paroi ; limite écrite, sans message), C49 (0.27 %), C50 (ordre 1 en maillage oblique ; flux affiché), C52 (masse, 0.2 %), C53 (q des parois mobiles) |
 
 Trouvés hors audit, en travaillant : 2026-10-07 (F3, en mesurant P2) figure de convergence
 de la cavité illisible depuis toujours (résidu nul tracé à 1e-300 : axe sur 330 décades),
@@ -82,6 +83,7 @@ expliquer avant le lot. Sorties en dehors du dépôt (scratchpad), seulement le 
 | c19 clés sans effet (nouvelle) | 2026-12-23 | 15 cas, chaque clé : C43, C44 ; restent muets des réglages numériques de modes non utilisés |
 | c20 bilans globaux (nouvelle) | 2026-12-23 | 24 exemples : C49 ; détail docs/audit_utilisateur.md, Audit 4 |
 | c21 solutions manufacturées (nouvelle) | 2026-12-23 | 7 physiques × 4 maillages : C50, C51 ; vitesse d'ordre 1.8 à 2.5 après corrections |
+| c22 manufacturées compressibles (nouvelle) | 2026-12-23 | 7 cas × 4 maillages : C52, C53 ; ordre 1.3 à 2.1 après corrections |
 | c1 exemples en ligne de commande | 2026-10-19 (lundi) | 25 / 25 (code 0, convergés, sans valeur non définie ni avertissement ; polaire 448 s ; mémoire max 1 151 Mo, mesh_naca_multi) |
 | c6 interface = ligne de commande | 2026-10-19 (lundi) | 22 exemples identiques, écarts seulement sur des chemins de fichiers, Sod ignoré (c8 lancée après c6) |
 | c7 reprise exacte | 2026-10-19 (lundi) | 18 / 18 au bit près, Sod non découpable |
