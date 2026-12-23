@@ -48,6 +48,8 @@ est à lire quand il faut retrouver le détail d'un lot passé.
   - `ci.py etat | attendre [--executables]` : CI par l'API (gh api), artefacts ;
   - `banc_turbulence.py` : 20 cas turbulents, une révision contre l'arbre (convergence,
     itérations, efforts), à lancer si solver, fvm, gradient, coupled ou models/ changent ;
+  - `banc_instationnaire.py` : 18 calculs en temps qui doivent rejoindre leur calcul
+    stationnaire, à lancer dans les mêmes cas (`coupled` excepté) ;
   - `avant_push.py` : contrôles avant poussée.
 - Hooks (`.claude/settings.json`) :
   - démarrage : mémoire + état de la CI du dernier commit poussé ;

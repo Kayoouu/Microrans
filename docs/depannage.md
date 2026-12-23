@@ -139,6 +139,19 @@ ATTENTION : Δt = … au-delà de la limite de stabilité de rk3 (Co = …, Dn =
 risque de divergence. Réduire Δt ou activer adjust_dt.
 ```
 
+Un calcul peut aussi être faux **sans s'arrêter**. Avec un schéma implicite, ce message apparaît alors
+pendant le calcul, et dans `summary.json` (`warnings`) :
+
+```
+ATTENTION : la vitesse change de sens à chaque pas de temps : calcul instable, ou Δt beaucoup trop
+grand ; efforts et champs ne sont pas fiables. Pistes : time_scheme = "backward", ou
+cn_theta = "auto" (défaut) ; Δt plus petit (Courant < 1)
+```
+
+Cause habituelle : Crank-Nicolson avec `cn_theta = 0.5` imposé. Laisser `cn_theta = "auto"`, ou prendre
+`time_scheme = "backward"`. Contrôle simple d'un réglage : quand l'écoulement devient stationnaire, le
+calcul en temps doit donner les mêmes efforts que `mode = "steady"`.
+
 ### Compressible
 
 ```

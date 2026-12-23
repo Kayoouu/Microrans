@@ -420,7 +420,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `cfl_cuts` | implicite : divisions du plafond de CFL (défaut 3) |  | 3 | compressible seulement |
 | `cfl_growth` | implicite : croissance du CFL |  | 1.1 | compressible seulement |
 | `cfl_max` | implicite : CFL maximal |  | 1000 | compressible seulement |
-| `cn_theta` | Crank-Nicolson : θ (défaut 0.5) | 0.5 |  | incompressible seulement |
+| `cn_theta` | Crank-Nicolson : θ, 0.5 (ordre 2) à 1 (Euler) ; auto (défaut) : 0.5, et ce qu'il faut de plus là où 0.5 est instable (Courant > 1, maillage non orthogonal à grand ν Δt/h²) | `auto` |  | incompressible seulement |
 | `convection_T` | upwind \| linearUpwind \| linearUpwindLimited \| kappa (défaut) | `kappa` |  | incompressible seulement |
 | `convection_U` | upwind \| linearUpwind \| linearUpwindLimited (gradient limité, plus robuste sur maillage déformé) \| kappa (défaut : κ·centré + (1 − κ)·linearUpwind) | `kappa` |  | incompressible seulement |
 | `convection_kappa` | κ du schéma kappa : 0 = linearUpwind, 0.5 = QUICK, 1 = centré (instable) ; auto (défaut) : 1/3 entre quadrangles ou hexaèdres, 0 ailleurs | `auto` |  | incompressible seulement |

@@ -61,6 +61,8 @@ def save_checkpoint(solver, path, history=None) -> Path:
         for k, (w, d) in solver.nu_relax.items():              # sous-relaxation locale de ν
             data["nu_relax_" + k], data["nu_delta_" + k] = h(w), h(d)
     hist = getattr(solver, "_hist", None) or {}
+    if hist.get("steps"):
+        data["hist_steps"] = np.array(hist["steps"])
     for lvl, U in enumerate(hist.get("U", [])[:2]):           # niveaux n et n-1 (BDF2)
         data[f"hist{lvl}_U"] = h(U)
         data[f"hist{lvl}_F"] = h(hist["F"][lvl])
@@ -237,6 +239,9 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
             hist["R"] = [tuple(A(d[k].copy()) for k in ("histR", "histR_ci", "histR_cb"))]
             if not hist["dt"]:
                 hist["dt"] = [float(d["histR_dt"])]
+        if hist["U"]:                             # rang du pas (départ de Crank-Nicolson, C61)
+            hist["steps"] = int(d.get("hist_steps", 3))
+            hist["scheme"] = meta.get("time_scheme")
         # toujours transmis (même vide, schémas RK sans historique) : le pas adaptatif
         # reprend alors sa croissance lissée depuis le dernier Δt, comme sans arrêt
         solver._restart_hist = hist

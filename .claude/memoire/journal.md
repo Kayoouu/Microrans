@@ -3,6 +3,29 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint : C61 (instationnaire implicite instable, régression de C55)
+
+- Trouvé en remesurant le cylindre Re = 100 en 192 × 128 : C_d de 45 à 950 sans message. **Cause : C55**
+  (`rhie_chow = "auto"`, χ = 0.25), poussé depuis 35a65d2 et présent dans les exécutables proposés à
+  l'utilisateur. La correction PISO (p′ avec V/a_P) est une itération qui diverge dès ν Δt/h² ≈ 10 ; C55 a
+  abaissé le seuil, il existait avant (mailles allongées, grand Δt).
+- **Pourquoi la suite n'a rien vu** : tous les tests en temps utilisaient des mailles carrées et un petit Δt ;
+  le banc de turbulence est stationnaire. Contrôle qui l'aurait vu en 30 s : poursuivre un calcul en temps
+  jusqu'au régime établi et comparer au stationnaire. D'où `tools/dev/banc_instationnaire.py` (18 cas).
+- Méthode : analyse de von Neumann du pas complet (`$S/co/vn*.py`), qui a donné la cause, le remède (projection
+  incrémentale rotationnelle) et ses limites avant d'écrire le code. Sans le terme rotationnel : stable aussi,
+  mais pression 2 à 4 fois moins précise et fausse à la paroi pendant longtemps.
+- Second défaut, plus ancien : Crank-Nicolson à θ = 0.5 (rien n'amortit). **Trois règles avant la bonne** :
+  θ = 0.55 partout (échoue sur un hybride grossier, part non orthogonale 0.66 : il faut 0.88) ; 0.5 jusqu'à
+  Courant 2 (limite lue pour 2 itérations externes ; avec 1, réglage de l'exemple, c'est 1.25 : cylindre
+  192 × 128 instable après t = 5, suite et bancs verts) ; enfin l'enveloppe de θ_min(C, κ, itérations)
+  calculée par bissection. Leçon : une limite de stabilité se calcule pour **tous** les réglages
+  permis (κ, itérations, direction), et se vérifie sur un calcul long et fin, pas à t = 5.
+- Fausse piste, 40 min : profil SA « instable » à Δt = 2 c/U : c'est l'écoulement qui met plus de 200 c/U à
+  s'établir (tourbillon de démarrage) ; efforts stables à 0.2 % en partant du stationnaire.
+- Vu par la suite : départ amorti (Euler, 2 pas) inutile sur maille large (tuyau, maillage doublé : erreur divisée par 3.07 au lieu de 3.6 à 4)
+  et refait à chaque reprise (reprise non exacte) → réservé à ν Σg Δt/V > 10, rang du pas sauvegardé.
+
 ## 2026-12-23 — Sprint : C60 (points de maillage sur un corps ; profil lu dans un fichier)
 
 - Trouvé en cherchant pourquoi C_d restait 17 % trop bas en C aux conditions de la NASA (α = 10°) :

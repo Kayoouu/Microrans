@@ -21,10 +21,10 @@ libdbus-1-3 libfontconfig1` puis `uv venv --python /usr/bin/python3.12 <scratchp
 Suite : `python tools/dev/suite.py --parties 3`.
 
 Plan (ordre ; cocher au fur et à mesure) :
-- [ ] **C61 (urgent, régression de C55, dans la version poussée depuis 35a65d2)** : instationnaire
-      implicite instable avec `rhie_chow = "auto"` (χ = 0.25) : cylindre Re 100, 192 × 128, Δt = 0.025,
-      Courant 2 → C_d de 45 à 950, sans message. Stable avec `rhie_chow = 1` ou `n_corr = 3`.
-      Reste : limite de stabilité, correction, message, test.
+- [x] **C61** (régression de C55), instationnaire implicite instable : fait le 23 décembre. Reste :
+      `docs/schemas_temps.md` et durées du § 5.1 à remesurer, machine calme ; idée d'audit : poursuivre
+      chaque exemple en temps (fait pour 12) ; reprise `restart_mode = "fields"` sur le même maillage :
+      débits recalculés, C_d −0.14 % pendant 5 L/U (plaque SA), à garder si possible.
 - [x] S1 **Relaxation locale de la turbulence** (`relax_turb_cfl`, C26) + garde-fou
       `forces_check` par composante (C27) : fait le 22. Reste : 4e niveau de l'étude O / C
       (131 000 et 196 000 mailles, machine calme) ; durées du tableau § 5.5 à remesurer.
@@ -51,7 +51,7 @@ Plan (ordre ; cocher au fur et à mesure) :
       en 3D (10⁶) et multi-cœur, gain chiffré → décision de l'utilisateur.
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
-- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c24 (C42 à C60) ; limites du
+- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c24 (C42 à C61) ; limites du
       README relues et remesurées. Reste : compressible turbulent (à voir).
 - [x] S9 **Précision à maillage donné** (C55) : fait le 23 décembre.
 - [ ] S10 Suites de C55 / C56, par ordre d'intérêt : (a) fait, sans changement de code : SIMPLEC lent

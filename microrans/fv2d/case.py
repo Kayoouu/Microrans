@@ -462,6 +462,11 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                     if solver.model_name == "sa" else
                     " ; sinon, repartir d'une turbulence plus forte ([turbulence] intensity et "
                     "viscosity_ratio, par exemple 0.01 et 50)."))
+    if mode != "steady" and solver.oscillates():
+        from .solver import OSCILLATIONS
+        summary.setdefault("warnings", []).append(OSCILLATIONS + ".")
+        if verbose:
+            print(f"  ATTENTION : {OSCILLATIONS}.")
     if solver.far is not None:
         summary["far_field"] = {"circulation": solver.far.circulation,
                                 "flow_rate": solver.far.flow_rate}

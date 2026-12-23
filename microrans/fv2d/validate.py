@@ -346,7 +346,8 @@ _SOLVER_DOC = {
     "adjust_dt": "pas de temps adaptatif (défaut false)",
     "max_co": "Courant visé si adjust_dt (défaut 1)",
     "max_dt": "pas de temps maximal si adjust_dt",
-    "cn_theta": "Crank-Nicolson : θ (défaut 0.5)",
+    "cn_theta": "Crank-Nicolson : θ, 0.5 (ordre 2) à 1 (Euler) ; auto (défaut) : 0.5, et ce qu'il faut "
+                "de plus là où 0.5 est instable (Courant > 1, maillage non orthogonal à grand ν Δt/h²)",
     "ddt_phi_coeff": "correction ddtCorr (défaut 1)",
     "wall_treatment": "resolved (défaut) | wall_function",
     "backend": "cpu (défaut) | cuda | rocm | intel",
@@ -941,7 +942,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         if _isnum(th) and not 0.5 <= th <= 1:
             errors.append(f"[solver] cn_theta = {th!r} : entre 0.5 (Crank-Nicolson, ordre 2) "
                           "et 1 (Euler implicite) ; θ < 0.5 est instable.")
-        else:
+        elif th != "auto":
             V.num("solver", sc, "cn_theta")
         for k in ("ddt_phi_coeff", "nonorth_limit"):
             V.num("solver", sc, k, ge=0, le=1)

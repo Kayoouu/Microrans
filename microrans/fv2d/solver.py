@@ -171,7 +171,8 @@ class Settings:
     adjust_dt: bool = False               # pas de temps adaptatif (comme adjustTimeStep)
     max_co: float = 1.0                   # Courant visé si adjust_dt
     max_dt: float = float("inf")
-    cn_theta: float = 0.5                 # Crank-Nicolson : 0.5 (ordre 2), >0.5 plus dissipatif
+    cn_theta: float | str = "auto"         # Crank-Nicolson : 0.5 (ordre 2) ; auto : plus là où
+    #                                       0.5 est instable (_cn_weight, C61)
     # facteur χ de la dissipation de Rhie-Chow, c = χ·D(V/a_P) à l'état stationnaire (C55).
     # "auto" : 0.25 dans les quadrangles et hexaèdres, 1 dans les triangles, prismes, tétraèdres
     rhie_chow: float | str = "auto"
@@ -265,6 +266,12 @@ def _forces_settled(hist, thr: float, window: int, total: int = 0, full: bool = 
     scale = np.maximum(np.maximum(np.abs(F), 0.03 * norm), max(1e-3 * norm.max(), floor))
     dev = np.abs(np.stack(hist[-1 - w:]) - F).max(axis=0)
     return bool(np.max(dev / scale) < thr)
+
+
+OSCILLATIONS = (
+    "la vitesse change de sens à chaque pas de temps : calcul instable, ou Δt beaucoup trop grand ; "
+    "efforts et champs ne sont pas fiables. Pistes : time_scheme = \"backward\", ou "
+    "cn_theta = \"auto\" (défaut) ; Δt plus petit (Courant < 1)")
 
 
 def _diverged(when: str, steady: bool = True) -> str:
@@ -1780,6 +1787,7 @@ class Solver2D:
         V = fvm.V
         Kp = self.porous_coefficients() if self.porous is not None else None
         eqs = []
+        self._point_sink = 0.0        # freinage local (milieu poreux) par unité de volume
         self._slip_diag = []          # part du glissement dans chaque diagonale (3D, voir
         limited = self.settings.convection_U == "linearUpwindLimited"    # _common_diagonal)
         slip = self.kindU == 2
@@ -1814,6 +1822,7 @@ class Solver2D:
                 # (zone tournée, anisotrope) explicite
                 diag = diag + Kp[:, c, c] * V
                 rhs = rhs - sum(Kp[:, c, o] * U[:, o] for o in range(self.dim) if o != c) * V
+                self._point_sink = self._point_sink + theta * Kp[:, c, c] / self.dim
             if theta != 1.0:
                 diag, up, lo, rhs = theta * diag, theta * up, theta * lo, theta * rhs
                 sd = None if sd is None else theta * sd
@@ -1843,10 +1852,11 @@ class Solver2D:
 
     # ------------------------------------------------------------------ pression
     def _pressure_correction(self, eqs, ddt_corr=None, relax_p=1.0, rtol=1e-6,
-                             steady_ref=None, a0t=None):
+                             steady_ref=None, a0t=None, transient=None):
         """steady_ref (stationnaire, voir C24 ci-dessous) : ("relax", relax_U, D_i, D_b) ou
         ("pseudo", a0) : flux de Rhie-Chow indépendant de la sous-relaxation et du
-        pseudo-temps ; None : inchangé (instationnaire)."""
+        pseudo-temps ; None : inchangé (instationnaire). transient : (coefficient du terme en temps,
+        1/Δt en Euler ; poids implicite θ), voir C61."""
         xp = self.xp
         fvm, s = self.fvm, self.settings
         V = fvm.V
@@ -1932,6 +1942,14 @@ class Solver2D:
                 acc = acc + fvm._sum(fvm.P, e[1]) + fvm._sum(fvm.N, e[2])
             H1 = -acc / len(eqs)
             rAtU = V / xp.maximum(aP - H1, 1e-3 * aP)
+        elif transient is not None:
+            # C61 : une correction de pression p' lisse change U de Δt ∇p', pas de V/a_P ∇p' : la
+            # diffusion entre voisines n'y résiste pas. Avec V/a_P (PISO), p' est trop grande d'un
+            # facteur ≈ 1 + 2 ν Δt/h² et le pas est instable dès ν Δt/h² ≈ 10 sur des mailles
+            # allongées. Avec Δt (projection incrémentale) : stable quel que soit Δt (analyse de
+            # von Neumann), d'ordre 2. Le milieu poreux, lui, résiste (_point_sink).
+            rAtU = 1.0 / (transient[0] + self._point_sink) * xp.ones_like(aP)
+        if rAtU is not rAU:
             # (rAtU − rAU) ∂p/∂n |S| avec le MÊME gradient normal (partie non orthogonale
             # comprise) que l'équation de pression, faces internes et frontières.
             drA = rAtU - rAU
@@ -1961,6 +1979,16 @@ class Solver2D:
         gam_b = rAtU[fvm.Pb]
         bc = self.pressure_bc()
         a_, b_, g_, d_ = bc
+        rot = None
+        if transient is not None:
+            # forme rotationnelle (Guermond et Shen, 2004) : p ← p + p' − θν ∇·u*, u* : vitesse avant
+            # correction. Sans elle, ∂p/∂n reste figé à la paroi : pression mise en place en
+            # ≈ ν Δt/h² pas (convection naturelle, 50 pas : force de pression à +18 %)
+            f_i = phiHbyA_i - gam_i * fvm.g * (self.p[fvm.N] - self.p[fvm.P])
+            if not fvm.orthogonal:
+                f_i = f_i - fvm.nonorth_flux(gam_i, gradp, self.p, s.nonorth_limit)
+            f_b = phiHbyA_b - gam_b * fvm.magSb * (g_ * self.p[fvm.Pb] + d_)
+            rot = transient[1] * (self.nu_lam + self.nut) * fvm.sum_faces(f_i, f_b) / V
         div_hbya = fvm.sum_faces(phiHbyA_i, phiHbyA_b)
         p_new = self.p
         n_loops = 1 if fvm.orthogonal else 1 + max(int(s.n_nonorth), 0)
@@ -1991,6 +2019,8 @@ class Solver2D:
         self.p = self.p + relax_p * dp
         gradp = fvm.grad_p(self.p, self.boundary_p(self.p))
         self.U = HbyA - rAtU[:, None] * gradp
+        if rot is not None:
+            self.p = self.p - rot
 
     def _damp_oscillations(self, dp, p_new, r, r_f):
         """Stationnaire, χ < 1 : complément de la correction de pression dp. Les oscillations
@@ -2285,16 +2315,19 @@ class Solver2D:
           dominante) si le Δt demandé respecte sa stabilité et que la diffusion ne limite
           pas le pas ;
         - sinon Crank-Nicolson en laminaire (au même Δt, amplitude de portance du cylindre
-          0.339 contre 0.389 en BDF2 ; valeur convergée ≈ 0.31-0.32) ;
-        - BDF2 (L-stable) avec un modèle de turbulence ou des zones poreuses (termes
-          sources raides)."""
+          0.345 contre 0.389 en BDF2 ; valeur convergée ≈ 0.31-0.32) ;
+        - BDF2 (L-stable) avec un modèle de turbulence, des zones poreuses (termes sources
+          raides), ou si Crank-Nicolson demande θ > 0.62 pour rester stable (_stable_cn_weight :
+          Courant de plus de 12, triangles, hybride, linearUpwind). En dessous, il reste plus précis
+          que BDF2 au même Δt : cylindre Re = 100, C_l 0.383 contre 0.473 à Courant 3.7, 0.463
+          contre 0.612 à 7.4 (valeur convergée 0.31)."""
         xp = self.xp
         info = TIME_SCHEMES["rk3"]
         _, _, conv, diff = self.courant(1.0)
         dt_conv = info["co_max"] / max(conv.max(), 1e-300)
         dt_diff = info["dn_max"] / max(diff.max(), 1e-300)
         explicit_ok = xp.max(conv * dt / info["co_max"] + diff * dt / info["dn_max"]) <= 1.0
-        if self.model.variables or self.porous is not None:
+        if self.model.variables or self.porous is not None or self._stable_cn_weight(dt) > 0.62:
             return "backward"
         if dt_diff < 0.5 * dt_conv or not explicit_ok:
             return "crankNicolson"
@@ -2313,12 +2346,14 @@ class Solver2D:
         self.steady = False
         self.update_nut()
         name = canonical_time_scheme(s.time_scheme)
-        if name == "auto":
-            name = self.auto_time_scheme(dt)
-        s.time_scheme = name
-        info = TIME_SCHEMES[name]
         restart = self._restart_hist
         self._restart_hist = None
+        if name == "auto":
+            # même schéma qu'avant l'arrêt : le choix dépend du champ de départ, qui a changé
+            same = restart and restart.get("scheme") and dt <= 1.01 * max(restart["dt"])
+            name = restart["scheme"] if same else self.auto_time_scheme(dt)
+        s.time_scheme = name
+        info = TIME_SCHEMES[name]
         if restart is not None and s.adjust_dt and self.dt > 0:
             self.dt = self._stable_dt(info, self.dt)     # suite exacte d'un calcul repris
         else:
@@ -2340,6 +2375,7 @@ class Solver2D:
         self._hist = restart or {"U": [], "F": [], "Fb": [], "state": [], "dt": [], "R": [],
                                  "T": [], "scalars": []}
         eps = 1e-9 * max(abs(t_end), 1.0)
+        self._oscillating, self._oscillation_told = [], False
         while self.time < t_end - eps:
             n += 1
             if s.adjust_dt and n > 1:
@@ -2354,6 +2390,8 @@ class Solver2D:
             step(name, info)
             if self._blown_up():
                 raise FloatingPointError(_diverged(f"à t = {self.time:.4g}", steady=False))
+            if info["kind"] == "implicit":
+                self._watch_oscillations(n)
             co, dn, _, _ = self.courant()
             rec = {"time": self.time, "dt": self.dt, "Co": co, **self.residuals_now}
             if info["kind"] == "explicit":
@@ -2380,6 +2418,7 @@ class Solver2D:
         h["T"].insert(0, self.T.copy() if self.energy is not None else None)
         h.setdefault("scalars", []).insert(0, {k: v.copy() for k, v in self.scalars.items()})
         h["dt"].insert(0, self.dt)
+        h["steps"] = h.get("steps", 0) + 1
         for key in ("U", "F", "Fb", "state", "dt", "T", "scalars"):
             del h[key][3:]
 
@@ -2393,7 +2432,7 @@ class Solver2D:
         theta, explicit = 1.0, None
         if name == "crankNicolson":
             # partie explicite (1−θ)·R(Uⁿ, tⁿ) évaluée avec les champs de l'instant n
-            theta = s.cn_theta
+            theta = self._cn_weight()
             self._t_eval = self.time
             R0 = self._spatial_operator()
             explicit = (1.0 - theta) * R0
@@ -2433,7 +2472,8 @@ class Solver2D:
                                              tag="U")
             for corr in range(s.n_corr):
                 last = final and corr == s.n_corr - 1
-                self._pressure_correction(eqs, rtol=1e-6 if last else 0.01, **corr_kw)
+                self._pressure_correction(eqs, rtol=1e-6 if last else 0.01,
+                                          transient=(a0, theta), **corr_kw)
             if final or s.turbulence_every_outer:
                 self._turbulence(a0=aT, hist=histT)
             if self.energy is not None:
@@ -2441,6 +2481,68 @@ class Solver2D:
             if self.scalars:
                 self._scalar_eqs(a0=aT, hist=self._scalar_hist(name))
         self._push_history()
+
+    def _cn_weight(self) -> float:
+        """θ de Crank-Nicolson pour ce pas. À θ = 0.5, les petites échelles gardent leur amplitude ;
+        les corrections explicites (convection d'ordre 2, diffusion non orthogonale) les amplifient
+        alors, sans message : cylindre à maillage hybride, C_d = 20 000 ; en O 192 × 128 à Courant 1.85,
+        C_d ± 0.5 et Strouhal 2 au lieu de 0.16 (C61). Deux premiers pas en Euler (Rannacher, 1984 ;
+        l'ordre 2 est gardé) si ν Σg Δt/V > 10 (mailles fines de paroi) : un départ brusque y fait,
+        sinon, osciller la vitesse à chaque pas, sans s'amortir (facteur (1 − x/2) / (1 + x/2))."""
+        th = self.settings.cn_theta
+        if th != "auto":
+            return float(th)
+        if self._hist["steps"] <= 2 and self.courant(self.dt)[1] > 10.0:
+            return 1.0
+        return self._stable_cn_weight(self.dt)
+
+    def _stable_cn_weight(self, dt: float) -> float:
+        """Plus petit θ stable, arrondi au-dessus : enveloppe de l'analyse de von Neumann en 2D (κ de
+        −1 à 0.5, 1 à 3 itérations externes, tout ν Δt/h² ; tools/audit/c25_stabilite_theta.py).
+        θ = 0.5 suffit jusqu'à un Courant C de 1 ; ensuite, κ ≥ 0 : 0.565 à C = 2, 0.604 à 5, 0.63 à
+        15 ; linearUpwind (κ = −1) : 1 − 0.5/C. Diffusion non orthogonale : θ > (1 + ε)/2, ε : sa
+        part. À θ = 0.55, précision peu changée (cylindre Re = 100, Δt = 0.05 : C_d 1.322 au lieu de
+        1.325, valeur convergée 1.310). BDF2 et Euler sont stables à tout C testé (200)
+        avec les mêmes corrections explicites."""
+        xp, fvm, s = self.xp, self.fvm, self.settings
+        co, _, _, diff = self.courant(dt)
+        th = 0.5
+        if s.convection_U != "upwind" and co > 1.0:
+            kappa = float(xp.min(xp.asarray(fvm.kappa))) if s.convection_U == "kappa" else -1.0
+            th += (0.13 - 0.37 * min(kappa, 0.0)) * (1.0 - 1.0 / co)
+            th += 0.05 * float(np.log10(max(co / 10.0, 1.0)))
+        if not fvm.orthogonal:
+            k = self._nu_faces() * fvm.g * xp.linalg.norm(fvm.kvec, axis=1) / xp.linalg.norm(
+                fvm.Si, axis=1)
+            k = (fvm._sum(fvm.P, k) + fvm._sum(fvm.N, k)) / fvm.V
+            eps = float(xp.max(xp.where(k * dt > 0.1, k / (diff + 1e-300), 0.0)))
+            th += 0.5 * eps + min(0.05, 2.0 * eps)
+        return min(th, 1.0)
+
+    def _watch_oscillations(self, n: int) -> None:
+        """Vitesse qui repart en arrière à chaque pas : |Uⁿ⁺¹ − 2Uⁿ + Uⁿ⁻¹| > 2 |Uⁿ⁺¹ − Uⁿ⁻¹|, avec
+        plus de 0.1 % de la vitesse maximale. Mesuré : au plus 0.6 sur 15 calculs sains (jusqu'à
+        Δt = 1/6 de la période du lâcher), 5 à 120 sur 5 calculs instables que rien ne
+        signalait (C_d de −3 800 à 20 000)."""
+        h = self._hist["U"]
+        if len(h) < 3:
+            return
+        xp = self.xp
+        d1 = xp.linalg.norm(h[0] - h[2])
+        bad = bool(xp.linalg.norm(h[0] - 2.0 * h[1] + h[2]) > 2.0 * d1) and bool(
+            xp.max(xp.abs(h[0] - h[1])) > 1e-3 * xp.max(xp.abs(h[0])))
+        self._oscillating.append(bad)
+        if n % 50 == 0 and len(self._oscillating) >= 50 and all(self._oscillating[-50:]) \
+                and not self._oscillation_told:
+            import warnings
+            self._oscillation_told = True
+            warnings.warn(f"t = {self.time:.4g} : " + OSCILLATIONS)
+
+    def oscillates(self) -> bool:
+        """Oscillations d'un pas à l'autre sur plus de la moitié de la seconde moitié du calcul."""
+        w = getattr(self, "_oscillating", [])
+        w = w[len(w) // 2:]
+        return len(w) >= 5 and sum(w) > 0.5 * len(w)
 
     def _flux_gap(self, U, F_i, F_b):
         """Écart entre les débits et la vitesse des cellules interpolée : faces internes, faces à

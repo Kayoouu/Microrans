@@ -339,8 +339,8 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Maillage | multi-blocs avec progression et arêtes courbes ; O-grid ; maillage en C (profils) ; points resserrés selon la courbure du corps et vers le bord de fuite ; triangles (DistMesh) ; hybride couches limites + triangles ; qualité `checkMesh` | blockMesh, Gmsh, « inflation » Fluent |
 | Formats | Gmsh `.msh` (2.2, 4.1 et 4.2, texte ou binaire, 2D et 3D, ordre 1), SU2, VTK, OpenFOAM `polyMesh` | — |
 | Discrétisation | volumes finis colocalisés, polygones quelconques, gradient de Green-Gauss, valeurs ramenées au centre des faces quand le maillage est asymétrique (triangles, hybride, tétraèdres, profils : `[solver] gradient`), correction non orthogonale limitée, convection `kappa` (défaut, κ = 1/3), `linearUpwind`, `linearUpwindLimited`, `upwind`, frottement d'ordre 2 aux parois | OpenFOAM |
-| Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE (instationnaire), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
-| Temps | Euler, BDF2 à pas variable, Crank-Nicolson, RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique | OpenFOAM, SU2, codes DNS |
+| Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE à projection incrémentale rotationnelle (instationnaire ; Guermond & Shen 2004), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
+| Temps | Euler, BDF2 à pas variable, Crank-Nicolson (θ automatique), RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique, message si le calcul oscille d'un pas à l'autre | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
 | Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton | NASA TMR |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
@@ -401,16 +401,16 @@ automatiques, écoulement de Womersley où la pression est uniforme) :
 
   | Schéma | Δt | Calcul par unité de temps | St | C_d moyen | amplitude C_l |
   |---|---|---|---|---|---|
-  | BDF2 | 0.05 (Courant ≈ 1.9) | 1.1 à 2.2 s | 0.1613 | 1.358 | 0.395 |
-  | Crank-Nicolson | 0.05 | 1.3 à 2.6 s | 0.1622 | 1.341 | 0.354 |
-  | BDF2 | 0.01 | 7.1 à 9.9 s | 0.1627 | 1.330 | 0.328 |
-  | Crank-Nicolson | 0.01 | 7.4 s | 0.1627 | 1.326 | 0.320 |
-  | RK3 (Δt limité par la diffusion pariétale) | ≈ 0.0036 | 12 à 13 s | 0.1628 | 1.322 | 0.311 |
+  | BDF2 | 0.05 (Courant ≈ 1.9) | 1.1 à 2.2 s | 0.1603 | 1.342 | 0.389 |
+  | Crank-Nicolson | 0.05 | 1.3 à 2.6 s | 0.1604 | 1.322 | 0.345 |
+  | BDF2 | 0.01 | 7.1 à 9.9 s | 0.1613 | 1.313 | 0.322 |
+  | Crank-Nicolson | 0.01 | 7.4 s | 0.1614 | 1.310 | 0.314 |
+  | RK3 (Δt limité par la diffusion pariétale) | ≈ 0.0036 | 12 à 13 s | 0.1615 | 1.306 | 0.305 |
 
-  (mesuré le 23 décembre 2026 avec les schémas de C55, un cœur par calcul, 2 à 4 calculs en même
-  temps ; t = 200, RK3 : t = 150 ; statistiques sur la seconde moitié. Durées : deux séries le même
-  jour, avant et après C55, qui n'en change pas le coût.) Les trois schémas tendent vers le même
-  résultat ; avant C55, St était 0.6 à 0.7 % plus bas (0.1603 à 0.1616).
+  (mesuré le 23 décembre 2026 avec C61 ; R = 30 diamètres ; t = 200, RK3 : t = 150 ; statistiques
+  sur la seconde moitié. Durées : deux séries du même jour, avant C59, un cœur par calcul, 2 à 4 calculs
+  en même temps.) Les trois schémas tendent vers le même résultat, à 0.5 % près sur C_d. St et C_d sont
+  0.8 et 1.2 % plus bas qu'avant C59 : la frontière lointaine ne resserre plus l'écoulement.
   La version précédente de ce README attribuait l'amplitude de C_l trop forte au maillage :
   c'était surtout l'**erreur en temps de BDF2** à Courant 2. Crank-Nicolson au même Δt s'en
   approche pour le même coût.
@@ -421,7 +421,8 @@ automatiques, écoulement de Womersley où la pression est uniforme) :
 
 **Choix automatique (`time_scheme = "auto"`, défaut 2D)** : RK3 explicite si le Δt demandé est
 stable et que la diffusion pariétale ne limite pas le pas ; sinon Crank-Nicolson en laminaire ;
-BDF2 (L-stable) avec un modèle de turbulence. `adjust_dt = true` adapte Δt au Courant
+BDF2 (L-stable) avec un modèle de turbulence, une zone poreuse, ou quand Crank-Nicolson demanderait
+un θ de plus de 0.62 pour rester stable (triangles, hybride, Courant de plus de 12). `adjust_dt = true` adapte Δt au Courant
 `max_co` (et à la limite de diffusion des schémas explicites), comme `adjustTimeStep`
 d'OpenFOAM. Un avertissement est émis si un Δt fixe dépasse la stabilité d'un schéma explicite.
 
@@ -441,7 +442,7 @@ Tous les schémas (implicites et à projection) la résolvent. Mesuré
 | idem en RK3 (Δt = 0.02) | 5 % | 2e-9 |
 | idem en BDF2, coude avec sortie (Δt = 0.05 / 0.0125) | 0.9 / 1.7 % | 5e-11 |
 | ordre de BDF2 sur U et p, 2 itérations externes : laminaire | 0.8 à 1.1 | 1.9 à 2.3 |
-| ordre de BDF2, toutes grandeurs : SA, SST, k-ω | 0.5 à 1 | 1.7 à 2.2 |
+| ordre de BDF2, toutes grandeurs : SA, SST, k-ω | 0.5 à 1 | 1.6 à 2.2 |
 | RK3 : écart sur U entre deux Δt successifs, laminaire | 2e-3 à 7e-3 | 1e-6 à 5e-6 |
 
 L'ancien écart diminuait avec le maillage (terme en O(h²)). **Contrepartie mesurée** : l'ancien RK3
@@ -453,6 +454,36 @@ Restent d'ordre 1 : la **pression en Crank-Nicolson** (c'est celle du milieu du 
 pression ont Δt/2 de retard sur le temps affiché ; moyennes, amplitudes et fréquence inchangées) ; la
 **pression des schémas à projection** (RK, AB2 ; écarts de 1e-4 à 5e-4) ; et, avec ces schémas, la
 turbulence, la température et les scalaires, qui avancent en Euler implicite.
+
+**Grands pas de temps (C61).** Entre C55 et C60, les schémas implicites étaient instables sur
+maille fine de paroi, le plus souvent sans message (`docs/calculs_a_refaire.md`). La pression est
+maintenant corrigée par une projection incrémentale rotationnelle : p′ avec le coefficient 1/a₀
+(a₀ : terme en temps), puis p ← p + p′ − ν∇·u*. Le pas de temps complet est stable pour tout ν Δt/h² testé
+(analyse de von Neumann ; cavités à ν Δt/h² = 265 et 660). Il se vérifie en poursuivant un calcul en temps
+jusqu'au régime établi, qui doit être celui du calcul stationnaire (`tools/dev/banc_instationnaire.py`) :
+
+| C_d, Δt = 0.5 | avant C55 | C55 à C60 | maintenant | stationnaire |
+|---|---|---|---|---|
+| cylindre Re = 20, O 96 × 64 (Courant ≈ 19) | 2.336 | 11.8 | 2.015 | 2.011 |
+| sphère Re = 100 | 1.750 | divergence | 1.0882 | 1.0882 |
+| cylindre Re = 20, triangles / hybride | — | divergence | 2.250 / 2.236 | 2.250 / 2.236 |
+
+**Crank-Nicolson n'amortit rien** à θ = 0.5 : les termes explicites (convection d'ordre 2, diffusion non
+orthogonale) y font grandir les petites échelles dès un Courant de 1.25 avec une itération externe, 2 à 3
+avec deux. Mesuré sans protection : C_d = −3 800 (O, Courant 19), 20 000 (hybride), C_d ± 0.5 et St = 2 (O,
+192 × 128, Courant 1.85). `cn_theta = "auto"` (défaut) garde θ = 0.5 jusqu'à un Courant de 1, puis prend le plus
+petit θ stable d'après l'analyse de von Neumann, arrondi au-dessus (`tools/audit/c25_stabilite_theta.py` ; 0.565
+à Courant 2, 0.604 à 5, plus sur triangles ; `linearUpwind` : 1 − 0.5/C). BDF2 et Euler sont stables à tout Courant
+testé. Malgré θ > 0.5, Crank-Nicolson reste le plus précis au même Δt (cylindre Re = 100, 96 × 64 ; à petit pas,
+C_d 1.310 et C_l 0.31) :
+
+| Δt (Courant) | C_d, Crank-Nicolson / BDF2 | amplitude C_l, Crank-Nicolson / BDF2 |
+|---|---|---|
+| 0.05 (1.8) | 1.322 / 1.342 | 0.345 / 0.389 |
+| 0.1 (3.7) | 1.335 / 1.376 | 0.383 / 0.473 |
+| 0.2 (7.4) | 1.361 / 1.430 | 0.463 / 0.612 |
+
+Si la vitesse change de sens à chaque pas, un message le dit pendant le calcul, et `summary.json` le garde.
 
 ### 5.2 Solveurs linéaires (80 % du temps de calcul avant optimisation)
 
@@ -753,7 +784,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 |-----|----------|-----------|-----------|
 | Poiseuille périodique | ordre en espace | 2.0 | 2 (exact) |
 | Womersley | ordre en temps, 7 schémas | voir § 5.1 | exact |
-| Tourbillon de Taylor-Green advecté 32², Courant 1 | erreur max U, RK3 / Crank-Nicolson / BDF2 | 3.2e-3 / 4.8e-3 / 1.43e-2 (avant C55, RK3 / BDF2 : 1.13e-2 / 1.60e-2) | solution exacte |
+| Tourbillon de Taylor-Green advecté 32², Courant 1 | erreur max U, RK3 / Crank-Nicolson / BDF2 | 3.2e-3 / 4.5e-3 / 1.36e-2 (avant C55, RK3 / BDF2 : 1.13e-2 / 1.60e-2) | solution exacte |
 | Cavité entraînée Re = 100, 64² | profils u, v | écart max 0.004 / 0.009 (l'écart au minimum de u croît en raffinant, voir « Incertitude de maillage ») | Ghia et al. (1982) |
 | Cylindre Re = 20, O-grid, champ lointain à R = 40 diamètres | C_d | 2.011 (96×64) ; 2.009 (192×128) ; ≈ 2.00 pour R → ∞ (voir « Incertitude de maillage ») | 2.000 (Fornberg 1980), 2.003 (Takami & Keller 1969) : valeurs citées par un article récent (arXiv 2205.15886), originaux non relus ; 2.045 (Dennis & Chang 1970) |
 | Cylindre Re = 100 | St, C_d, C_l | tableau § 5.1 | St 0.164–0.167 ; C_d 1.32–1.35 ; C_l ≈ 0.32–0.34 |
@@ -859,8 +890,8 @@ Plus : conduction pure (profil linéaire exact à 1e-8), flux imposé (T paroi =
 | Laplacien, hexaèdres resserrés (MMS) | ordre en espace | 1.86 / 1.97 | 2 |
 | Conduite carrée laminaire 8², 16², 32² | erreur L2 sur u | 1.05e-2 / 3.2e-3 / 8.8e-4 (avant C55 : 2.0e-2 / 5.0e-3 / 1.26e-3) | série exacte (White, éq. 3-48) |
 | idem | débit | −0.14 / −0.17 / −0.06 % (avant C55 : +5.9 / +1.5 / +0.38 %) | idem |
-| Écoulement ABC, cube périodique, PIMPLE BDF2, Δt = 0.05, t = 1 | erreur U (p) | 2.8e-2 (1.7e-2) / 3.1e-3 (5.8e-3) / 1.6e-4 (1.8e-3) sur 8³ / 16³ / 32³ (avant C55 : 6.2e-2 / 7.1e-3 / 5.8e-4) | solution exacte u₀ e^{−νt} |
-| idem, BDF2 / RK3 / Crank-Nicolson, 16³ | erreur U | 3.07e-3 / 3.14e-3 / 3.12e-3 | idem |
+| Écoulement ABC, cube périodique, PIMPLE BDF2, Δt = 0.05, t = 1 | erreur U (p) | 2.8e-2 (1.7e-2) / 3.1e-3 (5.8e-3) / 1.9e-4 (1.8e-3) sur 8³ / 16³ / 32³ (avant C55 : 6.2e-2 / 7.1e-3 / 5.8e-4) | solution exacte u₀ e^{−νt} |
+| idem, BDF2 / RK3 / Crank-Nicolson, 16³ | erreur U | 3.10e-3 / 3.14e-3 / 3.12e-3 | idem |
 | Cavité, cylindre extrudés sur une couche entre plans de symétrie | champs ; C_d | identiques au 2D (1e-12 ; 1e-10) | même cas en 2D |
 | Canal Re_τ = 395 extrudé, périodique en x et z, SA / SST / k-ω / k-ε / SST-γ | U_b | écart au 2D ≤ 3e-6 ; SA 17.6402, τ_w = 1.000 | 2D ; 1D 17.6398 |
 | Conduite carrée turbulente, SST, Re_τ = 180 (2 048 cellules) | λ ; écoulement secondaire | 0.0419 ; nul (1e-14) | Blasius 0.0410 (ordre de grandeur) ; non nul en réalité (limite des modèles, § 8) |
@@ -1221,7 +1252,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    plans de symétrie. Elle ne s'applique pas en 3D véritable (erreur en 1/R², plus petite), ni en
    axisymétrique, ni avec flottabilité, zone poreuse ou force de volume. Compressible :
    [`docs/compressible.md`](docs/compressible.md), § 2.
-7. **Cylindre Re = 100** : St 0.161–0.163 contre 0.164–0.167 publié ; pas d'étude complète de
+7. **Cylindre Re = 100** : St 0.160–0.162 contre 0.164–0.167 publié ; pas d'étude complète de
    convergence en maillage et en taille de domaine. À Re = 20, C_d varie de 0.9 % quand le
    rayon du domaine double (R = 20 → 40 ; 2 % avant C59), plus que l'incertitude de maillage (§ 6).
 8. **Schémas explicites 2D** sur maillage colocalisé : erreur O(Δt·h²) de Rhie-Chow (§ 5.1) ;
