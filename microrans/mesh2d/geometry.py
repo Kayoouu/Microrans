@@ -312,7 +312,7 @@ def naca4_points(code: str = "0012", chord: float = 1.0, n: int = 201,
     - "sharp" : équation d'origine prolongée jusqu'à épaisseur nulle (x = 1.00893) puis
       ramenée à la corde (Vassberg & Jameson 2010) : épaisseur relative 11.90 % pour « 12 ».
     En transsonique (NACA 0012, M = 0.8, α = 1.25°, 192 × 64, venkat_k = 0.3), C_l vaut
-    0.3337 / 0.3343 / 0.3460 pour closed / sharp / open (docs/compressible.md § 3.5).
+    0.3505 / 0.3515 / 0.3551 pour closed / sharp / open (docs/compressible.md § 3.5).
     """
     te = str(trailing_edge).lower() if trailing_edge else ("closed" if closed_te else "open")
     if te not in NACA_TE:

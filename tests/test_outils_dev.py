@@ -77,3 +77,22 @@ def test_code_tree_ids():
     ids = arbres_code("HEAD")
     assert set(ids) == {"microrans", "tests"}
     assert all(len(v) == 40 for v in ids.values())
+
+
+def test_imports_absent_from_ci_are_reported(tmp_path):
+    """Un module installé ici mais pas par la CI (sympy, par un script de tools/) : deux
+    poussées en échec le 23 décembre 2026."""
+    assert avant_push.imports_non_declares() == []
+    (tmp_path / ".github/workflows").mkdir(parents=True)
+    (tmp_path / ".github/workflows/tests.yml").write_text('pip install -e ".[test,gui]"')
+    (tmp_path / "pyproject.toml").write_text(
+        'dependencies = ["numpy>=1.22"]\ntest = ["pytest>=7"]\ngui = ["PySide6>=6.5"]\n')
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_a.py").write_text(
+        "import json, pytest, numpy as np\nfrom PySide6 import QtCore\n"
+        "try:\n    import vtk\nexcept ImportError:\n    vtk = None\n"
+        "def test_x():\n    import campagne\n")
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/campagne.py").write_text("import sympy as sp\n")
+    out = avant_push.imports_non_declares(tmp_path)
+    assert len(out) == 1 and "campagne.py" in out[0] and "sympy" in out[0]

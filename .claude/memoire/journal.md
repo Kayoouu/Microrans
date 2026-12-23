@@ -20,6 +20,11 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
   et plantage) → étendu aux extrusions entre deux plans de symétrie.
 - Trouvé en relisant : dans l'interface, modifier le tableau des frontières effaçait `vortex` (clé sans
   colonne) → conservé, test.
+- **CI rouge non vue pendant 80 minutes** (35a65d2 puis 6f315cf) : `sympy`, importé par un test de C56 à
+  travers tools/audit, n'est pas installé en CI. J'avais écrit « CI verte » en me fiant au code de sortie de
+  `ci.py attendre … | tail -15` (celui de tail), sans lire « tests : failure ». → sympy dans l'extra `test` ;
+  `ci.py` finit par « VERDICT : … » ; `avant_push.py` refuse un import absent de la CI, et une poussée sur
+  une CI rouge si le commit n'en parle pas. Règle : lire la sortie, jamais le seul code de sortie.
 - Leçon : `echoue_avant.py` disait « absent » pour tout le fichier : un import de module nouveau en tête
   d'un fichier de tests empêche la preuve. L'importer dans les seuls tests qui l'utilisent.
 

@@ -141,15 +141,16 @@ def cmd_attendre(executables, delai, relancer=False) -> int:
                 print("  " + ligne(r))
             return 2
         time.sleep(30)
-    ok = True
+    ok = all(r["conclusion"] == "success" for r in der.values())
     print(f"CI de {sha[:7]} terminée en {(time.time() - t0) / 60:.1f} min :")
     for r in der.values():
         print("  " + ligne(r))
         if r["conclusion"] != "success":
-            ok = False
             details_echec(r)
         elif r["name"] == "executables":
             artefacts(r)
+    # dernière ligne : lisible même derrière « | tail », qui masque le code de sortie
+    print("VERDICT : " + ("CI verte" if ok else "CI ROUGE, à corriger avant toute autre tâche"))
     return 0 if ok else 1
 
 

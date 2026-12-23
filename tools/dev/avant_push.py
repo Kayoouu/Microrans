@@ -5,6 +5,10 @@ Refuse la poussée (code 2, raisons sur la sortie d'erreur) si :
 - ruff signale une erreur (microrans, tools, tests) ;
 - une ligne ajoutée dans un fichier contient un nom de modèle, ou `import tomllib` dans
   tests/ (absent de Python 3.10, utilisé par la CI) ;
+- un test (ou un script de tools/ qu'il importe) importe un module qui n'est ni standard, ni
+  déclaré dans pyproject.toml pour la CI : installé ici par hasard, absent là-bas ;
+- la CI du dernier commit poussé a échoué et aucun message de commit à pousser ne parle de
+  la CI (23 décembre 2026 : échec non lu pendant une heure) ;
 - les commits à pousser changent microrans/ ou tests/ sans que la suite complète
   (tools/dev/suite.py) ait passé sur ce code exact. Exception voulue : créer le fichier
   indiqué dans le message (trace de la décision).
@@ -14,6 +18,7 @@ Refuse la poussée (code 2, raisons sur la sortie d'erreur) si :
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shutil
@@ -73,6 +78,61 @@ def lignes_interdites(diff: str) -> list[str]:
     return out
 
 
+def imports_non_declares(racine=RACINE) -> list[str]:
+    """Modules importés par tests/ (et par les scripts de tools/ que les tests importent) absents
+    de la bibliothèque standard et des dépendances installées par la CI."""
+    projet = (racine / "pyproject.toml").read_text(encoding="utf-8")
+    ci = re.search(r'pip install -e "\.\[([^\]]*)\]"',
+                   (racine / ".github/workflows/tests.yml").read_text(encoding="utf-8"))
+    listes = [re.search(rf"^{nom} = \[(.*?)\]", projet, re.M | re.S)
+              for nom in ["dependencies"] + ci.group(1).split(",")]
+    connus = {re.match(r"[\w-]+", d).group(0).lower().replace("-", "_")
+              for m in listes for d in re.findall(r'"([^"]+)"', m.group(1))}
+    outils = {f.stem: f for f in (racine / "tools").rglob("*.py")}
+    locaux = {"microrans", "conftest", *(f.stem for f in (racine / "tests").glob("*.py"))}
+    connus.add("pil")                          # Pillow : installé avec matplotlib
+    a_voir, vus, out = sorted((racine / "tests").glob("*.py")), set(), []
+    while a_voir:
+        f = a_voir.pop(0)
+        if f in vus:
+            continue
+        vus.add(f)
+        texte = f.read_text(encoding="utf-8")
+        arbre = ast.parse(texte)
+        facultatif = set()                     # try: import x … except ImportError
+        saute = set(re.findall(r"importorskip\(['\"](\w+)", texte))
+        for n in ast.walk(arbre):
+            if isinstance(n, ast.Try):
+                facultatif |= {id(k) for b in n.body for k in ast.walk(b)}
+        for n in ast.walk(arbre):
+            noms = ([a.name for a in n.names] if isinstance(n, ast.Import) else
+                    [n.module] if isinstance(n, ast.ImportFrom) and n.module and not n.level
+                    else [])
+            for nom in {x.split(".")[0] for x in noms}:
+                if nom in outils and nom not in locaux:
+                    a_voir.append(outils[nom])
+                elif not (nom in sys.stdlib_module_names or nom in locaux or id(n) in facultatif
+                          or nom in saute or nom.lower() in connus):
+                    out.append(f"{f.relative_to(racine)} : `{nom}` n'est pas installé par la CI "
+                               "(pyproject.toml, extra « test »)")
+    return out
+
+
+def ci_precedente_en_echec(base: str) -> list[str]:
+    """La CI du dernier commit poussé a échoué, et rien dans les messages à pousser n'en parle."""
+    try:
+        import ci
+        sha = git("rev-parse", base)
+        r = ci.derniere_par_workflow(ci.executions(sha)).get("tests")
+    except (Exception, SystemExit):            # API injoignable : pas de contrôle
+        return []
+    if r and r["conclusion"] == "failure" and not re.search(
+            r"\bCI\b", git("log", "--format=%B", f"{base}..HEAD")):
+        return [f"la CI de {sha[:7]} a échoué ({r['html_url']}) : la corriger d'abord, et le dire "
+                "dans le message de commit"]
+    return []
+
+
 def _suite_ok(arbres: dict) -> bool:
     try:
         res = json.loads((dossier_travail("suite") / "resultats_suite.json")
@@ -92,9 +152,11 @@ def problemes_depot() -> list[str]:
                        capture_output=True, text=True)
     if r.returncode:
         out.append("ruff :\n" + (r.stdout + r.stderr).strip()[-1500:])
+    out += imports_non_declares()
     base = f"origin/{BRANCHE}"
     if not git("rev-parse", "--verify", "-q", base, check=False):
         return out
+    out += ci_precedente_en_echec(base)
     out += lignes_interdites(git("diff", "--no-color", "-U0", f"{base}..HEAD"))
     changes = git("diff", "--name-only", f"{base}..HEAD").splitlines()
     if any(f.startswith(("microrans/", "tests/")) for f in changes):
