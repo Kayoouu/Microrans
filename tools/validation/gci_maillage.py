@@ -6,7 +6,8 @@ négligeable devant l'erreur de maillage). En 3D le résidu plafonne vers 1e-9 :
 n'est jamais atteint (conduite 32² : 40 000 itérations) ; à 1e-9 la vitesse débitante est à
 2e-7 près de celle des 40 000 itérations, devant ~1e-2 d'écart entre maillages.
 Le cylindre est aussi calculé avec un domaine 2 fois plus petit et 2 fois plus grand
-(rayon du champ lointain 20, 40, 80) : effet de la taille du domaine sur C_d.
+(rayon du champ lointain 20, 40, 80) : effet de la taille du domaine sur C_d, avec et sans la
+correction du champ lointain (fv2d/farfield.py).
 
     python tools/validation/gci_maillage.py <dossier de sortie>
 
@@ -111,20 +112,22 @@ for title, what, fn, dim, ref, ref_txt in CASES:
 
 # taille du domaine (cylindre, maillage moyen, même première maille et même progression
 # radiale : n_radial ajusté)
-dom = {}
-for radius, n_radial in ((20.0, 57), (40.0, 64), (80.0, 72)):
-    c = copy.deepcopy(load_config(examples_dir() / "cylindre_re20.toml"))
-    c["mesh"].update(n_around=96, n_radial=n_radial, first_height=0.01,
-                     farfield_radius=radius)
-    c["solver"].update(tol=1e-10, max_iter=20000)
-    s, solver, t = run(c, f"domaine_{radius:g}")
-    dom[radius] = {"Cd": s["cylinder"]["Cd"], "cellules": solver.mesh.n_cells,
-                   "iterations": s.get("iterations")}
-    print(f"== domaine R = {radius:g} : {dom[radius]}", flush=True)
-# même extrapolation que pour le maillage, en 1/R (rapport 2 : « cellules » = R, dim = 1)
-dom["extrapolation"] = gci([dom[r]["Cd"] for r in (80.0, 40.0, 20.0)], (80, 40, 20), 1)
-print(f"== domaine, extrapolation R → ∞ : {dom['extrapolation']}", flush=True)
-results["cylindre_taille_domaine"] = dom
+for vortex in ("auto", "none"):
+    dom = {}
+    for radius, n_radial in ((20.0, 57), (40.0, 64), (80.0, 72)):
+        c = copy.deepcopy(load_config(examples_dir() / "cylindre_re20.toml"))
+        c["mesh"].update(n_around=96, n_radial=n_radial, first_height=0.01,
+                         farfield_radius=radius)
+        c["boundary"]["farfield"]["vortex"] = vortex
+        c["solver"].update(tol=1e-10, max_iter=20000)
+        s, solver, t = run(c, f"domaine_{radius:g}_{vortex}")
+        dom[radius] = {"Cd": s["cylinder"]["Cd"], "cellules": solver.mesh.n_cells,
+                       "iterations": s.get("iterations")}
+        print(f"== domaine R = {radius:g}, vortex = {vortex} : {dom[radius]}", flush=True)
+    # même extrapolation que pour le maillage, en 1/R (rapport 2 : « cellules » = R, dim = 1)
+    dom["extrapolation"] = gci([dom[r]["Cd"] for r in (80.0, 40.0, 20.0)], (80, 40, 20), 1)
+    print(f"== domaine, extrapolation R → ∞ : {dom['extrapolation']}", flush=True)
+    results[f"cylindre_taille_domaine_{vortex}"] = dom
 
 (OUT / "gci.json").write_text(json.dumps(results, indent=1, ensure_ascii=False),
                               encoding="utf-8")

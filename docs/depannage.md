@@ -291,7 +291,10 @@ Ce sont des règles usuelles en CFD, valables pour tout logiciel :
   dans chaque direction. Si Cd ou Cl change encore beaucoup, le premier maillage était trop
   grossier.
 - **Taille du domaine** : les frontières d'entrée, de sortie et de champ lointain doivent
-  être loin de l'obstacle, sinon elles le « sentent ».
+  être loin de l'obstacle, sinon elles le « sentent ». Corps isolé en 2D (`farfield` tout autour) :
+  corrigé automatiquement, 15 à 30 longueurs suffisent (README § 8, point 6b). Entrée, sortie et
+  parois ou symétries latérales : pas de correction, elles serrent l'écoulement comme les parois
+  d'une soufflerie.
 - **Nombre de Reynolds** : vérifier Re = U L / ν. Le résumé l'affiche :
   `ν = 0.01 m²/s, U = 1, L = 1 → Re = U L / ν = 100`. Une erreur d'unité sur ν change tout.
 

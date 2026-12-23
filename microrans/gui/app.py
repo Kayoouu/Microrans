@@ -2372,9 +2372,9 @@ class MainWindow(QMainWindow):
         for r in range(self.bc_table.rowCount()):
             name = self.bc_table.item(r, 0).text()
             t = self.bc_table.cellWidget(r, 1).currentData()
-            # clés sans colonne (profil de débit, flux de scalaires…) conservées
+            # clés sans colonne (profil de débit, flux de scalaires, champ lointain) conservées
             spec = {k: v for k, v in old.get(name, {}).items()
-                    if k in ("profile", "scalar_flux")}
+                    if k in ("profile", "scalar_flux") or (k == "vortex" and t == "farfield")}
             spec["type"] = t
             ux = num(self.bc_table.item(r, 2).text() if self.bc_table.item(r, 2) else "")
             uy = num(self.bc_table.item(r, 3).text() if self.bc_table.item(r, 3) else "")

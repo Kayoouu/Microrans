@@ -116,7 +116,7 @@ def test_cylinder_re20_drag():
     assert s.run_steady(max_iter=1500, tol=1e-6)
     f = s.forces()["cylinder"]["total"]
     cd = f[0] / 0.5
-    assert 2.0 < cd < 2.1            # Dennis & Chang (1970) : 2.045
+    assert 2.0 < cd < 2.03           # exemple : 2.011 ; domaine infini : 2.000 (Fornberg 1980)
     assert abs(f[1] / 0.5) < 1e-6    # portance nulle (symétrie)
 
 

@@ -47,7 +47,7 @@ Plan (ordre ; cocher au fur et à mesure) :
       en 3D (10⁶) et multi-cœur, gain chiffré → décision de l'utilisateur.
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
-- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c24 (C42 à C58) ; limites du
+- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c24 (C42 à C59) ; limites du
       README relues et remesurées. Reste : compressible turbulent (à voir).
 - [x] S9 **Précision à maillage donné** (C55) : fait le 23 décembre.
 - [ ] S10 Suites de C55 / C56, par ordre d'intérêt : (a) fait, sans changement de code : SIMPLEC lent
@@ -55,8 +55,9 @@ Plan (ordre ; cocher au fur et à mesure) :
       0.9 reste le meilleur dès 16³ (cavité : 113 it contre 159 à 0.8 et 227 à 0.7) ;
       (b) gradient d'ordre 1 dans les mailles de bord et sur triangles (production de k, ν_t des
       limiteurs) ; (c) k-ε non convergé sur un profil à 192 mailles (C58 : ne diverge plus) ; (d) lignes du README marquées
-      « avant C55 » : hybride NACA, NACA 2412, NASA α = 10°, polaire au-delà de 8°, T3A fin, T3A-, T3B ;
-      (e) cylindre Re = 100 : convergence en maillage et en taille de domaine (README § 8, point 7).
+      « avant C55 » : hybride NACA, NACA 2412, NASA α = 10° (en cours), T3A fin, T3A-, T3B ;
+      (e) cylindre Re = 100 : convergence en maillage et en taille de domaine (README § 8, point 7 ; en cours).
+- [x] S11 **C59**, erreur de taille de domaine des corps isolés en 2D : fait le 23 décembre.
 - [x] S7 Jalon B : import de maillage 3D Gmsh (agent E, intégré le 23) ; `docs/maillage_3d_gmsh.md`.
 - [x] S7b **C37**, gradient faux sur triangles, hybride, tétraèdres : Green-Gauss corrigé de
       l'asymétrie, localement. Trouvés en le vérifiant : C38 (couplé + SA, maillage en C), C39 (k-ε
@@ -139,16 +140,8 @@ turbulence, viscoélasticité.
 - Après F3 : la page Résultats de l'interface ne lit pas `[output] slice_axis` /
   `slice_value` (plan des figures en ligne de commande) ; un plan hors du domaine n'est
   signalé qu'après le calcul (figures omises, ATTENTION), pas avant.
-- Après GCI : l'exemple `cylindre_re20` (champ lointain R = 40) donne C_d 1.5 % au-dessus
-  de l'estimation R → ∞ (≈ 2.007, extrapolée de R = 20, 40, 80) ; un domaine plus grand
-  changerait les chiffres documentés (README, tutoriel, tests 2.0 < C_d < 2.1) : à mesurer
-  (coût, R = 160 ?) avant de décider. Cylindre Re = 100 : même question (limite 7).
 - Cavité Re = 100 : u min converge vers −0.21395 ± 1e-4, à 1.4 % de Ghia (−0.21090) ;
   pas de référence plus fine vérifiée depuis l'environnement (recherche du 2026-10-09).
-- Exemples NACA (R = 30) : erreur de domaine C_l −1.5 %, C_d +3.5 % (R → ∞ extrapolé,
-  2026-10-11). Options : R = 100 ou 300 (+9 % / +19 % de cellules à même 1re maille et
-  même progression) ou correction tourbillonnaire du champ lointain ; change les chiffres
-  documentés et la polaire : à mesurer (coût) avant de décider.
 - Campagnes : c8 écrit des `_audit_*.toml` temporaires dans microrans/examples ; ne pas
   lancer c1 / c6 en même temps que c8 (c6 les a ramassés le 2026-10-11). Scripts à
   corriger (faux constats du 2026-10-13) : c2 ajoute `max_steps` (clé inconnue) et change
@@ -159,11 +152,6 @@ turbulence, viscoélasticité.
   les tolérances des solveurs linéaires.
 - NASA TMR (profils, plaque plane) : à faire si l'utilisateur autorise
   turbmodels.larc.nasa.gov (refusé du 10 au 12 octobre 2026).
-- Exemples NACA : maillage en C (probablement plus juste : sillage proche résolu ; C_l
-  −1.7 %, C_d −3 % par rapport à l'O) et domaine plus grand (R = 30 : C_l −1.5 %, C_d
-  +3.5 %) ; les deux effets se compensent en partie sur C_l. Coût mesuré : C 12 288
-  cellules, 3 000 it ≈ 180 s et « NON CONVERGÉ » à tol 1e-5, contre O 834 it / 34 s.
-  Change les chiffres documentés : décider après mesure complète (C, R = 100).
 
 
 ## Décisions qui appartiennent à l'utilisateur (ne pas trancher seul)

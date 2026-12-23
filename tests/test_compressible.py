@@ -325,13 +325,13 @@ def test_monitor_tol_follows_slow_explicit_convergence():
     """monitor_tol en RK3 : la fenêtre fixe de 200 itérations, comparée à ses deux bouts,
     annonçait « convergé (efforts stabilisés) » à 1 100 itérations avec C_l à −2.5 % et C_d
     à −3.1 % (48 × 16, M = 0.7, α = 4°, monitor_tol = 1e-3 ; maillage d'avant C36). Référence :
-    résidus à 1e-10 en implicite (remesurée après C37)."""
+    résidus à 1e-10 en implicite (remesurée après C59)."""
     S = _naca(48, 16, 0.7, 4.0, steady_scheme="rk3", cfl=2.0, tol=1e-30, monitor_tol=1e-3,
               max_iter=6000)
     assert S.run_steady() and S.converged == "forces"
     cd, cl = _cd_cl(S)
-    assert cl == pytest.approx(0.643624, rel=2e-3)
-    assert cd == pytest.approx(0.0320709, rel=2e-3)
+    assert cl == pytest.approx(0.644151, rel=2e-3)
+    assert cd == pytest.approx(0.0321377, rel=2e-3)
 
 
 def test_no_stop_during_first_order_phase():
@@ -529,22 +529,19 @@ def test_farfield_vortex_correction_removes_domain_size_effect(tmp_path):
     from microrans.mesh2d.builder import load_config
     cl = {}
     for R in (10.0, 100.0):
-        for vortex in (False, True):
+        for vortex in ("none", "auto"):
             cfg = load_config(examples_dir() / "compressible_naca0012_transsonique.toml")
             nr = int(round(24 * math.log(R / 0.002) / math.log(30 / 0.002)))
             cfg["mesh"].update(n_around=64, n_radial=nr, farfield_radius=R, first_height=6e-3)
             cfg["flow"]["mach"] = 0.5
             cfg["solver"].update(max_iter=600, tol=1e-7, monitor_tol=1e-5)
-            if vortex:
-                cfg["boundary"]["farfield"]["vortex"] = [0.25, 0.0]
-            else:
-                cfg["boundary"]["farfield"].pop("vortex", None)
+            cfg["boundary"]["farfield"]["vortex"] = vortex
             cfg["output"] = {"vtk": False, "checkpoint": False, "forces": ["airfoil"]}
             s = run_case(cfg, examples_dir(), out_dir=tmp_path, verbose=False, plot=False)
             assert s["converged"]
             cl[R, vortex] = s["airfoil"]["Cl"]
-    assert cl[100.0, True] == pytest.approx(cl[10.0, True], rel=5e-3)
-    assert cl[100.0, False] > 1.02 * cl[10.0, False]
+    assert cl[100.0, "auto"] == pytest.approx(cl[10.0, "auto"], rel=2e-3)
+    assert cl[100.0, "none"] > 1.02 * cl[10.0, "none"]
 
 
 def test_implicit_cfl_cap_kept_during_transonic_startup():

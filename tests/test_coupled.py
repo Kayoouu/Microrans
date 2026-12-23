@@ -102,7 +102,7 @@ def test_cylinder_re20_drag():
     assert s.run_steady(max_iter=100, tol=1e-6)
     assert s.iterations < 40
     cd = s.forces()["cylinder"]["total"][0] / 0.5
-    assert 2.0 < cd < 2.1            # Dennis & Chang (1970) : 2.045
+    assert 2.0 < cd < 2.03           # exemple : 2.011 ; domaine infini : 2.000 (Fornberg 1980)
     # factorisation LU réutilisée d'une itération à l'autre (préconditionneur GMRES)
     assert s._coupled_lin["factorizations"] < s.iterations
 

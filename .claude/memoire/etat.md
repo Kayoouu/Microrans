@@ -8,21 +8,24 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- **C55 à C58** (23 décembre, dernier lot) : schémas plus précis par défaut (`convection_U`,
+- **C59** (23 décembre, dernier lot) : champ lointain d'un corps isolé (2D, extrudé, compressible) corrigé de
+  la vitesse induite ; `[boundary.<nom>] vortex = "auto"` (défaut), `"none"`, `[x, y]` ; efforts des profils :
+  C_d −4 % à 4°, −13 % à 10 et 14° (R = 30). Cylindre Re = 20 : 2.011 (référence 2.000).
+- **C55 à C58** (23 décembre) : schémas plus précis par défaut (`convection_U`,
   `convection_T = "kappa"`, κ `"auto"` : 0 sur triangles / tétraèdres, `rhie_chow = "auto"`, `wall_order = 2`,
   ν non newtonienne aux faces) ; diffusion de k, ω, ε d'ordre 2 sur maillage non orthogonal ; révision du
   code écrite dans chaque résultat ; k, ω, ε résolus avec une tolérance par maille, k-ε démarré depuis
   SST. Chiffres : README § 5.4, § 6, § 8 point 5. À refaire : `docs/calculs_a_refaire.md`.
 - **Audit 4 en cours** : campagnes sans référence extérieure, c18 (invariances), c19 (clés sans
   effet), c20 (bilans), c21 et c24 (solutions manufacturées : 2D, turbulence, 3D), c22
-  (compressible), c23 (ordre en temps). Défauts corrigés : C42 à C58 (une ligne chacun dans
+  (compressible), c23 (ordre en temps). Défauts corrigés : C42 à C59 (une ligne chacun dans
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **7d1a32f** (C54 compris, avant C55) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51308534548 (Windows : artefact 17652581981,
-  Linux : 17652016878 ; expirent le 2027-03-23) ; tests :
-  https://github.com/Kayoouu/Microrans/actions/runs/51308535380. L'utilisateur a demandé « je peux
+- Exécutables de **35a65d2** (C58 compris, avant C59) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51354989421 (Windows : artefact 17672156820,
+  Linux : 17671472795 ; expirent le 2027-03-23) ; tests :
+  https://github.com/Kayoouu/Microrans/actions/runs/51354938982. L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
 - Suite de tests : 715 passés, 3 ignorés, 9.6 min (`--parties 2`, 23 décembre, C58).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
@@ -47,7 +50,7 @@
 | Calcul complet 10⁶ cellules, 10 it (E2, côte à côte) | 375 s → 195 s (préparation 254 s → 78 s) |
 | Distance à la paroi 2D, 490 000 cellules | 91 s → 2.7 s |
 | NACA 0012 Euler M = 0.8, exemple (venkat_k 0.3), résidus < 1e-8 | 192 × 64 : 452 it, 50 s ; 384 × 128 : 868 it, 409 s (avant, K 0.05 : 1 011 it / 112 s ; ~13 min) |
-| Même cas après C36 (23 déc.), C_l ; C_d (384 × 128, bord de fuite fermé) | 0.3524 ; 0.02266 (référence atelier High-Order CFD, lue dans un extrait : 0.3529 ; 0.02275) ; ancien 0.3333 faux |
+| Même cas après C36 et C59 (23 déc.), C_l ; C_d (384 × 128, bord de fuite fermé) | 0.3527 ; 0.02273 (référence atelier High-Order CFD, lue dans un extrait : 0.3529 ; 0.02275) ; ancien 0.3333 faux |
 
 Préparation 3D maintenant dominée par la construction du maillage (~35 s à 10⁶) ; un
 calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1.5 h.
@@ -103,13 +106,12 @@ calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1
 - Un calcul = un cœur (BLAS limité à 1 fil depuis F1) ; SIMPLE lent sur maillages fins étirés.
 - NACA 0012 transsonique : l'« explication » du lot 30 était fausse ; l'écart venait du maillage
   en O (C36). Références lues seulement dans des extraits (articles bloqués par le proxy).
-- Profil en O : 256 mailles autour pour C_d à 0.5 % ; à 128 (exemples), +2.5 %.
+- Profil : 256 mailles autour ; à 128 (exemples), C_d +0.8 % en O (4°).
 - Transition γ validée seulement sur plaques sans gradient de pression.
 - 3D : pas de mailleur général ; import Gmsh (tétraèdres : ×2 par cellule, turbulence non validée).
 - k-ε autour d'un profil : pas convergé avec SIMPLEC (800 it) ni en maillage en C ; plusieurs
   solutions voisines (C_d 0.0126 à 0.0135) : déconseillé (README § 8, limite 5).
-- À refaire par l'utilisateur : calculs antérieurs au 23 décembre sur triangles ou en hybride
-  (C37), profils en O (C36), k-ε (C39).
+- À refaire par l'utilisateur : `docs/calculs_a_refaire.md` (C36, C37, C39, C55 à C59).
 
 ## Fichiers clés
 

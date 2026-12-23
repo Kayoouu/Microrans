@@ -44,8 +44,9 @@ Choix numériques (et pourquoi)
 - Conditions aux limites (par état fantôme, puis le même solveur de Riemann à la face) :
     farfield           invariants de Riemann 1D normaux (Blazek § 8.4 / Jameson 1983) ;
                        entrée / sortie, subsonique / supersonique selon la vitesse normale ;
-                       option vortex = [x, y] : correction de tourbillon ponctuel (profils
-                       portants, subsonique à l'infini ; voir _vortex_update)
+                       stationnaire, corps isolé, subsonique à l'infini : corrigé de la
+                       vitesse induite par le corps (_vortex_update ; vortex = "none" : sans ;
+                       [x, y] : point d'application imposé)
     supersonic_inlet   état imposé (écoulement amont par défaut, ou mach / p / T / angle)
     inlet              entrée subsonique : pression totale p0, température totale T0,
                        direction ; invariant sortant u_n + 2c/(γ−1) extrapolé (Blazek § 8.5)
@@ -70,6 +71,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from ..mesh2d.mesh import Mesh2D
+from .farfield import closed_body_center, induced_velocity
 from .fvm import FVM
 
 COMP_BC_TYPES = ("farfield", "supersonic_inlet", "inlet", "outlet", "supersonic_outlet",
@@ -593,7 +595,7 @@ class CompressibleSolver2D:
                 raise ValueError(f"[boundary.{name}] : aucune frontière « {name} » dans le "
                                  f"maillage (frontières : {', '.join(sorted(names))}).")
         C = m.face_centers[self.ni:]
-        vortex = []
+        center = None                               # champ lointain : corps isolé, automatique
         for patch in m.patches:
             sl = slice(patch.start - self.ni, patch.start - self.ni + patch.size)
             self.patch_slices[patch.name] = sl
@@ -611,12 +613,14 @@ class CompressibleSolver2D:
             if bkind in ("farfield", "supersonic_inlet"):
                 st = _state_from_spec(spec, fs)
                 self.bc_state[:, sl] = np.array([st.rho, st.u, st.v, st.p])[:, None]
-            if bkind == "farfield" and spec.get("vortex") is not None:
+            if bkind == "farfield" and spec.get("vortex", "auto") == "none":
+                center = "none"
+            elif bkind == "farfield" and spec.get("vortex", "auto") != "auto":
                 c = np.asarray(spec["vortex"], float).reshape(-1)
                 if c.size != 2:
                     raise ValueError(f"[boundary.{patch.name}] vortex = [x, y] (point "
                                      "d'application du tourbillon, ex. quart de corde).")
-                vortex.append((sl, c))
+                center = c
             if bkind == "inlet":
                 self.bc_p0[sl] = _value(spec.get("p0", spec.get("total_pressure", fs.p0)),
                                         x, y)
@@ -640,16 +644,21 @@ class CompressibleSolver2D:
         if np.any(kind < 0):
             raise ValueError("Faces frontières sans condition aux limites.")
         self._vortex = None
-        if vortex:
-            if fs.mach >= 1.0 or fs.speed <= 0.0:
+        subsonic = 0.0 < fs.mach < 1.0
+        if isinstance(center, np.ndarray):
+            if not subsonic:
                 raise ValueError("Correction de tourbillon (vortex) : écoulement amont "
                                  "subsonique et non nul seulement.")
-            faces = np.concatenate([np.arange(nb)[sl] for sl, _ in vortex])
-            ctr = np.concatenate([np.tile(c, (len(np.arange(nb)[sl]), 1)) for sl, c in vortex])
-            d = C[faces] - ctr
-            self._vortex = {"faces": faces, "r": np.hypot(d[:, 0], d[:, 1]),
-                            "theta": np.arctan2(d[:, 1], d[:, 0]),
-                            "base": self.bc_state[:, faces].copy(), "gamma": 0.0}
+        elif subsonic and center is None and np.any(kind == _FAR):
+            uniform = all(np.ptp(self.bc_state[:, kind == _FAR], axis=1) == 0.0)
+            center = closed_body_center(m, {
+                p.name: "wall" if (k := self.bc_types[p.name]) == "slip_wall"
+                and p.type != "empty" else k for p in m.patches}) if uniform else None
+        if isinstance(center, np.ndarray):
+            faces = np.nonzero((kind == _FAR) | (kind == _OUTLET))[0]
+            self._vortex = {"faces": faces, "r": C[faces] - center, "gamma": (0.0, 0.0),
+                            "base": self.bc_state[:, faces].copy(),
+                            "outlet": kind[faces] == _OUTLET, "p": self.bc_p[faces] - fs.p}
         self.kind = kind
         self._bc = {c: np.nonzero(kind == c)[0] for c in range(7)}
         self._bc = {c: i for c, i in self._bc.items() if len(i)}
@@ -716,46 +725,46 @@ class CompressibleSolver2D:
         return G
 
     def _vortex_update(self):
-        """Correction de tourbillon ponctuel du champ lointain (Thomas & Salas 1986, AIAA J.
-        24(7) ; Blazek, « Computational Fluid Dynamics », 3e éd., § 8.4) : l'état amont des
-        faces « farfield » reçoit la vitesse induite par la circulation Γ = L′/(ρ∞ U∞)
-        (Kutta-Joukowski, L′ = portance actuelle des parois), avec la correction de
-        Prandtl-Glauert :
+        """Correction du champ lointain (farfield.py) : l'état amont des faces « farfield »
+        reçoit la vitesse induite par la circulation Γ = L′/(ρ∞ U∞) (Kutta-Joukowski ; Thomas &
+        Salas 1986, AIAA J. 24(7) ; Blazek, « Computational Fluid Dynamics », 3e éd., § 8.4) :
             u = u∞ + Γβ/(2πr) sin θ / (1 − M∞² sin²(θ − α)),
             v = v∞ − Γβ/(2πr) cos θ / (1 − M∞² sin²(θ − α)),   β = √(1 − M∞²),
+        et par le déficit de débit du sillage Q = D′/(ρ∞ U∞) · (1 + (γ − 1) M∞²) (le sillage est
+        aussi plus chaud, donc moins dense : p et enthalpie totale égales à celles d'amont) ;
         pression et masse volumique déduites à enthalpie totale et entropie amont. Sans
         elle, la portance dépend de la taille du domaine (NACA 0012, M = 0.8 : +2 % entre
         30 et 100 cordes) ; avec, elle devient ~indépendante de la distance."""
         self._vortex_apply(self._vortex_gamma())
 
     def _vortex_gamma(self):
-        """Γ = L′/(ρ∞ U∞) des efforts de l'itéré précédent (flux mémorisés par
-        residual(store=True)) : pas de résidu supplémentaire."""
+        """(Γ, Q) des efforts de l'itéré précédent (flux mémorisés par residual(store=True)) :
+        pas de résidu supplémentaire."""
         fs = self.fs
         ed = np.array([fs.u, fs.v]) / fs.speed
         el = np.array([-ed[1], ed[0]])
         walls = self.walls
-        lift = float(sum(f["total"] @ el for f in self.forces(walls).values())) if walls \
-            else 0.0
-        return lift / (fs.rho * fs.speed)
+        F = sum(f["total"] for f in self.forces(walls).values()) if walls else np.zeros(2)
+        k = 1.0 / (fs.rho * fs.speed)
+        return (float(F @ el) * k,
+                float(F @ ed) * k * (1.0 + (self.gas.gamma - 1.0) * fs.mach ** 2))
 
     def _vortex_apply(self, gam):
         vx = self._vortex
         fs, g = self.fs, self.gas.gamma
         vx["gamma"] = gam
-        M = fs.mach
-        beta = np.sqrt(1.0 - M * M)
-        alpha = np.arctan2(fs.v, fs.u)
-        th, r = vx["theta"], np.maximum(vx["r"], 1e-300)
-        k = gam * beta / (2.0 * np.pi * r) / (1.0 - (M * np.sin(th - alpha)) ** 2)
+        du = induced_velocity(vx["r"], np.array([fs.u, fs.v]) / fs.speed, *gam, fs.mach)
+        # premières itérations : efforts sans rapport avec la solution
+        du /= max(float(np.abs(du).max()) / (0.1 * fs.speed), 1.0)
         base = vx["base"]
-        u = base[1] + k * np.sin(th)
-        v = base[2] - k * np.cos(th)
+        u, v = base[1] + du[:, 0], base[2] + du[:, 1]
         c2i = g * base[3] / base[0]
         c2 = np.maximum(c2i + 0.5 * (g - 1.0) * (base[1] ** 2 + base[2] ** 2 - u * u - v * v),
                         1e-6 * c2i)
         p = base[3] * (c2 / c2i) ** (g / (g - 1.0))
         self.bc_state[:, vx["faces"]] = np.vstack([g * p / c2, u, v, p])
+        out = vx["outlet"]
+        self.bc_p[vx["faces"][out]] = (p + vx["p"])[out]
 
     def _farfield(self, W, Winf, nx, ny):
         """Invariants de Riemann normaux (Blazek § 8.4 ; Jameson & Baker 1983)."""
@@ -1212,7 +1221,8 @@ class CompressibleSolver2D:
         if "psi_frozen" in arrays:
             self._psi_frozen = arrays["psi_frozen"]
         if self._vortex is not None and meta.get("vortex_gamma") is not None:
-            self._vortex["resume_gamma"] = float(meta["vortex_gamma"])
+            g = meta["vortex_gamma"]                 # un nombre : avant C59, sans la source
+            self._vortex["resume_gamma"] = tuple(g) if isinstance(g, (list, tuple)) else (g, 0.0)
         return True
 
     def _relative(self, norms):

@@ -18,7 +18,7 @@ INC, COMP = "incompressible", "compressible"
 BC_INC = {"wall": ("U", "T", "q", "U_theta", "omega"),
           "inlet": ("U", "flow_rate", "profile", "T", "U_theta"),
           "pressure_inlet": ("p0", "p", "T", "U_theta"), "outlet": ("p",),
-          "farfield": ("U", "p", "T", "U_theta"), "symmetry": (), "axis": ()}
+          "farfield": ("U", "p", "T", "U_theta", "vortex"), "symmetry": (), "axis": ()}
 _STATE = ("mach", "pressure", "p", "temperature", "T", "density", "velocity", "U", "angle")
 BC_COMP = {"farfield": (*_STATE, "vortex"), "supersonic_inlet": _STATE,
            "inlet": ("p0", "total_pressure", "T0", "total_temperature", "direction", "angle"),

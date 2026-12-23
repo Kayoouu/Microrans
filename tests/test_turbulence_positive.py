@@ -53,7 +53,7 @@ def test_monotone_diffusion_not_truncated_on_a_smooth_field():
     assert np.abs(r1 - r0).sum() < 0.02 * np.abs(r0).sum()
 
 
-@pytest.mark.parametrize("modele,n,Cl,Cd", [("ke", 64, 0.4208, 0.01515), ("kw", 96, 0.4283, 0.01213)])
+@pytest.mark.parametrize("modele,n,Cl,Cd", [("ke", 64, 0.4276, 0.01471), ("kw", 96, 0.4353, 0.01166)])
 def test_two_equation_models_converge_around_an_airfoil(tmp_path, modele, n, Cl, Cd):
     c = naca(n)
     c["physics"]["model"] = modele
@@ -101,4 +101,4 @@ def test_k_epsilon_started_from_sst(tmp_path, monkeypatch):
         assert s["converged"]
         Cd.append(s["airfoil"]["Cd"])
     assert Cd[1] == pytest.approx(Cd[0], rel=1e-4)
-    assert Cd[0] == pytest.approx(0.01787, rel=0.01)
+    assert Cd[0] == pytest.approx(0.01746, rel=0.01)

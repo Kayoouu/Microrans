@@ -18,6 +18,7 @@ autres cas. Détail de chaque ligne : [`audit_utilisateur.md`](audit_utilisateur
 
 | Révision | Publiée le | Calculs concernés | Écart mesuré avant correction |
 |---|---|---|---|
+| C59 | 23/12/2026 | Corps isolé en 2D (profil, cylindre), domaine de moins de ≈ 300 longueurs | NACA 0012, R = 30 cordes : C_d +3.9 % à 4°, +15 % à 10° et 14° ; C_l −1.6 % à 4°. Cylindre Re = 20, R = 40 : C_d +1.6 %. Compressible sans `vortex` : C_l −4.6 % (M = 0.8, R = 30) |
 | C58 | 23/12/2026 | k-ε autour d'un profil | la solution dépendait du départ : NACA 0012, C_d de 0.0107 à 0.0154 à 64 mailles, 0.0226 au lieu de 0.0179 à 48 ; divergence à 192 mailles, avec SIMPLEC et en maillage en C. Plaque plane : inchangé. k-ω et SST : mêmes solutions, départ plus sûr |
 | C56 | 23/12/2026 | k-ω, SST, k-ε sur maillage non orthogonal, calculés avec C40 à C54 | précision d'ordre 0.2 à 0.3 au lieu de 2, convergence bloquée (solution manufacturée) ; efforts du NACA 0012 inchangés à 4 chiffres |
 | C54 | 23/12/2026 | Instationnaire incompressible, surtout sur maillage grossier | régime établi décalé de 0.9 à 5 % sur 12² à 16² mailles ; cylindre Re = 100 (6 144 mailles) : moins de 0.1 % sur C_d en BDF2 |

@@ -1,7 +1,7 @@
 # Profil NACA 0012 transsonique, M = 0.8, α = 1.25° (Euler, compressible, schéma implicite).
 # Référence de l'atelier High-Order CFD (lue dans un extrait) : Cl = 0.3529, Cd = 0.02275.
-# Ce code : Cl = 0.3505, Cd = 0.02272 sur ce maillage (192 × 64 = 12 288 cellules),
-# 0.3524 et 0.02266 sur 384 × 128 (docs/compressible.md § 3.5). Durée ~1 min.
+# Ce code : Cl = 0.3507, Cd = 0.02279 sur ce maillage (192 × 64 = 12 288 cellules),
+# 0.3527 et 0.02273 sur 384 × 128 (docs/compressible.md § 3.5). Durée ~1 min.
 # microrans run2d compressible_naca0012_transsonique
 [mesh]
 type = "ogrid"
@@ -32,8 +32,8 @@ type = "slip_wall"
 
 [boundary.farfield]
 type = "farfield"
-vortex = [0.25, 0.0]         # correction de tourbillon ponctuel (quart de corde) : C_l
-                             # indépendant de la taille du domaine
+vortex = [0.25, 0.0]         # correction de la vitesse induite par le profil, appliquée au
+                             # quart de corde (défaut : centre du contour ; "none" : sans)
 
 [solver]
 mode = "steady"

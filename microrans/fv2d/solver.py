@@ -51,6 +51,7 @@ import numpy as np
 
 from ..mesh2d.mesh import Mesh2D
 from ..models import canonical_name, get_model
+from .farfield import FarField, body_center
 from .fvm import FVM, normalized_residual
 
 BC_TYPES = ("wall", "inlet", "outlet", "symmetry", "farfield", "axis", "pressure_inlet")
@@ -673,6 +674,7 @@ class Solver2D:
             else:
                 self.settings.relax_U = self._segregated_relax_U()
         kindU_h, U_fixed_h, kindP_h = self._setup_bc()
+        self.far = self._far_field_setup(porous, actuator_disks)
         self.U_ref, self.U_ref_source, self.U_ref_warning = choose_reference_velocity(
             reference_velocity, mesh, boundaries, self.axisymmetric)
         self.model_name = canonical_name(model)
@@ -750,6 +752,17 @@ class Solver2D:
         self.has_fixed_p = bool(np.any(kindP_h == 0))
 
     # ------------------------------------------------------------------ conditions limites
+    def _far_field_setup(self, porous, disks):
+        """Correction du champ lointain (farfield.py), corps isolé dans un écoulement plan."""
+        spec = next((b["vortex"] for b in self.boundaries.values()
+                     if b["type"] == "farfield" and "vortex" in b), None)
+        forced = callable(self.body_force) or np.any(np.asarray(self.body_force))
+        if (self.axisymmetric or porous or disks or forced
+                or (self.energy is not None and self.energy.get("beta"))):
+            return None
+        c = body_center(self.mesh, self.boundaries, spec)
+        return None if c is None else FarField(self, c)
+
     def _setup_bc(self):
         """Types et valeurs de conditions aux limites par face (préparés sur CPU, puis
         transférés sur le matériel de calcul). Retourne les copies CPU utiles."""
@@ -2113,6 +2126,8 @@ class Solver2D:
         for it in range(1, max_iter + 1):
             self.residuals_now = {}
             self._it_now = self.iterations_total + it
+            if self.far is not None:
+                self.far.update(self)
             if s.pseudo_dt or s.pseudo_cfl:
                 # Pseudo-transitoire. La sous-relaxation implicite équivaut à un pas de
                 # pseudo-temps local ∝ V/a_P, donc ∝ Δy²/ν près des parois : convergence en
@@ -2334,6 +2349,8 @@ class Solver2D:
                 remaining = t_end - self.time
                 if self.dt > remaining or remaining - self.dt < 0.05 * self.dt:
                     self.dt = remaining
+            if self.far is not None:
+                self.far.update(self, self.dt)
             step(name, info)
             if self._blown_up():
                 raise FloatingPointError(_diverged(f"à t = {self.time:.4g}", steady=False))

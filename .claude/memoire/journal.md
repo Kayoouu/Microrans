@@ -3,6 +3,26 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint : C59 (champ lointain corrigé de la vitesse induite par le corps)
+
+- Demande de départ : S10 (e) et la limite 6b du README (R = 30 cordes : C_d +3.9 % à 4°). La frontière
+  lointaine imposait l'écoulement uniforme ; le corps y induit un tourbillon Γ = L′/U∞ et une source
+  Q = D′/U∞. Imposés maintenant sur `farfield` et `outlet`, avec la pression de Bernoulli ; mis à jour à
+  chaque itération. Compressible : la correction existait (tourbillon seul, à demander) → automatique, avec
+  la source (débit linéarisé : Q × (1 + (γ − 1) M²), Prandtl-Glauert).
+- Effet : erreur de domaine sur C_d divisée par 30 et plus en O à 4°, ≈ 10 à 14°. En C, il reste −0.8 %
+  entre R = 15 et 300, avec ou sans correction : c'est le maillage (progression du sillage), pas le domaine.
+- **L'accord à 0.6 % avec Dennis & Chang (2.045) du cylindre Re = 20 était dû à l'erreur de domaine** :
+  corrigé des deux erreurs, C_d ≈ 1.999, contre 2.000 (Fornberg 1980, valeur citée par arXiv 2205.15886).
+- Instationnaire : efforts filtrés sur R/U∞ (la vorticité met ce temps à atteindre la frontière) ; sans
+  filtre, C_l oscillant créerait un tourbillon oscillant sans réalité physique au loin.
+- Vu par la suite, pas par les mesures : un cas 2D extrudé en 3D n'était pas corrigé (2D ≠ 3D une couche,
+  et plantage) → étendu aux extrusions entre deux plans de symétrie.
+- Trouvé en relisant : dans l'interface, modifier le tableau des frontières effaçait `vortex` (clé sans
+  colonne) → conservé, test.
+- Leçon : `echoue_avant.py` disait « absent » pour tout le fichier : un import de module nouveau en tête
+  d'un fichier de tests empêche la preuve. L'importer dans les seuls tests qui l'utilisent.
+
 ## 2026-12-23 — Sprint : C58 (k, ω, ε résolus partout ; départ de k-ε) et κ automatique
 
 - Point de départ : la borne de C56 avec « accord des gradients » (ci-dessous) faisait diverger k-ε au banc

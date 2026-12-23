@@ -269,7 +269,9 @@ SCHEMA = Table({
         "direction": K("direction [dx, dy]", COMP),
         "total_pressure": K("= p0", COMP), "T0": K("température totale", COMP),
         "total_temperature": K("= T0", COMP),
-        "vortex": K("correction de tourbillon : point [x, y]", COMP)})},
+        "vortex": K("champ lointain corrigé de la vitesse induite par le corps : \"auto\" "
+                    "(défaut : corps isolé en 2D plan, amont subsonique), \"none\", ou point "
+                    "d'application [x, y]")})},
         "conditions aux limites [boundary.<frontière>]"),
     "solver": Table({}, "réglages numériques"),         # complété plus bas (Settings)
     "output": Table({
@@ -986,6 +988,11 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             V.num(sec, spec, k)                     # pas de formule pour ces valeurs
         for k in ("T", "q") if kind == INC else ():
             V.formula(sec, spec, k, dim)
+        v = spec.get("vortex")
+        if v is not None and v not in ("none", "auto") and not (
+                isinstance(v, (list, tuple)) and len(v) == 2 and all(_isnum(c) for c in v)):
+            errors.append(f"[{sec}] vortex = {v!r} : attendu \"auto\", \"none\" ou [x, y] "
+                          "(nombres).")
         t = str(spec["type"]).lower()
         if kind == INC and t == "inlet" and "U" not in spec and "flow_rate" not in spec:
             errors.append(f"[{sec}] (inlet) : donner la vitesse U = [ux, uy] ou le débit "

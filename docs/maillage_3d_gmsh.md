@@ -274,7 +274,7 @@ la vitesse :
 |---|---|---|---|---|
 | hexaèdres | 216 / 1 728 | 6.3e-3 / 1.6e-3 | 3.7e-3 / 1.1e-3 | 9.0e-4 / 6.1e-4 |
 | hexaèdres | 8 000 | | 4.1e-4 | |
-| tétraèdres de Gmsh | 1 189 / 7 810 / 34 017 | 1.1e-2 / 3.4e-3 / 1.3e-3 | 1.4e-2 / 4.0e-3 / 1.4e-3 | 2.9e-2 / 9.9e-3 / 3.6e-3 (avant C55) |
+| tétraèdres de Gmsh | 1 189 / 7 810 / 34 017 | 1.1e-2 / 3.4e-3 / 1.3e-3 | 1.4e-2 / 4.0e-3 / 1.4e-3 | 2.9e-2 / 9.9e-3 / 3.6e-3 |
 | pyramides (avant C55) | 1 296 / 10 368 | 8.6e-3 / 2.2e-3 | 1.0e-2 / 2.7e-3 | 1.7e-2 / 5.1e-3 |
 | tétraèdres, avant C37 | 34 017 | | 1.3e-2 | |
 
@@ -287,9 +287,10 @@ de convection, meilleur pour eux.
 puis 9.3e-3 avec 2 103 puis 15 093 tétraèdres (8.7e-2 puis 3.7e-2 avant) ; 1.8e-2, 7.6e-3 et
 3.1e-3 avec 432, 3 456 et 16 000 hexaèdres.
 
-**Sphère**, Re = 100 (quart de sphère, domaine de 24 × 8 × 8 diamètres) : C_d 1.089, 1.086 et
-1.087 avec 12 380, 20 825 et 39 448 tétraèdres. La référence est 1.085 (Fornberg 1988) ; le
-calcul axisymétrique de microrans donne 1.090. Avant : 1.168 avec 20 825 tétraèdres. Le calcul
+**Sphère**, Re = 100 (quart de sphère, domaine de 24 × 8 × 8 diamètres) : C_d 1.093, 1.085 et
+1.086 avec 12 380, 20 825 et 39 448 tétraèdres (23 décembre 2026). La référence est 1.085 (Fornberg
+1988) ; le calcul axisymétrique de microrans donne 1.088. Avec `gradient = "gauss"` (avant C37) :
+1.169 avec 20 825 tétraèdres. Le calcul
 le plus fin s'est arrêté à 600 itérations (max_iter) sans être déclaré convergé.
 
 **Coût** (mesuré le 22 décembre, avant la correction locale ; à remesurer) : une itération prend 16 à 17 µs par tétraèdre, contre 8 à 9 µs par hexaèdre (34 000
@@ -299,7 +300,7 @@ proche (23 décembre, machine chargée) : 34 017 tétraèdres, 1.4e-3 en 556 s ;
 
 La perte de charge est plus fragile que la vitesse quand le maillage est grossier et le
 Reynolds élevé. À Re = 1000, avec 1 189 tétraèdres, dp/dx est 4 fois trop faible (−78 %) ;
-7 810 : −3.9 % ; 34 017 : +1.8 % (avant C55). Avec 216 et 1 728 hexaèdres : +10 % et +4 %.
+7 810 : −3.9 % ; 34 017 : +2.8 %. Avec 216 et 1 728 hexaèdres : +10 % et +4 %.
 
 Refaire les mesures sur tétraèdres (cube, Poiseuille, sphère) :
 `tools/validation/tetraedres.py`.

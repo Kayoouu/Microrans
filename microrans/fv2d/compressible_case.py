@@ -57,6 +57,7 @@ import numpy as np
 from .. import VERSION
 from ..mesh2d.io import write_vtk
 from .compressible import (CompressibleSettings, CompressibleSolver2D, Gas, make_state)
+from .farfield import FAR_TEXT
 from .report import MODES, quality_text
 
 _SETTINGS = {"flux", "order", "limiter", "venkat_k", "limiter_freeze", "entropy_fix", "cfl",
@@ -365,6 +366,8 @@ def run_compressible_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, p
               f"p∞ = {fs.p:.6g} Pa, T∞ = {fs.T:.5g} K, "
               + (f"Re = {Re:.4g}" if Re else "Euler (non visqueux)")
               + f", flux {s.flux}, ordre {s.order}, limiteur {s.limiter}, {MODES.get(mode, mode)}")
+        if solver._vortex is not None and mode == "steady":
+            print(FAR_TEXT)
         print("\n".join(quality_text(solver.mesh)))
     t0 = time.perf_counter()
     summary = {"microrans": VERSION, "solver": "compressible", "mode": mode,
@@ -442,6 +445,8 @@ def run_compressible_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, p
                        totals_initial=tot0, totals_final=tot1)
     summary["wall_time_s"] = round(time.perf_counter() - t0, 2)
     summary["backend"] = "cpu"
+    if solver._vortex is not None and mode == "steady":
+        summary["far_field"] = dict(zip(("circulation", "flow_rate"), solver._vortex["gamma"]))
     if ckpt is not None:
         save_checkpoint(solver, ckpt, hist, mode)
         summary["checkpoint"] = str(ckpt)

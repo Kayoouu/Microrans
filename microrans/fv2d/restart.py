@@ -73,6 +73,8 @@ def save_checkpoint(solver, path, history=None) -> Path:
         sc = hist.get("scalars") or []
         for k, v in (sc[lvl] if lvl < len(sc) else {}).items():
             data[f"hist{lvl}_scalar_{k}"] = h(v)
+    if solver.far is not None:                                # champ lointain (C59)
+        data["far_field"] = np.array([solver.far.circulation, solver.far.flow_rate])
     lin = getattr(solver, "_coupled_lin", None)               # couplé : matrice factorisée (C42)
     if lin:
         data["coupled_pivot"] = np.array(lin["pivot"])
@@ -199,6 +201,8 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
                 solver.nu_face = A(d["nu_face"].copy())
             solver.nu_relax = {k: (A(d["nu_relax_" + k].copy()), A(d["nu_delta_" + k].copy()))
                                for k in ("cells", "faces", "walls") if "nu_relax_" + k in d}
+    if solver.far is not None and "far_field" in d:
+        solver.far.circulation, solver.far.flow_rate = map(float, d["far_field"])
     if exact:
         solver.F_i, solver.F_b = A(d["F_i"].copy()), A(d["F_b"].copy())
         if "coupled_pivot" in d:

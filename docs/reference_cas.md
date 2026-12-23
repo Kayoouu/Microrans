@@ -394,7 +394,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `total_pressure` | = p0 | compressible seulement |
 | `T0` | température totale | compressible seulement |
 | `total_temperature` | = T0 | compressible seulement |
-| `vortex` | correction de tourbillon : point [x, y] | compressible seulement |
+| `vortex` | champ lointain corrigé de la vitesse induite par le corps : "auto" (défaut : corps isolé en 2D plan, amont subsonique), "none", ou point d'application [x, y] |  |
 
 #### `[boundary.<nom>.scalars]` — valeurs des scalaires (incompressible seulement)
 

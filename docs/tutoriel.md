@@ -176,17 +176,18 @@ microrans examples cylindre_re20
 microrans run2d cylindre_re20.toml
 ```
 ```
-Convergé en 182 itérations (2.6 s).
+Convergé en 20 itérations (1.6 s).
 ν = 0.05 m²/s, U = 1, L = 1 → Re = U L / ν = 20.
 
   frontière        Cd        Cl        Cm   y⁺ max
-  cylinder      2.037         0         0  0.06368
-  cylinder : Cd = 1.22 (pression) + 0.8172 (frottement).
+  cylinder      2.011         0         0  0.06331
+  cylinder : Cd = 1.208 (pression) + 0.8034 (frottement).
 ```
 
 Les grandeurs de référence sont U = 1 et le diamètre L = 1, donc Cd = traînée / (½ U² L).
-La référence de Dennis & Chang (1970) donne Cd ≈ 2.05 : l'écart est de 0.6 %, mais il dépend
-de la taille du domaine (ci-dessous).
+Fornberg (1980) donne Cd = 2.000 dans un domaine infini : l'écart est de 0.6 %, dont 0.4 % viennent
+de la taille du domaine (ci-dessous). D'autres calculs publiés donnent un peu plus (2.045, Dennis &
+Chang 1970).
 
 **Le maillage est-il assez fin ?** Refaire le calcul avec deux fois plus de mailles dans
 chaque direction et une première maille deux fois plus fine :
@@ -195,11 +196,11 @@ microrans run2d cylindre_re20.toml --set mesh.n_around=192 mesh.n_radial=128 mes
 ```
 ```
 Cas 2D : 24576 cellules, …
-Convergé en 545 itérations (32.2 s).
-  cylinder      2.033 …
+Convergé en 17 itérations (6.2 s).
+  cylinder      2.009 …
 ```
 
-Cd passe de 2.037 à 2.033, soit 0.2 % d'écart avec 4 fois plus de cellules. Le premier
+Cd passe de 2.011 à 2.009, soit 0.1 % d'écart avec 4 fois plus de cellules. Le premier
 maillage suffisait. Ce contrôle est à faire pour tout nouveau cas.
 
 **Le domaine est-il assez grand ?** Même question pour le rayon du champ lointain
@@ -208,8 +209,11 @@ maillage suffisait. Ce contrôle est à faire pour tout nouveau cas.
 microrans run2d cylindre_re20.toml --set mesh.farfield_radius=20 -o results/cyl_r20
 microrans run2d cylindre_re20.toml --set mesh.farfield_radius=80 -o results/cyl_r80
 ```
-Cd affiche 2.08 puis 2.02 (contre 2.037 à R = 40) : il change de 2 % quand R double. Ici,
-c'est la taille du domaine, pas le maillage, qui limite la précision. Avec trois maillages
+Cd affiche 2.029 puis 2.005 (contre 2.011 à R = 40) : il change encore de 0.9 %, puis de 0.3 % quand
+R double. Ici, la taille du domaine compte autant que le maillage. Le logiciel réduit déjà cette
+erreur : à la frontière lointaine il impose l'écoulement uniforme **plus** la vitesse que le corps y
+induit (ligne « Champ lointain » du journal). Sans cela (`--set boundary.farfield.vortex=none`), Cd
+serait de 2.078, 2.035 et 2.017. Avec trois maillages
 ou trois domaines, la fonction Python `microrans.gci.gci` estime l'ordre de convergence, la
 valeur extrapolée et une bande d'incertitude (README § 6, « Incertitude de maillage »).
 
@@ -268,10 +272,10 @@ microrans run2d cylindre_re20.toml --set mesh.extrude.nz=1 boundary.back.type=sy
 ```
 ```
 Calcul stationnaire, laminaire, 3D — 6 144 cellules.
-Convergé en 183 itérations (9.4 s).
-  cylinder      2.037         0         0         0  0.06368
+Convergé en 248 itérations (23.6 s).
+  cylinder      2.011         0         0         0  0.06331
 ```
-Même C_d qu'en 2D (2.037). Les faces d'extrusion s'appellent `back` (z = z0) et `front`
+Même C_d qu'en 2D (2.011). Les faces d'extrusion s'appellent `back` (z = z0) et `front`
 (z = z1) et il leur faut une condition, comme à toute frontière (sinon : « Conditions aux
 limites manquantes pour : back, front ») ; les vitesses passent à 3 composantes (sinon :
 « 3 composantes attendues »). Avec plusieurs couches, le résultat n'est plus exactement le

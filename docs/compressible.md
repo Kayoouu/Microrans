@@ -35,19 +35,24 @@ Mach, Cp, entropie ; figures ; `checkpoint.npz` et reprise exacte ou interpolée
 | Flux visqueux | gradient aux faces moyen + correction selon PN | Blazek § 5.4 ; Weiss et al. 1999 |
 | Temps (instationnaire) | SSP-RK3, pas global au CFL | Shu & Osher 1988 |
 | Stationnaire | pas local ; RK3, RK5 (van Leer, Tai & Powell 1989) ou **implicite** : Euler implicite linéarisé, jacobienne d'ordre 1 (dissipation de Roe exacte), GMRES préconditionné par Gauss-Seidel symétrique par blocs, CFL adaptatif (plafond divisé par 2 seulement si la solution oscille sans converger : § 3.5) | Blazek § 6.2 ; SU2 |
-| Conditions | champ lointain (invariants de Riemann) + **correction de tourbillon ponctuel** optionnelle, entrée subsonique (p0, T0, direction), sortie subsonique (p), entrée / sortie supersoniques, paroi glissante, paroi adhérente adiabatique ou isotherme (mobile), symétrie, périodicité | Blazek § 8.4-8.5 ; Thomas & Salas 1986 |
+| Conditions | champ lointain (invariants de Riemann) + **vitesse induite par le corps** (automatique, en stationnaire subsonique), entrée subsonique (p0, T0, direction), sortie subsonique (p), entrée / sortie supersoniques, paroi glissante, paroi adhérente adiabatique ou isotherme (mobile), symétrie, périodicité | Blazek § 8.4-8.5 ; Thomas & Salas 1986 |
 
-**Correction de tourbillon ponctuel** (`[boundary.<champ lointain>] vortex = [x, y]`, point
-d'application, ex. quart de corde) : la vitesse induite par la circulation
-Γ = L′/(ρ∞U∞) (portance actuelle des parois, Kutta-Joukowski) est ajoutée à l'état amont
-des faces de champ lointain, avec le facteur de Prandtl-Glauert ; pression et masse
-volumique suivent à enthalpie totale et entropie amont. Mesuré (NACA 0012, M = 0.5,
-α = 1.25°, 64 cellules autour du profil) :
+**Champ lointain corrigé de la vitesse induite par le corps** (C59, 23 décembre 2026 ; automatique
+pour un corps isolé, `[boundary.<champ lointain>] vortex = "none"` pour l'enlever, `[x, y]` pour
+imposer le point d'application) : la vitesse d'un tourbillon Γ = L′/(ρ∞U∞) (Kutta-Joukowski) et
+d'une source Q = D′/(ρ∞U∞) · (1 + (γ − 1) M∞²) (déficit de débit du sillage), avec les facteurs de
+Prandtl-Glauert, est ajoutée à l'état amont des faces de champ lointain ; pression et masse
+volumique suivent à enthalpie totale et entropie amont. Mesuré (NACA 0012, Euler, α = 1.25°, même
+maillage près du profil ; 64 mailles autour à M = 0.5, 96 à M = 0.8) :
 
 | Distance du champ lointain | 10 cordes | 30 cordes | 100 cordes | écart |
 |---|---:|---:|---:|---:|
-| C_l sans correction | 0.1590 | 0.1634 | 0.1651 | 3.8 % |
-| C_l avec correction | 0.1655 | 0.1657 | 0.1658 | 0.2 % |
+| M = 0.5, C_l sans correction | 0.1579 | 0.1622 | 0.1638 | 3.7 % |
+| M = 0.5, C_l avec correction | 0.1647 | 0.1646 | 0.1646 | 0.1 % |
+| M = 0.8, C_l sans | 0.2994 | 0.3290 | 0.3405 | 12 % |
+| M = 0.8, C_l, tourbillon seul (avant C59, sur demande) | 0.3420 | 0.3442 | 0.3448 | 0.8 % |
+| M = 0.8, C_l avec tourbillon et source | 0.3432 | 0.3445 | 0.3449 | 0.5 % |
+| M = 0.8, C_d sans / tourbillon / les deux | 0.02072 / 0.02298 / 0.02322 | 0.02254 / 0.02338 / 0.02346 | 0.02325 / 0.02350 / 0.02352 | 11 / 2.2 / 1.3 % |
 
 ## 3. Validation
 
@@ -117,21 +122,22 @@ de 1re maille 2e-3 × 192 / n_autour. Tous les calculs ci-dessous sont convergé
 relatifs < 1e-7).
 
 **M = 0.8, α = 1.25°** (transsonique : choc à l'extrados vers x = 0.64, choc faible à
-l'intrados vers x = 0.34), remesuré le 23 décembre 2026 (corrections C36 du maillage en O et C37 du gradient) :
+l'intrados vers x = 0.34), remesuré le 23 décembre 2026 (C36 : maillage en O ; C37 : gradient ; C59 : champ lointain) :
 
 | Maillage | Cellules | C_l | C_d | C_m (¼ de corde, cabreur > 0) | Itérations |
 |---|---:|---:|---:|---:|---:|
-| O 96 × 32 | 3 072 | 0.3438 | 0.02348 | −0.0361 | 203 |
-| O 192 × 64 (exemple) | 12 288 | 0.3505 | 0.02272 | −0.0375 | 375 |
-| **O 384 × 128** | 49 152 | **0.3524** | **0.02265** | −0.0380 | 770 |
-| C 96 × 32 | 5 120 | 0.3488 | 0.02348 | −0.0372 | 287 |
-| C 192 × 64 | 20 480 | 0.3478 | 0.02246 | −0.0368 | 646 |
-| C 384 × 128 | 81 920 | 0.3532 | 0.02268 | −0.0383 | 1154 |
+| O 96 × 32 | 3 072 | 0.3441 | 0.02355 | −0.0363 | 210 |
+| O 192 × 64 (exemple) | 12 288 | 0.3507 | 0.02279 | −0.0377 | 378 |
+| **O 384 × 128** | 49 152 | **0.3527** | **0.02273** | −0.0382 | 768 |
+| C 96 × 32 | 5 120 | 0.3489 | 0.02354 | −0.0373 | 290 |
+| C 192 × 64 | 20 480 | 0.3475 | 0.02249 | −0.0367 | 694 |
+| C 384 × 128 | 81 920 | 0.3531 | 0.02272 | −0.0383 | 1151 |
 | référence de l'atelier High-Order CFD (RWTH) | | 0.35291 | 0.022746 | | |
 
 ![NACA 0012 M = 0.8](compressible_naca0012_M0.8.png)
 
-**C_l à −0.15 % et C_d à −0.4 % de la référence** (O 384 × 128). Cette référence
+**C_l à −0.06 % et C_d à −0.07 % de la référence** (O 384 × 128 ; avant C59, avec le tourbillon sans la
+source : −0.15 % et −0.4 %). Cette référence
 (C_l = 0.3529140, C_d = 0.02274636) est citée dans un document du 3e atelier international
 High-Order CFD (2015) ; elle a été **lue dans un extrait de recherche**, le document n'a pas pu
 être ouvert depuis la machine de développement (accès réseau filtré).
@@ -143,6 +149,8 @@ en O ne couvrait le bord de fuite et le sillage que par 5 rangées de mailles, q
 le raffinement (C36), et les trois maillages « convergeaient » vers une valeur 5.6 % trop basse.
 Le maillage en C, qui n'a pas ce défaut, donnait déjà 0.349 sur 96 × 32. Les deux
 explications avancées alors (lot 30) ne tiennent plus une fois le maillage corrigé :
+
+(Tableaux ci-dessous mesurés avant C59 : C_l +0.0002, C_d +0.00007 depuis.)
 
 1. **Bord de fuite** (`trailing_edge`) : l'effet est de 1.3 %, et non de 4 %.
 

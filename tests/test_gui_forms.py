@@ -63,6 +63,22 @@ def test_viscosity_and_scalars_roundtrip(win):
     assert b["scalars"] == {"c": 0.5, "c1": 2.0} and b["profile"] == "parabolic"
 
 
+def test_far_field_key_kept_when_the_table_changes(win):
+    """C59 : vortex n'a pas de colonne ; modifier une vitesse l'effaçait, et le calcul repassait
+    à la correction automatique."""
+    win.load_cfg({"mesh": {"type": "ogrid", "n_around": 24, "n_radial": 12, "first_height": 0.05,
+                           "farfield_radius": 10.0},
+                  "bodies": [{"type": "circle", "center": [0.0, 0.0], "radius": 0.5,
+                              "name": "corps"}],
+                  "physics": {"nu": 0.05},
+                  "boundary": {"corps": {"type": "wall"},
+                               "farfield": {"type": "farfield", "U": [1.0, 0.0],
+                                            "vortex": "none"}}})
+    row = [win.bc_table.item(r, 0).text() for r in range(win.bc_table.rowCount())].index("farfield")
+    win.bc_table.item(row, 2).setText("2")
+    assert win.cfg["boundary"]["farfield"] == {"type": "farfield", "U": [2.0, 0.0], "vortex": "none"}
+
+
 def test_porous_table_roundtrip(win):
     cfg = {"mesh": {"type": "rectangle", "x0": 0, "x1": 2, "y0": 0, "y1": 1, "nx": 8, "ny": 4},
            "physics": {"nu": 0.01},

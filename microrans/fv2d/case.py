@@ -62,6 +62,7 @@ import numpy as np
 from .. import VERSION
 from ..mesh2d.builder import PRESETS, build_mesh, extrude_from
 from ..mesh2d.io import write_vtk
+from .farfield import FAR_TEXT
 from .report import ALGORITHMS, MODES, quality_text
 from .restart import load_checkpoint, save_checkpoint
 from .sampling import Sampler, TimeAverage, parse_points, write_lines
@@ -192,6 +193,11 @@ def build_solver(cfg: dict, base_dir=".", verbose=False, mesh=None):
                       energy=_energy_from(cfg), axisymmetric=axi, viscosity=visc,
                       scalars=cfg.get("scalars"), porous=cfg.get("porous"),
                       swirl=ph.get("swirl", False), actuator_disks=cfg.get("actuator_disk"))
+    given = [n for n, b in bcs.items() if b["type"] == "farfield" and b.get("vortex", "none") != "none"]
+    if given and solver.far is None:
+        notes.append(f"[boundary.{given[0]}] vortex : sans effet, la correction du champ lointain "
+                     "demande un corps isolé (parois fermées entourées de farfield et outlet seuls), en "
+                     "2D plan ou extrudé, sans flottabilité, force volumique, zone poreuse ni disque actuateur.")
     solver.reference_notes = notes
     solver.restart_info = None
     if init.get("restart"):
@@ -307,6 +313,8 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
         if mode == "steady":
             print(f"Algorithme : {ALGORITHMS[solver.settings.algorithm.upper()]}"
                   + (f" ({solver.algorithm_choice})" if solver.algorithm_choice else ""))
+        if solver.far is not None:
+            print(FAR_TEXT)
         print("\n".join(quality_text(solver.mesh)))
     t0 = time.perf_counter()
     summary = {"microrans": VERSION, "mode": mode, "model": solver.model_name,
@@ -450,6 +458,9 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                     if solver.model_name == "sa" else
                     " ; sinon, repartir d'une turbulence plus forte ([turbulence] intensity et "
                     "viscosity_ratio, par exemple 0.01 et 50)."))
+    if solver.far is not None:
+        summary["far_field"] = {"circulation": solver.far.circulation,
+                                "flow_rate": solver.far.flow_rate}
     for name, f in solver.forces(force_patches).items():
         summary.setdefault(name, {}).update(
             Cd=float(f["total"] @ ed * kF), Cl=0.0 if axi else float(f["total"] @ el * kF),
