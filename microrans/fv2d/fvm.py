@@ -22,9 +22,24 @@ from ..linalg import LinearSolver, array_module
 from ..mesh2d.mesh import Mesh2D
 
 
+def gradient_method(mesh, choice: str = "auto", axisymmetric: bool = False) -> str:
+    """« gauss » (Green-Gauss) ou « least_squares » (moindres carrés) ; auto : moindres
+    carrés si le maillage contient des tétraèdres ou des pyramides (Green-Gauss y est faux de
+    41 à 62 %, à tout raffinement : gradient.py), Green-Gauss sinon."""
+    if choice not in ("auto", "gauss", "least_squares"):
+        raise ValueError(f"[solver] gradient = {choice!r} inconnu : auto, gauss ou "
+                         "least_squares.")
+    if choice == "auto":
+        tets = getattr(mesh, "dim", 2) == 3 and bool(np.any(np.isin(mesh.cell_nv, (4, 5))))
+        return "least_squares" if tets else "gauss"
+    if choice == "least_squares" and axisymmetric:
+        raise ValueError("[solver] gradient = \"least_squares\" : pas en axisymétrique.")
+    return choice
+
+
 class FVM:
     def __init__(self, mesh: Mesh2D, backend=None, axisymmetric: bool = False, numba=False,
-                 threads=1):
+                 threads=1, gradient: str = "auto"):
         from ..backend import get_backend
         m = mesh
         self.mesh = m
@@ -109,6 +124,12 @@ class FVM:
             self.gSi, self.gSb = np.ascontiguousarray(self.gSi), np.ascontiguousarray(self.gSb)
             self.w = np.ascontiguousarray(self.w, dtype=float)
 
+        self.gradient = gradient_method(m, gradient, self.axisymmetric)
+        self.skew = None
+        if self.gradient == "least_squares":
+            from .gradient import SkewGradient
+            self.skew = SkewGradient(m, be)
+
     def zeros(self, *shape):
         return self.xp.zeros(shape if len(shape) > 1 else shape[0])
 
@@ -146,7 +167,10 @@ class FVM:
         return out
 
     def grad(self, phi, phi_b):
-        """Gradient de Green-Gauss (interpolation linéaire, valeurs frontières imposées)."""
+        """Gradient de Green-Gauss (interpolation linéaire, valeurs frontières imposées), ou
+        aux moindres carrés (gradient.py) si le maillage le demande."""
+        if self.skew is not None:
+            return self.skew.grad(phi, phi_b)
         if self.fast and phi.dtype == np.float64:
             g = np.empty((self.nc, self.dim))
             ptr, fac, sgn = self._k_all
@@ -157,6 +181,45 @@ class FVM:
         pf = self.interp(phi)
         return self.xp.stack([self.sum_faces(pf * self.gSi[:, k], phi_b * self.gSb[:, k])
                               for k in range(self.dim)], axis=1) / self.gV[:, None]
+
+    def grad_p(self, p, p_b, g=None):
+        """Gradient de pression de l'équation de quantité de mouvement. Maillage asymétrique :
+        Σ p_f S_f / V avec p_f ramenée au centre de la face, qui conserve la quantité de
+        mouvement (la somme des moindres carrés, non : +8.6 % sur le bilan des efforts d'un
+        canal de 216 tétraèdres). g : gradient de p déjà calculé (facultatif)."""
+        g = self.grad(p, p_b) if g is None else g
+        if self.skew is None:
+            return g
+        pf = self.interp(p) + self.skew.shift(g)
+        return self.xp.stack([self.sum_faces(pf * self.Si[:, k], p_b * self.Sb[:, k])
+                              for k in range(self.dim)], axis=1) / self.V[:, None]
+
+    def face_values(self, phi, phi_b, foot):
+        """Valeurs aux centres des faces frontières à partir de φ_b = α φ_P + β. foot : faces à
+        gradient normal imposé, où φ_b vaut au pied de la perpendiculaire abaissée du centre de
+        la cellule (sans objet avec Green-Gauss : φ_b inchangé)."""
+        return phi_b if self.skew is None else self.skew.at_centers(phi, phi_b, foot)
+
+    def tangent_dn(self, bc, grad):
+        """Complément de ∂φ/∂n aux faces à valeur imposée variable le long de la frontière :
+        (φ_b − φ_P)/d suppose φ_b au pied de la perpendiculaire, elle est donnée au centre de
+        la face, à t du pied → −G·t/d (laplacien en tétraèdres : ordre 1.6 → 2.0, erreur
+        divisée par 5). Valeur uniforme sur la frontière (paroi fixe) : exactement 0, le
+        frottement reste celui de l'équation. Nul avec Green-Gauss."""
+        xp, (alpha, beta, gamma, _) = self.xp, bc
+        out = xp.zeros(self.nb)
+        if self.skew is None:
+            return out
+        for p in self.mesh.patches:
+            s = slice(p.start - self.ni, p.start - self.ni + p.size)
+            fixed, b = alpha[s] == 0.0, beta[s]
+            if not p.size or not bool(xp.any(fixed)):
+                continue
+            lo, hi = xp.min(xp.where(fixed, b, xp.inf)), xp.max(xp.where(fixed, b, -xp.inf))
+            if float(hi - lo) > 1e-12 * float(xp.maximum(abs(hi), abs(lo))):
+                Gt = xp.sum(grad[self.Pb[s]] * self.skew.tb[s], axis=1)
+                out[s] = xp.where(fixed, gamma[s] * Gt, 0.0)
+        return out
 
     def limit_grad(self, phi, grad, phi_b):
         """Limiteur de Barth-Jespersen (« cellLimited Gauss linear 1 » d'OpenFOAM) : le
@@ -226,12 +289,13 @@ class FVM:
         return corr
 
     def assemble(self, F_i, F_b, gam_i, gam_b, bc, grad_phi=None, scheme="upwind",
-                 bounded=False, phi=None, nonorth_limit: float | None = 1.0, grad_conv=None):
+                 bounded=False, phi=None, nonorth_limit: float | None = 1.0, grad_conv=None,
+                 tangent=False):
         """Convection (flux F) + diffusion (Γ) d'un scalaire. Retourne (diag, upper, lower, rhs).
 
         grad_conv : gradient utilisé par la correction linearUpwind (par défaut grad_phi ;
         gradient limité pour linearUpwindLimited), grad_phi servant à la correction non
-        orthogonale de la diffusion."""
+        orthogonale de la diffusion. tangent : corrections d'asymétrie aux faces frontières."""
         xp = self.xp
         P, N = self.P, self.N
         alpha, beta, gamma, delta = bc
@@ -256,6 +320,12 @@ class FVM:
                 lim = nonorth_limit if phi is not None else None
                 nf = self.nonorth_flux(gam_i, grad_phi, phi, lim)
                 rhs = rhs + self._sum(P, nf) - self._sum(N, nf)
+            if tangent and self.skew is not None:
+                # faces frontières : diffusion (valeur imposée), convection (gradient imposé :
+                # valeur au centre de la face, pas au pied de la perpendiculaire)
+                Gt = xp.sum(grad_phi[self.Pb] * self.skew.tb, axis=1)
+                rhs = rhs + self._sum_b(gam_b * self.magSb * self.tangent_dn(bc, grad_phi)
+                                        - F_b * xp.where(alpha != 0.0, Gt, 0.0))
         return diag, upper, lower, rhs
 
     def matrix(self, diag, upper, lower):

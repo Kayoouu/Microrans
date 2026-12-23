@@ -5,7 +5,8 @@
 - `PlaneSlice` : plan x = cte ou y = cte (ou z = cte) d'un maillage quelconque
   (hexaèdres, prismes, pyramides, tétraèdres) ; polygone d'intersection de chaque cellule
   coupée (arêtes coupées par le plan, sommets rangés par angle : cellules convexes).
-- `slice_mesh(mesh, axis, value)` : ZSlice pour z, PlaneSlice pour x et y.
+- `slice_mesh(mesh, axis, value)` : ZSlice pour z si le maillage est en couches,
+  PlaneSlice sinon (x, y, ou maillage quelconque : fichier Gmsh).
 
 Les deux exposent ce que lisent les tracés (points, cell_nodes, cell_nv, cell_centers,
 n_cells, bbox()) et `cells` (cellules 3D coupées), `axis`, `value`, `labels` (axes du plan)."""
@@ -21,6 +22,10 @@ EDGES = {4: [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)],
              (2, 6), (3, 7)]}
 
 
+class NotLayered(ValueError):
+    """Maillage qui n'est pas formé de couches planes empilées selon z."""
+
+
 class ZSlice:
     """Maillage 2D « vu » par les figures (points, cell_nodes, cell_nv, cell_centers, bbox,
     n_cells) ; `cells` : indices des cellules 3D coupées, `z` : cote du plan."""
@@ -30,7 +35,7 @@ class ZSlice:
     def __init__(self, mesh, z=None):
         cn, nv = mesh.cell_nodes, mesh.cell_nv
         if not np.all(np.isin(nv, (6, 8))):
-            raise ValueError("Coupe en z : prismes et hexaèdres empilés selon z seulement.")
+            raise NotLayered("Coupe en z : prismes et hexaèdres empilés selon z seulement.")
         half = nv // 2
         rows = np.arange(len(cn))[:, None]
         k = np.arange(4)[None, :]
@@ -42,10 +47,15 @@ class ZSlice:
                                                  - P[np.maximum(hi, 0), :2]) < 1e-9 * (
             np.ptp(P[:, :2], axis=0).max())), axis=(1, 2))
         if not same_xy.all():
-            raise ValueError("Coupe en z : cellules non empilées selon z (maillage ni pavé ni "
+            raise NotLayered("Coupe en z : cellules non empilées selon z (maillage ni pavé ni "
                              "extrudé).")
-        zlo = np.where(ok, P[np.maximum(lo, 0), 2], np.inf).min(axis=1)
-        zhi = np.where(ok, P[np.maximum(hi, 0), 2], -np.inf).max(axis=1)
+        Zl, Zh = P[np.maximum(lo, 0), 2], P[np.maximum(hi, 0), 2]
+        zlo, zhi = np.where(ok, Zl, np.inf).min(axis=1), np.where(ok, Zh, -np.inf).max(axis=1)
+        # couches courbes, ou prismes numérotés de haut en bas (fichier Gmsh) : coupe générale
+        tol = 1e-9 * np.ptp(P[:, 2])
+        if np.any(ok & ((Zl > zlo[:, None] + tol) | (Zh < zhi[:, None] - tol))) \
+                or np.any(zlo >= zhi):
+            raise NotLayered("Coupe en z : couches non planes.")
         if z is None:
             z = 0.5 * (P[:, 2].min() + P[:, 2].max())
         sel = np.nonzero((zlo <= z) & (z < zhi))[0]
@@ -121,6 +131,8 @@ class PlaneSlice:
             m = ok.sum(axis=1)
             keep = m >= 3                                # contact par une arête : pas d'aire
             idx, X, ok, m = idx[keep], X[keep], ok[keep], m[keep]
+            if not len(idx):                             # type touché par des arêtes seulement
+                continue
             c = np.sum(np.where(ok[..., None], X, 0.0), axis=1) / m[:, None]
             ang = np.where(ok, np.arctan2(X[..., 1] - c[:, None, 1], X[..., 0] - c[:, None, 0]),
                            np.inf)
@@ -162,8 +174,11 @@ class PlaneSlice:
 
 
 def slice_mesh(mesh, axis="z", value=None):
-    """Coupe pour les figures : z -> ZSlice (maillages en couches selon z), x / y ->
-    PlaneSlice."""
+    """Coupe pour les figures : z -> ZSlice si le maillage est en couches selon z, PlaneSlice
+    dans les autres cas."""
     if axis == "z":
-        return ZSlice(mesh, value)
+        try:
+            return ZSlice(mesh, value)
+        except NotLayered:
+            pass
     return PlaneSlice(mesh, axis, value)

@@ -183,6 +183,10 @@ class Settings:
     # implicite) ; sans limiteur : résidus à 1e-12, stable sur les 5 cas de
     # tools/validation/nonorth_limiteur.py (jusqu'à 78°).
     nonorth_limit: float = 1.0
+    # gradient : auto | gauss | least_squares ; auto : moindres carrés si le maillage 3D a des
+    # tétraèdres ou des pyramides (Green-Gauss y est faux de 41 à 62 %, même en raffinant :
+    # fv2d/gradient.py), Green-Gauss sinon
+    gradient: str = "auto"
 
 
 # algorithm = "auto" : au-delà, SIMPLEC (factorisation LU : ~1 Go à 100 000 cellules)
@@ -421,7 +425,8 @@ class Ops2D:
             base = "k" if name == "sqrt_k" else name
             wv = s.model.wall_value(base, s.fvm.dperp[s.is_wall])
             fb[s.is_wall] = xp.sqrt(xp.maximum(wv, 0.0)) if name == "sqrt_k" else wv
-        return s.fvm.grad(f, fb)
+            return s.fvm.grad(f, s.fvm.face_values(f, fb, ~s.is_wall))
+        return s.fvm.grad(f, s.fvm.face_values(f, fb, xp.ones(len(fb), dtype=bool)))
 
     def grad_sq(self, f, name=None):
         xp = self.s.xp
@@ -458,7 +463,7 @@ class Step2D:
         # gradient : correction non orthogonale et/ou convection linearUpwind(Limited)
         # (auparavant ignoré sur maillage orthogonal : linearUpwind y retombait sur upwind)
         scheme = s.settings.convection_turb
-        phib = bc[0] * phi[fvm.Pb] + bc[1]
+        phib = fvm.face_values(phi, bc[0] * phi[fvm.Pb] + bc[1], bc[0] != 0.0)
         grad = None if fvm.orthogonal and scheme == "upwind" else fvm.grad(phi, phib)
         gconv = fvm.limit_grad(phi, grad, phib) if scheme == "linearUpwindLimited" else None
         diag, up, lo, rhs = fvm.assemble(s.F_i, s.F_b, gam_i, gam_b, bc, grad_phi=grad,
@@ -586,7 +591,8 @@ class Solver2D:
                 raise ValueError("Axisymétrique : la force volumique et la gravité doivent être "
                                  "portées par l'axe x (composante radiale y nulle).")
         self.fvm = FVM(mesh, self.settings.backend, self.axisymmetric,
-                       numba=self.settings.numba, threads=self.settings.threads)
+                       numba=self.settings.numba, threads=self.settings.threads,
+                       gradient=self.settings.gradient)
         fvm = self.fvm
         self.backend, self.xp = fvm.backend, fvm.xp
         xp = self.xp
@@ -598,6 +604,10 @@ class Solver2D:
         if self.settings.algorithm.upper() == "COUPLED" and self.backend.is_gpu:
             raise ValueError("[solver] algorithm = \"coupled\" : CPU seulement (backend = "
                              "\"cpu\") ; sur carte graphique, utiliser SIMPLEC.")
+        if self.settings.algorithm.upper() == "COUPLED" and fvm.skew is not None:
+            raise ValueError("[solver] gradient = \"least_squares\" : pas avec algorithm = "
+                             "\"coupled\" (gradient de pression implicite de Green-Gauss) ; "
+                             "utiliser SIMPLEC.")
         self._auto_relax_U = self.settings.relax_U is None
         self._auto_pseudo_dt = False
         if self.algorithm_choice and self.settings.algorithm == "coupled":
@@ -642,7 +652,7 @@ class Solver2D:
         self.p = xp.zeros(nc)
         self.state = {k: xp.full(nc, float(v)) for k, v in self.freestream.items()}
         Ub = self.boundary_U(self.U)
-        self.F_i = xp.sum(fvm.interp(self.U) * fvm.Si, axis=1)
+        self.F_i = self.face_flux(self.U)
         self.F_b = xp.sum(Ub * fvm.Sb, axis=1)
         self.nut = xp.zeros(nc)
         if self.energy is not None:
@@ -1083,13 +1093,27 @@ class Solver2D:
             d[sl] = t / dp[sl]
         return a, b, g, d
 
-    def boundary_U(self, U):
+    def boundary_U(self, U, smooth=None):
+        """Vitesse aux faces frontières. smooth : champ dont le gradient sert à passer du pied
+        de la perpendiculaire au centre de la face (défaut : U ; maillage asymétrique)."""
         xp = self.xp
         Pb = self.fvm.Pb
         out = xp.empty((self.fvm.nb, self.dim))
         for c in range(self.dim):
             a, b, _, _ = self.vector_bc(c, U)
             out[:, c] = a * U[Pb, c] + b
+        if self.fvm.skew is not None:
+            # valeurs aux centres des faces (gradient.py) ; glissement : la vitesse reste
+            # tangente à la face (débit nul à travers un plan de symétrie)
+            foot = self.kindU != 0
+            V, Vb = (U, out) if smooth is None else (smooth, xp.stack([
+                a * smooth[Pb, c] + b for c, (a, b, _, _) in enumerate(
+                    self.vector_bc(c, smooth) for c in range(self.dim))], axis=1))
+            dU = xp.stack([self.fvm.face_values(V[:, c], Vb[:, c], foot) - Vb[:, c]
+                           for c in range(self.dim)], axis=1)
+            n = self.fvm.nb_hat
+            un = xp.where(self.kindU == 2, xp.sum(dU * n, axis=1), 0.0)
+            out = out + dU - un[:, None] * n
         return out
 
     def pressure_bc(self):
@@ -1135,7 +1159,7 @@ class Solver2D:
 
     def boundary_p(self, p):
         a, b, _, _ = self.pressure_bc()
-        return a * p[self.fvm.Pb] + b
+        return self.fvm.face_values(p, a * p[self.fvm.Pb] + b, self.kindP == 1)
 
     def scalar_bc(self, name):
         xp = self.xp
@@ -1163,6 +1187,12 @@ class Solver2D:
     def u_scale(self) -> float:
         xp = self.xp
         return max(float(xp.abs(self.U).max()), self.U_ref)
+
+    def face_flux(self, U):
+        """Débits de la vitesse des cellules à travers les faces internes."""
+        fvm = self.fvm
+        F = self.xp.sum(fvm.interp(U) * fvm.Si, axis=1)
+        return F if fvm.skew is None else F + fvm.skew.flux(U, self.boundary_U(U))
 
     def grad_U(self, U):
         xp = self.xp
@@ -1296,7 +1326,7 @@ class Solver2D:
 
     def boundary_T(self, T):
         a, b, _, _ = self.temperature_bc()
-        return a * T[self.fvm.Pb] + b
+        return self.fvm.face_values(T, a * T[self.fvm.Pb] + b, a != 0.0)
 
     def _energy_eq(self, a0=0.0, hist=None, relax=1.0):
         """Équation de la température : ∂T/∂t + ∇·(UT) = ∇·((ν/Pr + ν_t/Pr_t)∇T) + Q."""
@@ -1309,14 +1339,14 @@ class Solver2D:
         gam_i = fvm.interp(a_eff)
         gam_b = xp.where(self.is_wall, alpha, a_eff[fvm.Pb])
         bc = self.temperature_bc()
-        Tb = bc[0] * self.T[fvm.Pb] + bc[1]
+        Tb = fvm.face_values(self.T, bc[0] * self.T[fvm.Pb] + bc[1], bc[0] != 0.0)
         grad = fvm.grad(self.T, Tb)
         gconv = (fvm.limit_grad(self.T, grad, Tb) if s.convection_T == "linearUpwindLimited"
                  else None)
         diag, up, lo, rhs = fvm.assemble(self.F_i, self.F_b, gam_i, gam_b, bc, grad_phi=grad,
                                          scheme=s.convection_T, bounded=self.steady,
                                          phi=self.T, nonorth_limit=s.nonorth_limit,
-                                         grad_conv=gconv)
+                                         grad_conv=gconv, tangent=True)
         if e.get("source"):
             rhs = rhs + float(e["source"]) * fvm.V
         if _active(a0):
@@ -1347,7 +1377,7 @@ class Solver2D:
     def boundary_scalar(self, name, phi=None):
         a, b, _, _ = self.scalar_bc_coeffs(name)
         phi = self.scalars[name] if phi is None else phi
-        return a * phi[self.fvm.Pb] + b
+        return self.fvm.face_values(phi, a * phi[self.fvm.Pb] + b, a != 0.0)
 
     def _scalar_eqs(self, a0=0.0, hist=None, relax=1.0):
         """∂c/∂t + ∇·(Uc) = ∇·((D + ν_t/Sc_t)∇c) + S pour chaque scalaire passif."""
@@ -1363,14 +1393,15 @@ class Solver2D:
             gam_i = fvm.interp(gam)
             gam_b = xp.where(self.is_wall, D, gam[fvm.Pb])
             bc = self.scalar_bc_coeffs(name)
-            phib = bc[0] * phi[fvm.Pb] + bc[1]
+            phib = fvm.face_values(phi, bc[0] * phi[fvm.Pb] + bc[1], bc[0] != 0.0)
             grad = fvm.grad(phi, phib)
             gconv = (fvm.limit_grad(phi, grad, phib) if sp["scheme"] == "linearUpwindLimited"
                      else None)
             diag, up, lo, rhs = fvm.assemble(self.F_i, self.F_b, gam_i, gam_b, bc,
                                              grad_phi=grad, scheme=sp["scheme"],
                                              bounded=self.steady, phi=phi,
-                                             nonorth_limit=s.nonorth_limit, grad_conv=gconv)
+                                             nonorth_limit=s.nonorth_limit, grad_conv=gconv,
+                                             tangent=True)
             rhs = rhs + self.scalar_source[name] * fvm.V
             if _active(a0):
                 diag = diag + a0 * fvm.V
@@ -1444,10 +1475,13 @@ class Solver2D:
         sp = self.scalar_specs[name]
         a, b, g, d = self.scalar_bc_coeffs(name)
         phi = self.scalars[name]
-        phib = a * phi[fvm.Pb] + b
+        phib = self.boundary_scalar(name)
         D = sp["diffusivity"]
         gam_b = xp.where(self.is_wall, D, D + self.nut[fvm.Pb] / sp["Sc_t"])
         flux = self.F_b * phib - gam_b * fvm.magSb * (g * phi[fvm.Pb] + d)
+        if fvm.skew is not None:                      # même flux que dans l'équation
+            flux = flux - gam_b * fvm.magSb * fvm.tangent_dn(
+                (a, b, g, d), fvm.grad(phi, phib))
         k = 2.0 * np.pi if self.axisymmetric else 1.0
         out = {}
         for p in self.mesh.patches:
@@ -1509,14 +1543,14 @@ class Solver2D:
         for c in range(self.dim):
             bc = self.vector_bc(c, U)
             # gradient limité transmis (avant : linearUpwindLimited = linearUpwind en silence)
-            gconv = (fvm.limit_grad(U[:, c], gradU[:, c, :], bc[0] * U[fvm.Pb, c] + bc[1])
+            gconv = (fvm.limit_grad(U[:, c], gradU[:, c, :], self.boundary_U(U)[:, c])
                      if limited else None)
             diag, up, lo, rhs = fvm.assemble(self.F_i, self.F_b, gam_i, gam_b, bc,
                                              grad_phi=gradU[:, c, :],
                                              scheme=self.settings.convection_U,
                                              bounded=self.steady, phi=U[:, c],
                                              nonorth_limit=self.settings.nonorth_limit,
-                                             grad_conv=gconv)
+                                             grad_conv=gconv, tangent=True)
             sd = (fvm._sum_b(xp.where(slip, -gam_b * fvm.magSb * bc[2], 0.0))
                   if self.dim == 3 else None)
             # terme ∇·(ν_eff (∇U)ᵀ) explicite
@@ -1584,9 +1618,14 @@ class Solver2D:
                                 for c in range(len(eqs))])
         pb = self.boundary_p(self.p)
         gradp = fvm.grad(self.p, pb)
-        HbyA_b = self.boundary_U(HbyA)
+        gp_cell = gradp if fvm.skew is None else fvm.grad_p(self.p, pb, gradp)
+        HbyA_b = self.boundary_U(HbyA, self.U)
         phiHbyA_i = xp.sum(fvm.interp(HbyA) * fvm.Si, axis=1)
         phiHbyA_b = xp.sum(HbyA_b * fvm.Sb, axis=1)
+        if fvm.skew is not None:
+            # asymétrie du maillage : vitesse au centre de la face, avec le gradient de U
+            # (champ lisse ; celui de HbyA contient les sauts de rAU d'une cellule à l'autre)
+            phiHbyA_i = phiHbyA_i + fvm.skew.flux(self.U, self.boundary_U(self.U))
         if self._has_force():
             # force évaluée AUX FACES (comme le gradient de pression) au lieu de
             # l'interpolation de la force des cellules : l'équilibre hydrostatique
@@ -1619,7 +1658,7 @@ class Solver2D:
             aP0 = aP - (a0 * V if _active(a0) else 0.0)
             c = V / aP0 - rAU
             cf = fvm.interp(c)
-            phiHbyA_i = phiHbyA_i + xp.sum(fvm.interp(c[:, None] * gradp) * fvm.Si, axis=1) \
+            phiHbyA_i = phiHbyA_i + xp.sum(fvm.interp(c[:, None] * gp_cell) * fvm.Si, axis=1) \
                 - cf * fvm.g * (self.p[fvm.N] - self.p[fvm.P])
             if not fvm.orthogonal:
                 phiHbyA_i = phiHbyA_i - fvm.nonorth_flux(cf, gradp, self.p, s.nonorth_limit)
@@ -1628,7 +1667,7 @@ class Solver2D:
                     (cf[:, None] * ff - fvm.interp(c[:, None] * fc)) * fvm.Si, axis=1)
             # faces à pression imposée (vitesse à gradient nul) : même substitution
             _, _, pg0, pd0 = self.pressure_bc()
-            cb = c[fvm.Pb] * (xp.sum(gradp[fvm.Pb] * fvm.Sb, axis=1)
+            cb = c[fvm.Pb] * (xp.sum(gp_cell[fvm.Pb] * fvm.Sb, axis=1)
                               - fvm.magSb * (pg0 * self.p[fvm.Pb] + pd0))
             phiHbyA_b = phiHbyA_b + xp.where(self.kindP == 0, cb, 0.0)
         rAtU = rAU
@@ -1648,7 +1687,7 @@ class Solver2D:
             phiHbyA_i = phiHbyA_i + sn
             pa, pbb, pg, pd = self.pressure_bc()
             phiHbyA_b = phiHbyA_b + drA[fvm.Pb] * fvm.magSb * (pg * self.p[fvm.Pb] + pd)
-            HbyA = HbyA - (rAU - rAtU)[:, None] * gradp
+            HbyA = HbyA - (rAU - rAtU)[:, None] * gp_cell
         if ddt_corr is not None:
             phiHbyA_i = phiHbyA_i + fvm.interp(rAU) * ddt_corr
         gam_i = fvm.interp(rAtU)
@@ -1661,7 +1700,8 @@ class Solver2D:
         nf_used = 0.0
         for k in range(n_loops):
             # correction non orthogonale explicite, recalculée avec la dernière pression
-            gp_k = gradp if k == 0 else fvm.grad(p_new, a_ * p_new[fvm.Pb] + b_)
+            gp_k = gradp if k == 0 else fvm.grad(p_new, fvm.face_values(
+                p_new, a_ * p_new[fvm.Pb] + b_, self.kindP == 1))
             if not fvm.orthogonal:
                 nf_used = fvm.nonorth_flux(gam_i, gp_k, p_new, s.nonorth_limit)
             diag, up, lo, rhs = fvm.assemble(xp.zeros(fvm.ni), xp.zeros(fvm.nb), gam_i, gam_b,
@@ -1679,7 +1719,7 @@ class Solver2D:
         self.F_i = phiHbyA_i - gam_i * fvm.g * (p_new[fvm.N] - p_new[fvm.P]) - nf_used
         self.F_b = phiHbyA_b - gam_b * fvm.magSb * (g_ * p_new[fvm.Pb] + d_)
         self.p = self.p + relax_p * (p_new - self.p)
-        gradp = fvm.grad(self.p, self.boundary_p(self.p))
+        gradp = fvm.grad_p(self.p, self.boundary_p(self.p))
         self.U = HbyA - rAtU[:, None] * gradp
 
     # ------------------------------------------------------------------ turbulence
@@ -1706,6 +1746,7 @@ class Solver2D:
                 ("transition", model == "sst_gamma"),
                 ("flottabilité", self.energy is not None and bool(self.energy.get("beta"))),
                 ("relax_p imposé", self.settings.relax_p != Settings.relax_p),
+                ("gradient aux moindres carrés", self.fvm.skew is not None),
                 (f"plus de {AUTO_COUPLED_MAX} mailles", self.fvm.nc > AUTO_COUPLED_MAX)):
             if on:
                 return "SIMPLEC", f"automatique : {reason}"
@@ -1811,12 +1852,15 @@ class Solver2D:
             else:
                 # C24 : écart flux − vitesse interpolée de l'itération précédente (correction
                 # de Majumdar dans _pressure_correction)
-                D_i = self.F_i - xp.sum(self.fvm.interp(self.U) * self.fvm.Si, axis=1)
+                D_i = self.F_i - self.face_flux(self.U)
                 D_b = self.F_b - xp.sum(self.boundary_U(self.U) * self.fvm.Sb, axis=1)
                 eqs = self._momentum(relax=s.relax_U)
+            gp3 = (None if self.fvm.skew is None         # une fois : opérateurs plus coûteux
+                   else self.fvm.grad_p(self.p, self.boundary_p(self.p)))
             for c, (diag, up, lo, rhs) in enumerate(eqs):
                 A = self.fvm.matrix(diag, up, lo)
-                gp = self.fvm.grad(self.p, self.boundary_p(self.p))[:, c] * self.fvm.V
+                gp = (self.fvm.grad(self.p, self.boundary_p(self.p)) if gp3 is None
+                      else gp3)[:, c] * self.fvm.V
                 b = rhs - gp
                 self.residuals_now[("Ux", "Uy", "Uz")[c]] = normalized_residual(
                     A, self.U[:, c], b, self.u_scale)
@@ -2042,7 +2086,6 @@ class Solver2D:
             del h[key][3:]
 
     def _pimple_step(self, name, info):
-        xp = self.xp
         s, fvm = self.settings, self.fvm
         dt = self.dt
         if not self._hist["U"]:
@@ -2065,14 +2108,14 @@ class Solver2D:
             U_old2, F_old2, st_old2 = h["U"][1], h["F"][1], h["state"][1]
             histU = b1 * U_old + b2 * U_old2
             histT = {k: b1 * st_old[k] + b2 * st_old2[k] for k in st_old}
-            c1 = F_old - xp.sum(fvm.interp(U_old) * fvm.Si, axis=1)
-            c2 = F_old2 - xp.sum(fvm.interp(U_old2) * fvm.Si, axis=1)
+            c1 = F_old - self.face_flux(U_old)
+            c2 = F_old2 - self.face_flux(U_old2)
             ddt_corr = -self._ddt_coef(c1, F_old) * (b1 * c1 + b2 * c2)
         else:
             a0 = 1.0 / dt
             histU = -U_old / dt
             histT = {k: -v / dt for k, v in st_old.items()}
-            c1 = F_old - xp.sum(fvm.interp(U_old) * fvm.Si, axis=1)
+            c1 = F_old - self.face_flux(U_old)
             ddt_corr = self._ddt_coef(c1, F_old) * c1 / dt
         if name == "crankNicolson" and len(h["U"]) >= 2:
             # turbulence : BDF2 (L-stable) même avec Crank-Nicolson sur la quantité de mvt
@@ -2088,7 +2131,7 @@ class Solver2D:
             self.residuals_now = {}
             final = outer == s.n_outer - 1
             eqs = self._momentum(a0=a0, hist=histU, relax=1.0, theta=theta, explicit=explicit)
-            gp = fvm.grad(self.p, self.boundary_p(self.p)) * fvm.V[:, None]
+            gp = fvm.grad_p(self.p, self.boundary_p(self.p)) * fvm.V[:, None]
             for c, (diag, up, lo, rhs) in enumerate(eqs):
                 A = fvm.matrix(diag, up, lo)
                 b = rhs - gp[:, c]
@@ -2187,7 +2230,7 @@ class Solver2D:
             _, _, _, d_ = self.pressure_bc()
             rhs_bc = fvm._sum_b(fvm.magSb * d_)          # comme fvm.assemble (Γ = 1)
         Ub = self.boundary_U(Ustar)
-        Fi = xp.sum(fvm.interp(Ustar) * fvm.Si, axis=1)
+        Fi = self.face_flux(Ustar)
         Fb = xp.sum(Ub * fvm.Sb, axis=1)
         rhs = rhs_bc - fvm.sum_faces(Fi, Fb) / tau
         nf = 0.0
@@ -2201,7 +2244,7 @@ class Solver2D:
         self.F_i = Fi - tau * (fvm.g * (p[fvm.N] - p[fvm.P]) + nf)
         self.F_b = Fb - tau * fvm.magSb * (g_ * p[fvm.Pb] + d_)
         self.p = p
-        self.U = Ustar - tau * fvm.grad(p, self.boundary_p(p))
+        self.U = Ustar - tau * fvm.grad_p(p, self.boundary_p(p))
 
     def _explicit_step(self, name, info):
         """Runge-Kutta explicite à projection à chaque étage (Sanderse & Koren 2012), ou
@@ -2274,7 +2317,7 @@ class Solver2D:
         self.model.wall_nodes = h(self.model.wall_nodes)
         self.settings.backend = "cpu"
         self.fvm = FVM(self.mesh, "cpu", self.axisymmetric, numba=self.settings.numba,
-                       threads=self.settings.threads)
+                       threads=self.settings.threads, gradient=self.settings.gradient)
         self.backend, self.xp = self.fvm.backend, self.fvm.xp
         self._poisson_cache = None
         return self

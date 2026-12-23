@@ -51,6 +51,7 @@ GROUPS = [
         ("canal_turbulent_3d", "Canal turbulent Re_τ = 395 extrudé, Spalart-Allmaras",
          "12 s"),
         ("cavite_cubique_re100_3d", "Cavité cubique Re = 100 (démonstration)", "25 s"),
+        ("tube_gmsh_3d", "Tube circulaire importé de Gmsh, tétraèdres (Poiseuille)", "12 s"),
     ]),
     ("Maillage seul (pas de calcul)", [
         ("mesh_cylindre_hybride", "Maillage hybride autour d'un cylindre", "25 s"),

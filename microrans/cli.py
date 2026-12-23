@@ -125,7 +125,7 @@ def cmd_mesh(args) -> int:
     import json
 
     from .mesh2d.builder import PRESETS, build_mesh, load_config
-    from .mesh2d.io import write_mesh
+    from .mesh2d.io import extent_text, write_mesh
     from .mesh2d.plot import plot_mesh
 
     if args.preset:
@@ -139,7 +139,7 @@ def cmd_mesh(args) -> int:
         if args.type:
             cfg.setdefault("mesh", {})["type"] = args.type
         from .fv2d.validate import warn_case
-        warn_case(cfg, mesh_only=True)
+        warn_case(cfg, mesh_only=True, base_dir=Path(args.config).parent)
         mesh = build_mesh(cfg, base_dir=Path(args.config).parent, verbose=args.verbose)
         name = Path(args.config).stem
     else:
@@ -172,6 +172,7 @@ def cmd_mesh(args) -> int:
     if not args.quiet:
         types = ", ".join(f"{v} {k}" for k, v in q["cell_types"].items())
         print(f"Maillage '{name}' : {q['n_cells']} cellules ({types}), {q['n_points']} sommets")
+        print("  étendue : " + extent_text(mesh))
         for pn, pv in q["patches"].items():
             print(f"  patch {pn:16s} {pv['type']:9s} {pv['faces']} faces")
         print(f"  non-orthogonalité max {q['non_orthogonality_max_deg']:.1f}° "
@@ -425,6 +426,8 @@ def _copy_example(name: str, dest: Path) -> int:
                          + (f" — vouliez-vous dire « {best[0]} » ?" if best else "")
                          + " (liste : microrans examples).")
     used = re.findall(r'^\s*path\s*=\s*"([^"/\\]+)"', src.read_text(encoding="utf-8"), re.M)
+    # maillage Gmsh : la géométrie (.geo) aussi, pour le refaire
+    used += [Path(u).stem + ".geo" for u in used if u.lower().endswith(".msh")]
     files = [src] + [d / u for u in used if (d / u).is_file()]
     taken = [str(dest / f.name) for f in files if (dest / f.name).exists()]
     if taken:

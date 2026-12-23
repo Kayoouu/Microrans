@@ -85,7 +85,7 @@ MESH_TYPES = [("rectangle", "Rectangle structuré"), ("ogrid", "Structuré en O 
               ("cgrid", "Structuré en C autour d'un profil (expérimental)"),
               ("unstructured", "Triangles (non structuré)"),
               ("hybrid", "Hybride : couches de quadrilatères + triangles"),
-              ("file", "Importer un fichier (.msh Gmsh, .su2)"),
+              ("file", "Importer un fichier (.msh Gmsh 2D ou 3D, .su2)"),
               ("blocks", "Multi-blocs (édition dans l'onglet TOML)"),
               ("box", "Pavé 3D (hexaèdres)")]
 # faces z = z0 / z = z1 d'une extrusion 3D : (valeur, libellé)
@@ -294,6 +294,7 @@ class MainWindow(QMainWindow):
                            docs + "depannage.md"),
                           ("Glossaire des termes", docs + "glossaire.md"),
                           ("Toutes les clés du fichier de cas", docs + "reference_cas.md"),
+                          ("Maillage 3D avec Gmsh (pas à pas)", docs + "maillage_3d_gmsh.md"),
                           ("Documentation complète (GitHub)",
                            "https://github.com/Kayoouu/Microrans#readme")]:
             a = QAction(text, self)
@@ -484,7 +485,15 @@ class MainWindow(QMainWindow):
         self.mesh_path = B.text(("mesh", "path"), "")
         bb = QPushButton("Parcourir…")
         bb.clicked.connect(self._browse_mesh)
+        self.mesh_path.editingFinished.connect(self._mesh_path_changed)
         f.addRow(self._pair(self.mesh_path, bb))
+        self.mesh_scale = B.sci(("mesh", "scale"), 1.0)
+        self.mesh_scale.setToolTip("Facteur appliqué aux coordonnées du fichier : 0.001 pour une "
+                                   "géométrie dessinée en mm (calcul en m). Vérifier "
+                                   "l'étendue affichée après « Générer le maillage ».")
+        f.addRow("Échelle", self.mesh_scale)
+        self.file_note = _note("")
+        f.addRow(self.file_note)
         lay.addWidget(self.box_file)
         # corps
         self.box_bodies = QGroupBox("Objets (corps solides)")
@@ -555,7 +564,8 @@ class MainWindow(QMainWindow):
         self.ext_ends.currentIndexChanged.connect(self._form_changed)
         self.ext_widgets = (self.ext_z0, self.ext_z1, self.ext_nz, self.ext_ends)
         lay.addWidget(self.box_extrude)
-        cut = self.binder.check(("mesh", "cut_axis"), False, "Couper à l'axe y = 0")
+        self.cut_axis = cut = self.binder.check(("mesh", "cut_axis"), False,
+                                                "Couper à l'axe y = 0")
         cut.setToolTip("Axisymétrique : ne garder que la moitié y > 0 du maillage ; la coupe "
                        "devient la frontière « axis ».")
         lay.addWidget(cut)
@@ -1070,8 +1080,7 @@ class MainWindow(QMainWindow):
         self._load_sweep()
         self._syncing = False
         self._refresh_toml()
-        from ..fv2d.validate import case_dim
-        if case_dim(cfg) == 3:
+        if self._dim() == 3:
             self.log("Cas 3D : figures dans un plan x, y ou z = constante (page Résultats, "
                      "« Plan de coupe ») ; champs complets dans fields.vtk (ParaView).")
 
@@ -1173,20 +1182,23 @@ class MainWindow(QMainWindow):
                                  "max_iter"},
                 "hybrid": {"h_max", "h_surface", "surface_angle", "growth", "refinements",
                            "max_iter", "layers"},
-                "file": {"path", "patch_types"},
+                "file": {"path", "patch_types", "scale"},
                 "blocks": set()}.get(kind)              # blocs : onglet TOML seulement
         if keep is None:
             return
         managed = {"x0", "x1", "y0", "y1", "nx", "ny", "grading", "names", "n_around",
                    "n_radial", "farfield_radius", "first_height", "h_max", "h_surface", "growth",
-                   "surface_angle", "layers", "path", "z0", "z1", "nz", "n_wake", "wake_length"}
+                    "surface_angle", "layers", "path", "z0", "z1", "nz", "n_wake", "wake_length",
+                    "scale"}
         for k in list(m):
             if k in managed and k not in keep:
                 m.pop(k)
         if kind != "box" and isinstance(m.get("names"), dict):
             for k in ("back", "front"):                  # faces z : pavé seulement
                 m["names"].pop(k, None)
-        if kind == "box":
+        if m.get("scale") == 1.0:                        # valeur par défaut : non écrite
+            m.pop("scale")
+        if kind == "box" or (kind == "file" and self._file_dim() == 3):
             m.pop("extrude", None)
         if kind not in ("unstructured", "hybrid"):
             self.cfg.pop("domain", None)
@@ -1209,7 +1221,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Réglages à corriger", str(exc))
             return
         try:                                         # valeurs : signalées, cas chargé
-            notes = check_case(copy.deepcopy(cfg))
+            notes = check_case(copy.deepcopy(cfg), base_dir=self.base_dir())
         except ValueError as exc:
             notes = [e.removeprefix("Remarque : ") if e.startswith("Remarque : ")
                      else f"À corriger avant de lancer : {e}" for e in str(exc).split("\n")]
@@ -1315,7 +1327,16 @@ class MainWindow(QMainWindow):
         self.box_rect.setTitle("Pavé 3D : directions x et y" if box3d else "Rectangle")
         self.box_z.setVisible(box3d)
         self.box_z.setEnabled(box3d)
-        self.box_extrude.setVisible(not box3d)       # U15 : multi-blocs compris
+        file3d = kind == "file" and self._file_dim() == 3
+        self.box_extrude.setVisible(not (box3d or file3d))   # U15 : multi-blocs compris
+        if file3d and self.extrude_on.isChecked():
+            self.extrude_on.blockSignals(True)
+            self.extrude_on.setChecked(False)
+            self.extrude_on.blockSignals(False)
+        self.cut_axis.setVisible(not file3d)
+        if file3d and self.cut_axis.isChecked():
+            self.cut_axis.setChecked(False)
+        self._file_note(kind)
         self.grading_edit.set_dim(3 if box3d else 2)
         self.grading_label.setText("Progression (dernière/1re) x, y" + (", z" if box3d else ""))
         if box3d:
@@ -1350,11 +1371,53 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ 3D
     def _dim(self) -> int:
-        """Dimension du cas lue dans le formulaire du maillage (pavé ou extrusion : 3)."""
+        """Dimension du cas lue dans le formulaire du maillage (pavé, extrusion ou fichier
+        3D : 3)."""
         kind = self.mesh_type.currentData()
-        if kind == "box":
+        if kind == "box" or self.extrude_on.isChecked():
             return 3
-        return 3 if self.extrude_on.isChecked() else 2
+        if kind != "file":
+            return 2
+        dim = self._file_dim()
+        if dim is None:                              # fichier absent : d'après le cas, pour ne
+            bc = (self.cfg.get("boundary") or {}).values()        # pas couper ses vitesses
+            dim = 3 if any(isinstance(s, dict) and isinstance(s.get("U"), list)
+                           and len(s["U"]) == 3 for s in bc) else 2
+        return dim
+
+    def _file_dim(self):
+        """Dimension du fichier de maillage du formulaire ; None s'il est absent ou
+        illisible (réponse gardée tant que le fichier ne change pas)."""
+        from ..fv2d.validate import case_dim
+        path = self.mesh_path.text().strip()
+        return case_dim({"mesh": {"type": "file", "path": path}}, self.base_dir()) if path \
+            else None
+
+    def _file_note(self, kind):
+        """Ligne sous le chemin : dimension et taille du fichier, ou pourquoi il est refusé."""
+        if kind != "file":
+            return
+        from ..fv2d.validate import _file_mesh
+        path = self.mesh_path.text().strip()
+        dim, n, bad = _file_mesh({"path": path}, self.base_dir())
+        if bad:
+            text = f"<b>Fichier non lu</b> : {html.escape(bad)}"
+        elif dim is None:
+            text = ("Fichier introuvable." if path else "Gmsh (.msh) : groupes physiques = "
+                    "frontières ; pas à pas : docs/maillage_3d_gmsh.md.")
+        else:
+            text = f"Maillage {dim}D" + (f", {n} cellules." if n else ".")
+        self.file_note.setText(text)
+
+    def _mesh_path_changed(self):
+        """Nouveau fichier de maillage : 2D ou 3D (vitesses, colonne Uz, plan de coupe,
+        extrusion masquée)."""
+        QApplication.setOverrideCursor(Qt.WaitCursor)       # gros fichier : quelques secondes
+        try:
+            self._mesh_type_changed()
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._form_changed()
 
     def _extrude_toggled(self, on=None):
         if self.extrude_on.isChecked():
@@ -1366,8 +1429,7 @@ class MainWindow(QMainWindow):
                 self.extrude_on.blockSignals(True)
                 self.extrude_on.setChecked(False)
                 self.extrude_on.blockSignals(False)
-                msg = (errs[0].replace("Maillage 3D ([mesh] type = \"box\" ou [mesh.extrude])",
-                                       "Extrusion 3D impossible")
+                msg = (re.sub(r"^Maillage 3D \(.*?\) :", "Extrusion 3D impossible :", errs[0])
                        + " Retirer d'abord ces options (pages correspondantes ou onglet "
                        "« Fichier de cas (TOML) »).")
                 self.errors.append(msg)
@@ -1410,7 +1472,8 @@ class MainWindow(QMainWindow):
                        getattr(self, "_line_auto", None)):
             return
         lo, hi = mesh.points.min(axis=0), mesh.points.max(axis=0)
-        mid = [float(c) for c in 0.5 * (lo[1:] + hi[1:])]
+        n = 3 - int(np.floor(np.log10(float((hi - lo).max()))))     # 0.000214… → 0 (importé)
+        mid = [round(float(c), n) + 0.0 for c in 0.5 * (lo[1:] + hi[1:])]
         self.line_start.set_value([float(lo[0]), *mid])
         self.line_end.set_value([float(hi[0]), *mid])
         self._line_auto = (tuple(self.line_start.value()), tuple(self.line_end.value()))
@@ -1485,6 +1548,9 @@ class MainWindow(QMainWindow):
         e = m.get("extrude") if isinstance(m.get("extrude"), dict) else m
         try:
             zm = 0.5 * (float(e.get("z0", 0.0)) + float(e.get("z1", 1.0)))
+            if m.get("type") == "file" and e is m:   # étendue connue une fois le maillage lu
+                P = self.mesh.points if getattr(self.mesh, "dim", 2) == 3 else None
+                zm = 0.0 if P is None else 0.5 * float(P[:, 2].min() + P[:, 2].max())
         except (TypeError, ValueError):
             zm = 0.0
 
@@ -1521,6 +1587,7 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Maillage", "", "Maillages (*.msh *.su2)")
         if path:
             self.mesh_path.setText(path)
+            self._mesh_path_changed()
 
     def _load_bodies(self):
         self.body_list.blockSignals(True)
@@ -1683,6 +1750,7 @@ class MainWindow(QMainWindow):
         self._start(job, self._mesh_done, "Maillage en cours…", what="Le maillage")
 
     def _mesh_done(self, mesh):
+        from ..mesh2d.io import extent_text
         self.mesh = mesh
         self._mesh_of = getattr(self, "_meshing_sig", None)
         self.solver = None
@@ -1692,7 +1760,7 @@ class MainWindow(QMainWindow):
             f"<b>{q['n_cells']} cellules</b> ({types})<br>non-orthogonalité max "
             f"{q['non_orthogonality_max_deg']:.1f}°, moyenne {q['non_orthogonality_mean_deg']:.1f}°"
             f"<br>asymétrie max {q['skewness_max']:.2f}, allongement max "
-            f"{q['aspect_ratio_max']:.0f}<br>patches : "
+            f"{q['aspect_ratio_max']:.0f}<br>étendue : {extent_text(mesh)}<br>patches : "
             + ", ".join(patch_label(n, t) for n, t, _ in mesh.all_boundary_patches())
             + "".join(f"<br><b>ATTENTION : {html.escape(w)}</b> (seuil usuel : précision et "
                       "convergence dégradées)" for w in mesh.check()))
@@ -2577,7 +2645,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Maillage à générer d'abord", msg)
             return False
         try:
-            warn = check_case(cfg, mesh_only)
+            warn = check_case(cfg, mesh_only, base_dir=self.base_dir())
         except ValueError as exc:
             msg = str(exc)
             if not mesh_only and getattr(self, "_mesh_only_file", False):
@@ -2930,9 +2998,9 @@ def about_text() -> str:
             "newtoniens, zones poreuses, disques actuateurs, axisymétrique avec rotation.<br>"
             "<b>Compressible</b> : Euler et Navier-Stokes laminaire (flux de Roe ou HLLC, "
             "ordre 2), réglé dans l'onglet « Fichier de cas ».<br>"
-            "<b>3D</b> (périmètre réduit) : incompressible laminaire ou turbulent, pavé ou "
-            "extrusion selon z d'un maillage 2D, figures dans un plan x, y ou z = cte, champs "
-            "complets dans fields.vtk (ParaView).<br><br>"
+            "<b>3D</b> (périmètre réduit) : incompressible laminaire ou turbulent, pavé, "
+            "extrusion selon z d'un maillage 2D ou fichier Gmsh (.msh), figures dans un plan "
+            "x, y ou z = cte, champs complets dans fields.vtk (ParaView).<br><br>"
             "Code libre (licence MIT). Écarts mesurés aux références : voir le README.")
 
 

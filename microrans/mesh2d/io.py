@@ -1,7 +1,8 @@
 """Entrées/sorties : maillages (Gmsh, SU2, VTK, OpenFOAM) et contours géométriques.
 
 Maillages
-  - Gmsh .msh : lecture ASCII v2.2 et v4.1, écriture v2.2 (groupes physiques = patches)
+  - Gmsh .msh : lecture v2.2, v4.1 et v4.2, texte ou binaire, 2D ou 3D (msh.py) ; écriture
+    2D en v2.2 (groupes physiques = patches)
   - SU2 .su2  : lecture/écriture 2D (marqueurs = patches)
   - VTK .vtk  : écriture (ParaView), avec champs aux cellules
   - OpenFOAM  : écriture d'un constant/polyMesh extrudé d'une maille (faces avant/arrière 'empty')
@@ -19,6 +20,15 @@ from pathlib import Path
 import numpy as np
 
 from .mesh import Mesh2D
+
+
+def extent_text(mesh) -> str:
+    """« x de 0 à 2, y de … » : une géométrie dessinée en mm et lue en m se voit ici."""
+    lo, hi = mesh.points.min(axis=0), mesh.points.max(axis=0)
+    eps = 1e-12 * float((hi - lo).max())                 # zéro du mailleur (5e-17) : 0
+    return ", ".join(f"{a} de {0.0 if abs(u) < eps else u:.4g} à {0.0 if abs(v) < eps else v:.4g}"
+                     for a, u, v in zip("xyz", lo, hi))
+
 
 # ============================================================================ contours
 def read_curve(path) -> np.ndarray:
@@ -277,13 +287,15 @@ def _chain_segments(segments, tol=1e-8):
 
 
 # ============================================================================ maillages
-def read_mesh(path, patch_types: dict | None = None) -> Mesh2D:
+def read_mesh(path, patch_types: dict | None = None, scale: float = 1.0):
+    """Mesh2D (.msh, .su2) ou Mesh3D (.msh avec des volumes) ; scale : facteur appliqué aux
+    coordonnées (0.001 : fichier en mm)."""
     path = Path(path)
     ext = path.suffix.lower()
     if ext == ".msh":
-        return read_gmsh(path, patch_types)
+        return read_gmsh(path, patch_types, scale)
     if ext == ".su2":
-        return read_su2(path, patch_types)
+        return read_su2(path, patch_types, scale)
     raise ValueError(f"Format de maillage non supporté en lecture : {ext} (msh, su2)")
 
 
@@ -338,94 +350,10 @@ def write_gmsh(mesh: Mesh2D, path):
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def read_gmsh(path, patch_types: dict | None = None) -> Mesh2D:
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
-    sec = {}
-    for m in re.finditer(r"\$(\w+)\s*\n(.*?)\n\$End\1", text, re.S):
-        sec[m.group(1)] = m.group(2).split("\n")
-    if "MeshFormat" not in sec:
-        raise ValueError(f"{Path(path).name} : pas un fichier Gmsh .msh (section $MeshFormat "
-                         "absente).")
-    fmt = sec["MeshFormat"][0].split()
-    version = float(fmt[0])
-    if len(fmt) > 1 and fmt[1] != "0":              # M20 : avant KeyError 'Nodes'
-        raise ValueError(f"{Path(path).name} : fichier Gmsh binaire, non lu. Le réexporter "
-                         "en texte (Gmsh : File → Export, format .msh, option binaire "
-                         "décochée).")
-    missing = [k for k in ("Nodes", "Elements") if k not in sec]
-    if missing:
-        raise ValueError(f"{Path(path).name} : section(s) Gmsh {', '.join(missing)} absente(s) "
-                         "(fichier incomplet ou tronqué).")
-    phys = {}
-    if "PhysicalNames" in sec:
-        for ln in sec["PhysicalNames"][1:]:
-            parts = ln.split(maxsplit=2)
-            if len(parts) == 3:
-                phys[(int(parts[0]), int(parts[1]))] = parts[2].strip().strip('"')
-    if version < 3:
-        node_lines = sec["Nodes"][1:]
-        tags = np.array([int(ln.split()[0]) for ln in node_lines])
-        coords = np.array([[float(v) for v in ln.split()[1:3]] for ln in node_lines])
-        elements = []
-        for ln in sec["Elements"][1:]:
-            v = [int(x) for x in ln.split()]
-            etype, ntags = v[1], v[2]
-            ptag = v[3] if ntags > 0 else 0
-            elements.append((etype, ptag, v[3 + ntags:]))
-    else:
-        ent_phys = {}
-        if "Entities" in sec:
-            e = sec["Entities"]
-            counts = [int(x) for x in e[0].split()]
-            row = 1
-            for dim, cnt in enumerate(counts):
-                for _ in range(cnt):
-                    v = e[row].split()
-                    row += 1
-                    tag = int(v[0])
-                    k = 4 if dim == 0 else 7
-                    nph = int(float(v[k]))
-                    ent_phys[(dim, tag)] = int(v[k + 1]) if nph > 0 else 0
-        nl = sec["Nodes"]
-        nblocks = int(nl[0].split()[0])
-        row = 1
-        tags, coords = [], []
-        for _ in range(nblocks):
-            _, _, _, n = (int(x) for x in nl[row].split())
-            row += 1
-            tags += [int(nl[row + k]) for k in range(n)]
-            coords += [[float(x) for x in nl[row + n + k].split()[:2]] for k in range(n)]
-            row += 2 * n
-        tags, coords = np.array(tags), np.array(coords)
-        el = sec["Elements"]
-        nblocks = int(el[0].split()[0])
-        row = 1
-        elements = []
-        for _ in range(nblocks):
-            edim, etag, etype, n = (int(x) for x in el[row].split())
-            row += 1
-            ptag = ent_phys.get((edim, etag), 0)
-            for k in range(n):
-                v = [int(x) for x in el[row + k].split()]
-                elements.append((etype, ptag, v[1:]))
-            row += n
-    index = {t: i for i, t in enumerate(tags)}
-    cells, boundary = [], {}
-    for etype, ptag, nodes in elements:
-        nodes = [index[t] for t in nodes]
-        if etype == 1:
-            name = phys.get((1, ptag), f"patch{ptag}")
-            boundary.setdefault(name, []).append(nodes[:2])
-        elif etype == 2:
-            cells.append(nodes[:3])
-        elif etype == 3:
-            cells.append(nodes[:4])
-    used = np.unique(np.concatenate([np.asarray(c) for c in cells]))
-    remap = -np.ones(len(coords), dtype=int)
-    remap[used] = np.arange(len(used))
-    cells = [remap[np.asarray(c)] for c in cells]
-    boundary = {k: remap[np.asarray(v)] for k, v in boundary.items()}
-    return Mesh2D(coords[used], cells, boundary, patch_types)
+def read_gmsh(path, patch_types: dict | None = None, scale: float = 1.0):
+    """Mesh2D, ou Mesh3D si le fichier contient des volumes (voir msh.py)."""
+    from .msh import mesh_from_msh
+    return mesh_from_msh(path, patch_types, scale)
 
 
 # --- SU2 --------------------------------------------------------------------------------
@@ -445,7 +373,7 @@ def write_su2(mesh: Mesh2D, path):
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def read_su2(path, patch_types: dict | None = None) -> Mesh2D:
+def read_su2(path, patch_types: dict | None = None, scale: float = 1.0) -> Mesh2D:
     lines = [ln.split("%")[0].strip() for ln in
              Path(path).read_text(encoding="utf-8", errors="replace").splitlines()]
     lines = [ln for ln in lines if ln]
@@ -477,7 +405,8 @@ def read_su2(path, patch_types: dict | None = None) -> Mesh2D:
                 i += ne + 2
         else:
             i += 1
-    return Mesh2D(np.array(pts), cells, boundary, patch_types)
+    X = np.array(pts)
+    return Mesh2D(X if scale == 1.0 else X * float(scale), cells, boundary, patch_types)
 
 
 # --- VTK ---------------------------------------------------------------------------------

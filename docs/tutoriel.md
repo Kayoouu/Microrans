@@ -277,6 +277,9 @@ limites manquantes pour : back, front ») ; les vitesses passent à 3 composante
 « 3 composantes attendues »). Avec plusieurs couches, le résultat n'est plus exactement le
 2D (README, § 8, limite 17).
 
+**Une autre forme** (tube, coude, pièce de CAO) : la mailler dans Gmsh, puis importer le
+`.msh`. Pas à pas, de la géométrie au résultat : [`maillage_3d_gmsh.md`](maillage_3d_gmsh.md).
+
 ## Ensuite
 
 - **Autres exemples** (`microrans examples`) : turbulence (plaque plane, profil NACA 0012,
@@ -288,5 +291,6 @@ limites manquantes pour : back, front ») ; les vitesses passent à 3 composante
 - **Turbulence** : vérifier y⁺ (colonne `y⁺ max` du résumé) : ≈ 1 en traitement résolu,
   30 à 300 avec lois de paroi.
 - **Un calcul qui diverge ou ne converge pas** : voir [`depannage.md`](depannage.md).
-- **3D** : section 7 ; autres exemples `canal_turbulent_3d`, `cavite_cubique_re100_3d`.
+- **3D** : section 7 ; autres exemples `canal_turbulent_3d`, `cavite_cubique_re100_3d`,
+  `tube_gmsh_3d` (maillage de Gmsh).
   Ce qui n'existe pas en 3D : README, § 8, limite 17.

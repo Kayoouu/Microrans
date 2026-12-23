@@ -501,11 +501,13 @@ def test_help_menu_links_the_guides(win):
     from pathlib import Path
     menu = [m for m in win.menuBar().actions() if m.text() == "&Aide"][0].menu()
     texts = [a.text() for a in menu.actions()]
-    assert texts[:4] == ["Premier calcul (tutoriel)",
+    assert texts[:5] == ["Premier calcul (tutoriel)",
                          "Dépannage : divergence, erreurs, résultats douteux",
-                         "Glossaire des termes", "Toutes les clés du fichier de cas"]
+                         "Glossaire des termes", "Toutes les clés du fichier de cas",
+                         "Maillage 3D avec Gmsh (pas à pas)"]
     docs = Path(__file__).parents[1] / "docs"
-    for name in ("tutoriel.md", "depannage.md", "glossaire.md", "reference_cas.md"):
+    for name in ("tutoriel.md", "depannage.md", "glossaire.md", "reference_cas.md",
+                 "maillage_3d_gmsh.md"):
         assert (docs / name).is_file(), name
 
 
@@ -731,3 +733,83 @@ def test_cgrid_mesh_type_form(win):
     win._mesh_type_changed()
     win._store_forms()
     assert "n_wake" not in win.cfg["mesh"] and not win.wake_row.isEnabled()
+
+
+def test_gmsh_3d_file_imported_run_and_sliced(win, monkeypatch, tmp_path):
+    """Fichier .msh 3D choisi dans un cas 2D : dimension lue dans le fichier (colonne Uz,
+    vitesses à 3 composantes, extrusion masquée), frontières d'après les groupes de Gmsh,
+    échelle, calcul, coupes d'un maillage sans couches ; puis retour à un fichier 2D."""
+    import copy
+    import pathlib
+
+    from microrans.fv2d.validate import check_case
+    from microrans.gui.widgets import set_combo
+    monkeypatch.setenv("MICRORANS_RESULTS", str(tmp_path))
+    data = pathlib.Path(__file__).parent / "donnees"
+    win.new_case()
+    win.quiet = True
+    win.errors.clear()
+    set_combo(win.mesh_type, "file")
+    win.cut_axis.setChecked(True)
+    win.mesh_path.setText(str(data / "cube_42_binaire.msh"))
+    win._mesh_path_changed()
+    assert win._dim() == 3 and not win.bc_table.isColumnHidden(10)
+    assert win.box_extrude.isHidden() and "3D, 93 cellules" in win.file_note.text()
+    win._store_forms()
+    m = win.cfg["mesh"]
+    assert m["path"] == str(data / "cube_42_binaire.msh") and not {"scale", "extrude"} & set(m)
+    assert win.cut_axis.isHidden() and not m.get("cut_axis")
+    win.generate_mesh()
+    _wait(win)
+    assert win.mesh.dim == 3 and "93 tétraèdres" in win.mesh_info.text()
+    assert "étendue : x de 0 à 1, y de 0 à 1, z de 0 à 1" in win.mesh_info.text()
+    names = {win.bc_table.item(r, 0).text() for r in range(win.bc_table.rowCount())}
+    assert {"entrée", "sortie", "parois"} <= names
+    win.cfg["boundary"] = {"entrée": {"type": "inlet", "U": [1.0, 0.0, 0.5]},
+                           "sortie": {"type": "outlet"}, "parois": {"type": "wall"}}
+    win.cfg["solver"].update(max_iter=3)
+    win.cfg["physics"]["nu"] = 0.1
+    win.cfg["output"]["directory"] = str(tmp_path / "r")
+    win.load_cfg(win.cfg)
+    win._store_forms()
+    assert win.cfg["boundary"]["entrée"]["U"] == [1.0, 0.0, 0.5]        # Uz gardée
+    assert check_case(copy.deepcopy(win.cfg)) == []
+    win.run_2d()
+    _wait(win)
+    assert not win.errors and win.summary["dimension"] == 3
+    for axis in "xyz":
+        win.slice_axis.setCurrentIndex(win.slice_axis.findData(axis))
+        win.slice_value.set_value(0.4)
+        win.field_combo.setCurrentIndex(win.field_combo.findData("Uz"))
+        win.plot_field()
+        assert f"plan {axis} = 0.4" in win.canvas.fig.axes[0].get_title()
+        win.draw_mesh()
+        assert any(f"Coupe {axis} = 0.4" in a.get_title() for a in win.canvas.fig.axes)
+    win.slice_axis.setCurrentIndex(0)
+    win.slice_value.set_value(None)
+    # échelle (mm) : écrite, appliquée, retirée si elle vaut 1
+    win.mesh_scale.set_value(0.001)
+    win._store_forms()
+    assert win.cfg["mesh"]["scale"] == 0.001
+    win.generate_mesh()
+    _wait(win)
+    assert win.mesh.points.max() == pytest.approx(1e-3)
+    win.mesh_scale.set_value(1.0)
+    win._store_forms()
+    assert "scale" not in win.cfg["mesh"]
+    # fichier 2D : cas de nouveau 2D
+    win.mesh_path.setText(str(data / "plan_42_binaire.msh"))
+    win._mesh_path_changed()
+    win._store_forms()
+    assert win._dim() == 2 and not win.box_extrude.isHidden()
+    assert win.bc_table.isColumnHidden(10) and len(win.cfg["boundary"]["entrée"]["U"]) == 2
+    # fichier absent ou refusé : dit sous le chemin
+    win.mesh_path.setText(str(tmp_path / "absent.msh"))
+    win._mesh_path_changed()
+    assert "introuvable" in win.file_note.text()
+    (tmp_path / "x.msh").write_text("$MeshFormat\n4.0 0 8\n$EndMeshFormat\n", encoding="utf-8")
+    win.mesh_path.setText(str(tmp_path / "x.msh"))
+    win._mesh_path_changed()
+    assert "non lu" in win.file_note.text() and "4.0" in win.file_note.text()
+    assert not win.errors
+    win.new_case()

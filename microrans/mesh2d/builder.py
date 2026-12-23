@@ -7,7 +7,7 @@ préréglage. Le type de maillage se choisit avec `mesh.type` :
   cgrid         structuré en C autour d'un profil (bord de fuite fermé ou pointu)
   unstructured  triangles (DistMesh), raffinement autour des corps
   hybrid        couches de quadrilatères aux parois + triangles
-  file          lecture d'un fichier .msh (Gmsh) ou .su2
+  file          lecture d'un fichier .msh (Gmsh, 2D ou 3D : msh.py) ou .su2 (2D)
   box           pavé 3D d'hexaèdres (x0…z1, nx, ny, nz, grading, names, periodic)
 
 3D : [mesh.extrude] z0, z1, nz (, grading, names = {back, front}, patch_types, periodic)
@@ -75,8 +75,17 @@ def build_mesh(cfg: dict, base_dir=".", verbose: bool = False) -> Mesh2D:
     maillage 3D extrudé selon z."""
     mesh = _build_mesh(cfg, base_dir, verbose)
     if cfg.get("mesh", cfg).get("cut_axis"):
+        if getattr(mesh, "dim", 2) == 3:
+            raise ValueError("[mesh] cut_axis : maillages 2D seulement (calcul "
+                             "axisymétrique) ; le maillage est en 3D.")
         mesh = mesh.cut_at_axis()
     return extrude_from(mesh, cfg.get("mesh", cfg))
+
+
+def mesh_file(m: dict, base_dir=".") -> Path:
+    """Chemin du fichier de [mesh] type = "file" (relatif au dossier du cas)."""
+    p = Path(m["path"])
+    return p if p.is_absolute() else Path(base_dir) / p
 
 
 def extrude_from(mesh, m: dict):
@@ -85,7 +94,8 @@ def extrude_from(mesh, m: dict):
     if not e:
         return mesh
     if getattr(mesh, "dim", 2) == 3:
-        raise ValueError("[mesh.extrude] : le maillage est déjà en 3D (type « box »).")
+        raise ValueError("[mesh.extrude] : le maillage est déjà en 3D (type « box » ou "
+                         "fichier 3D) ; enlever [mesh.extrude].")
     from ..mesh3d import extrude
     per = e.get("periodic")
     return extrude(mesh, e.get("z0", 0.0), e.get("z1", 1.0), e.get("nz", 1),
@@ -100,12 +110,10 @@ def _build_mesh(cfg: dict, base_dir=".", verbose: bool = False) -> Mesh2D:
     if kind == "file":
         if not str(m.get("path") or "").strip():
             raise ValueError("[mesh] path manquant : fichier .msh (Gmsh) ou .su2 à importer.")
-        p = Path(m["path"])
-        if not p.is_absolute():
-            p = Path(base_dir) / p
+        p = mesh_file(m, base_dir)
         if not p.is_file():
             raise ValueError(f"[mesh] path : fichier de maillage introuvable : {p}")
-        return read_mesh(p, m.get("patch_types"))
+        return read_mesh(p, m.get("patch_types"), m.get("scale", 1.0))
     if kind == "blocks":
         return block_mesh(m["vertices"], m["blocks"], m.get("edges"), m.get("patches"),
                           m.get("periodic"))

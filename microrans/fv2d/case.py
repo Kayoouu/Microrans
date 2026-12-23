@@ -241,7 +241,7 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
     [physics] compressible = true : solveur compressible en densité (compressible_case.py)."""
     if check:
         from .validate import warn_case
-        warn_case(cfg)
+        warn_case(cfg, base_dir=base_dir)
     if cfg.get("physics", {}).get("compressible", False):
         from .compressible_case import run_compressible_case
         return run_compressible_case(cfg, base_dir, out_dir, verbose, plot, callback, mesh,

@@ -8,7 +8,7 @@
   quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : S1d éventail du bord de fuite
+- Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : S7 import Gmsh 3D ; S1d éventail du bord de fuite
   (C36 : maillages en O et hybride) ; S1c mailleur (C33 à C35,
   `surface_angle`) ; S1b `algorithm = "auto"` ; S2 critères d'arrêt (C30 à C32) ; S2b gradient
   axisymétrique (C29) ; S2a profils et sondes (C28).
@@ -28,10 +28,12 @@
   orthogonal** (16) : défaut `nonorth_limit = 1`, plus de plateau des résidus (pseudo_cfl :
   garder 0.5) ; **G1 / C24** (14-15) : Rhie-Chow sur la diagonale physique, SIMPLE =
   couplé ; audit 3 partie 1 (13) ; maillage en C, GCI, F1 à F4, audit 2 : `journal.md`.
-- Exécutables de 0e023a3 (auto) : run https://github.com/Kayoouu/Microrans/actions/runs/51193645612
-  (Windows : artefact 17604758497, Linux : 17604109856 ; expirent le 2027-03-22). CI verte
-  (tests https://github.com/Kayoouu/Microrans/actions/runs/51193644817).
-- Suite de tests : 523 (521 réussis, 2 ignorés), 5 à 11 min en série sur la machine de session.
+- Exécutables de 8fd2a86 (C36, avant l'import Gmsh) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51216436171 (Windows : artefact 17614925778,
+  Linux : 17613003372 ; expirent le 2027-03-23) ; tests verts :
+  https://github.com/Kayoouu/Microrans/actions/runs/51216270063.
+- Suite de tests : 612 (609 réussis, 3 ignorés), 17 min à 3 processus, machine chargée (12 min
+  le même jour, moins chargée).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de
@@ -112,7 +114,7 @@ calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1
   en O (C36). Références lues seulement dans des extraits (articles bloqués par le proxy).
 - Profil en O : 256 mailles autour pour C_d à 0.5 % ; à 128 (exemples), +2.5 %.
 - Transition γ validée seulement sur plaques sans gradient de pression.
-- 3D : pas de mailleur général ni d'import 3D.
+- 3D : pas de mailleur général ; import Gmsh (tétraèdres : ×2 par cellule, turbulence non validée).
 
 ## Fichiers clés
 

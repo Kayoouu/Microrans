@@ -3,6 +3,28 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint, S7 : import de maillages 3D Gmsh (agent E, relu et fusionné)
+
+- Lecture MSH 2.2 / 4.1 / 4.2, texte et binaire ; tétraèdres, pyramides, prismes, hexaèdres ;
+  exemple `tube_gmsh_3d` (1 599 tétraèdres, 12 s) ; guide `docs/maillage_3d_gmsh.md`.
+- Découverte de fond : Green-Gauss est faux de 41 à 62 % sur tétraèdres et pyramides à tout
+  raffinement (`fv2d/gradient.py` : moindres carrés, valeurs ramenées au centre des faces).
+  Perte de charge à 34 017 tétraèdres : +17 % → −0.4 % ; sphère Re 100 : 1.168 → 1.077 à 1.081
+  (réf. 1.085). Le même défaut existe en 2D sur triangles → C37.
+- Relecture : sondes perdues sur tétraèdres (0.3 % annoncé par l'agent) : 0 sur 40 000 après
+  fusion (corrigé par C28, absent de sa base) ; k-ω « ne converge pas » : c'est la correction non
+  orthogonale sans limite (`nonorth_limit = 0.33` : 225 it), pas les tétraèdres ni le gradient.
+- Fusion : 3 conflits (solver, app, reference_cas) ; `algorithm = "auto"` → SIMPLEC en 3D.
+
+## 2026-12-23 — Sprint, S1e : invariances (c18), premiers résultats
+
+- Même cas sans dimension, translaté / tourné / en miroir / × 1000 / vitesse × 100. À nombre
+  d'itérations fixé, écarts jusqu'à 1e-2 (plaque SA tournée, loi de paroi × 100, convection) ;
+  **à convergence (1e-9) : ≤ 2.6e-6** pour ces trois cas : pas de défaut, chemins d'itération
+  différents (symétrie inclinée explicite, arrêt des solveurs linéaires). Comparer à convergence
+  (`--tol`).
+- Corrigé dans l'outil : nombres numpy dans les expressions, `t_end` pas mis à l'échelle.
+
 ## 2026-12-23 — Sprint, S1d : éventail du bord de fuite (C36)
 
 - Cause : `_normals(smooth=5)`, 5 passes sur n points : l'éventail du bord de fuite garde 5

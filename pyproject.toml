@@ -34,7 +34,8 @@ microrans-gui = "microrans.gui:main"
 include = ["microrans*"]
 
 [tool.setuptools.package-data]
-microrans = ["examples/*.toml", "examples/*.dat", "gui/*.svg", "gui/*.png"]
+microrans = ["examples/*.toml", "examples/*.dat", "examples/*.msh", "examples/*.geo",
+             "gui/*.svg", "gui/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

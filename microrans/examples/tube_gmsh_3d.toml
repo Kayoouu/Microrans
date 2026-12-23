@@ -1,0 +1,51 @@
+# Tube circulaire importé de Gmsh (3D, tétraèdres) : écoulement laminaire établi, Re = 50.
+# Solution exacte (Hagen-Poiseuille) : u = 2 (1 − 4 r²), dp/dx = −32 ν U / D² = −0.64.
+# Maillage tube_gmsh_3d.msh (1 599 tétraèdres), fait par Gmsh avec tube_gmsh_3d.geo ; pas à pas
+# de la géométrie au calcul : docs/maillage_3d_gmsh.md.
+# Calculé : dp/dx = −0.651 entre x = 0.5 et 1.6 (line_axe.csv), +1.7 % ; vitesse sur l'axe 2.057,
+# +2.8 % ; ~12 s. Section du maillage : polygone, 1.8 % plus petite que le disque.
+# microrans run2d tube_gmsh_3d
+[mesh]
+type = "file"
+path = "tube_gmsh_3d.msh"          # 2D ou 3D : reconnu dans le fichier
+# scale = 0.001                    # si la géométrie avait été dessinée en mm
+
+[physics]
+nu = 0.02
+reference_velocity = 1.0           # vitesse débitante
+reference_length = 1.0             # diamètre
+
+[initial]
+U = [1.0, 0.0, 0.0]
+
+[boundary.entree]                  # noms = groupes physiques de surface dans Gmsh
+type = "inlet"
+U = ["2*(1-4*(y**2+z**2))", 0.0, 0.0]
+
+[boundary.sortie]
+type = "outlet"
+p = 0.0
+
+[boundary.paroi]
+type = "wall"
+
+[solver]
+mode = "steady"
+max_iter = 500
+tol = 1e-6
+
+[output]
+directory = "results/tube_gmsh_3d"
+slice_axis = "z"                   # figures dans le plan z = 0 : coupe par l'axe du tube
+slice_value = 0.0
+probes = [[1.0, 0.0, 0.0]]
+[[output.lines]]
+name = "axe"
+start = [0.0, 0.0, 0.0]
+end = [2.0, 0.0, 0.0]
+n = 41
+[[output.lines]]
+name = "diametre"
+start = [1.0, -0.48, 0.0]
+end = [1.0, 0.48, 0.0]
+n = 49

@@ -49,7 +49,16 @@ calculé tant qu'il en reste une.
 | `[mesh] periodic : sans effet pour un maillage « file »` (ou `ogrid`, `unstructured`, `hybrid`) (ATTENTION) | frontières périodiques demandées sur un maillage qui ne les gère pas | maillage `rectangle`, `blocks` ou `box` ; en 3D extrudé, `[mesh.extrude] periodic` pour les faces z |
 | `[output] slice_axis / slice_value : sans effet en 2D` (ATTENTION) | plan des figures donné pour un cas 2D | retirer ces clés (elles servent aux cas 3D) |
 | `Conditions aux limites manquantes pour : …` | frontière sans `[boundary.<nom>]` (en 3D extrudé : faces `back`, `front`) | ajouter la section ; faces d'extrusion : `type = "symmetry"` ou `[mesh.extrude] periodic` |
-| `fichier Gmsh binaire, non lu` | `.msh` exporté en binaire | le réexporter en texte |
+| `fichier Gmsh binaire tronqué ou abîmé`, `section(s) Gmsh … absente(s)` | copie ou export interrompu | réexporter le `.msh` depuis Gmsh |
+| `format MSH 4.0 non lu` | ancien format | Gmsh : `gmsh fichier.msh -save -format msh41 -o nouveau.msh` |
+| `… : seulement des surfaces, … le maillage de volume manque` | maillage 3D non généré, ou pas de groupe physique de volume | `gmsh -3` et `Physical Volume("fluide") = {1};` ([`maillage_3d_gmsh.md`](maillage_3d_gmsh.md), § 1) |
+| `… : aucun groupe physique de surface` | frontières sans nom | un `Physical Surface("nom") = {…};` par frontière |
+| `Le fichier « … » est un maillage 2D` (ou `Maillage 3D (fichier « … »)`) | vecteurs du cas d'une autre dimension que le fichier | 2 composantes en 2D, 3 en 3D |
+| `éléments d'ordre 2 ou plus (…), non lus` | éléments courbes | `Mesh.ElementOrder = 1;` dans le `.geo` |
+| `maillage en 2 morceaux sans face commune` | volumes maillés séparément | `Coherence;` avant de mailler |
+| `… élément(s) de volume nul (aplatis)` | tétraèdres écrasés | Gmsh : « Optimize 3D », ou revoir la taille de maille à l'endroit indiqué |
+| `… éléments de volume retourné(s) : réorientés` (ATTENTION) | sommets numérotés à l'envers | rien à faire : sans effet sur le calcul |
+| `… face(s) à l'intérieur du fluide` (ATTENTION) | groupe de surface posé à l'intérieur du volume | ignorées : une paroi mince interne n'est pas possible |
 | `… cellule(s) sans face intérieure` | une seule maille (`nx = ny = 1`) | au moins 2 cellules |
 | `clé de [output] : la déplacer` (ATTENTION) | clé écrite dans une autre section | la déplacer dans la section indiquée |
 

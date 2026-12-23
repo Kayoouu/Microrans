@@ -222,7 +222,7 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
         # flux recalculés depuis la vitesse interpolée ; le 1er pas de pression les rend
         # conservatifs
         fvm = solver.fvm
-        solver.F_i = xp.sum(fvm.interp(solver.U) * fvm.Si, axis=1)
+        solver.F_i = solver.face_flux(solver.U)
         solver.F_b = xp.sum(solver.boundary_U(solver.U) * fvm.Sb, axis=1)
         if not same:
             solver.time = float(d["time"])

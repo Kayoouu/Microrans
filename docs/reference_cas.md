@@ -39,7 +39,8 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `surface_angle` | angle maximal (degrés) entre deux mailles voisines d'un corps : mailles plus petites que h_surface là où la courbure l'exige, bord d'attaque et bord de fuite (défaut 6 ; 0 : pas constant) | maillage unstructured, hybrid |
 | `growth` | croissance de la taille avec la distance au corps (défaut 0.2) | maillage unstructured, hybrid |
 | `max_iter` | itérations du mailleur DistMesh (défaut 300) | maillage unstructured, hybrid |
-| `path` | fichier .msh (Gmsh) ou .su2 | maillage file |
+| `path` | fichier de maillage : .msh de Gmsh (2D ou 3D, reconnu dans le fichier ; formats 2.2, 4.1 et 4.2, texte ou binaire) ou .su2 (2D) | maillage file |
+| `scale` | facteur appliqué aux coordonnées du fichier (défaut 1 ; 0.001 : géométrie dessinée en mm, calcul en m) | maillage file |
 
 ### `[mesh.names]` — noms des frontières du rectangle (du pavé : + back, front) (maillage rectangle, box)
 
@@ -427,6 +428,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `fmg_levels` | démarrage multigrille : niveaux grossiers (défaut 0) |  |  | incompressible seulement |
 | `fmg_tol` | démarrage multigrille : tolérance des niveaux grossiers |  |  | incompressible seulement |
 | `forces_check` | arrêt sur tol accepté seulement si chaque composante des efforts des parois est restée à moins de forces_check (relatif) de sa valeur sur monitor_window itérations (it/5 si le calcul est long, it/2 s'il est court ; compressible : le dernier quart des itérations ; défaut 1e-4 ; 0 : désactivé) | 0.0001 | 0.0001 |  |
+| `gradient` | auto (défaut) \| gauss \| least_squares ; auto : moindres carrés et valeurs ramenées au centre des faces si le maillage 3D contient des tétraèdres ou des pyramides, Green-Gauss sinon (docs/maillage_3d_gmsh.md) | `auto` |  | incompressible seulement |
 | `implicit_jacobian` | roe \| rusanov |  | `roe` | compressible seulement |
 | `limiter` | venkatakrishnan (défaut) \| barth_jespersen \| none |  | `venkatakrishnan` | compressible seulement |
 | `limiter_freeze` | limiteur gelé après N itérations (défaut 0 : jamais) |  | 0 | compressible seulement |

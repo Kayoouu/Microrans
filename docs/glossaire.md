@@ -103,11 +103,19 @@ pavé d'hexaèdres (`x0` … `z1`, `nx`, `ny`, `nz`) ; `[mesh.extrude]`, n'impor
 maillage 2D répété en couches selon z (`z0`, `z1`, `nz`). Les faces d'extrémité d'une
 extrusion s'appellent `back` (z = z0) et `front` (z = z1) et ont besoin d'une condition aux
 limites (ou d'être périodiques). Interface : type « Pavé 3D », ou case « Extruder le
-maillage 2D en 3D » (tutoriel, § 7).
+maillage 2D en 3D » (tutoriel, § 7). Toute autre forme : maillage importé de Gmsh
+([`maillage_3d_gmsh.md`](maillage_3d_gmsh.md)).
 
 **Hexaèdre, prisme** — cellules 3D : l'hexaèdre est une « brique » à six faces
 quadrilatères (pavé, quadrilatère extrudé) ; le prisme est un triangle extrudé (deux faces
 triangulaires, trois quadrilatères).
+
+**Tétraèdre, pyramide** — cellules 3D des maillages importés : le tétraèdre a quatre faces
+triangulaires et remplit n'importe quelle forme ; la pyramide (base quadrilatère, quatre
+triangles) raccorde hexaèdres et tétraèdres.
+
+**Groupe physique (Gmsh)** — ensemble de surfaces ou de volumes auquel on donne un nom dans
+Gmsh. Chaque groupe de surfaces devient une frontière du cas.
 
 **Frontières périodiques** — deux frontières traitées comme une seule : ce qui sort par
 l'une entre par l'autre. Pour un écoulement établi (conduite, canal : `periodic =

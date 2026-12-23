@@ -46,7 +46,12 @@ Plan (ordre ; cocher au fur et à mesure) :
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
 - [ ] S6 Audit 4 complet (jalon A : 0 résultat faux silencieux).
-- [ ] S7 Jalon B : import de maillage 3D Gmsh (point 7 ci-dessous ; agent E, en cours).
+- [x] S7 Jalon B : import de maillage 3D Gmsh (agent E, intégré le 23) ; `docs/maillage_3d_gmsh.md`.
+- [ ] S7b **C37, gradient 2D sur triangles** : Green-Gauss sans correction d'asymétrie : erreur
+      d'ordre 0 de 17 % en moyenne (≤ 0.5 % en O et en rectangle) ; cylindre Re 40, triangles :
+      C_d 1.567 → 1.632 → 1.647 en raffinant (moindres carrés : 1.549 → 1.545). Couplé rendu
+      compatible (correction différée) ; reste : critère géométrique pour « auto », hybride,
+      turbulent, compressible, coût, tests, docs.
 - [ ] S8 Bilan du sprint, exécutables, docs.
 
 ## À faire
@@ -84,17 +89,9 @@ Windows par un humain sur un vrai PC (jamais fait : la CI vérifie seulement qu'
 Périmètre : incompressible RANS, jusqu'à ~10⁶ cellules, maillage fait dans Gmsh. Limite
 mesurée : 10⁶ cellules = 8.5 à 14 s / itération, ~3 Go → un stationnaire prend des heures.
 
-7. **Import de maillage 3D (Gmsh .msh).** `Mesh3D` connaît déjà tétraèdres, pyramides,
-   prismes, hexaèdres (`VTK_TYPES`) ; vérifier par des tests que le solveur les traite
-   (seuls hexaèdres et prismes sont validés aujourd'hui). Frontières depuis les groupes physiques.
-   Les coupes des figures (`PlaneSlice`) gèrent déjà tétraèdres et pyramides (testé) ; la
-   coupe z de l'interface utilise `ZSlice` (maillages en couches) : passer à PlaneSlice pour z
-   si le maillage n'est pas en couches.
-   Attention (mesuré au lot E3) : sur des hexaèdres à faces gauches, les volumes de VTK
-   diffèrent des nôtres par cellule (1.4 % pour un gauchissement de 0.5 % de la maille,
-   proportionnel ; total égal) : découpage différent des faces, pas une erreur ; à
-   documenter si l'import amène de tels maillages.
-   Fait quand : lecture testée sur un petit fichier versionné, calcul court, doc.
+7. ~~Import de maillage 3D (Gmsh .msh)~~ : fait le 2026-12-23. Reste possible : périodicité
+   lue dans le fichier, paroi mince interne, ordre 2, MSH 4.0 ; turbulence sur tétraèdres à
+   comparer à une référence (avec le point 8).
 8. **Cas 3D turbulent comparé à des données publiées** (vérifier d'abord que les données
    sont accessibles depuis l'environnement).
 9. **Un calcul sur plusieurs cœurs.** Numba multi-fil mesuré plus lent avant P1 : refaire

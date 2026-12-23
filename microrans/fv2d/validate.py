@@ -150,7 +150,10 @@ SCHEMA = Table({
                          "first_height": K("hauteur de la 1re couche (défaut 1e-3)"),
                          "ratio": K("rapport de croissance (défaut 1.2)")},
                         "couches de quadrilatères aux parois", types=(HYB,)),
-        "path": K("fichier .msh (Gmsh) ou .su2", types=(FILE,)),
+        "path": K("fichier de maillage : .msh de Gmsh (2D ou 3D, reconnu dans le fichier ; "
+                  "formats 2.2, 4.1 et 4.2, texte ou binaire) ou .su2 (2D)", types=(FILE,)),
+        "scale": K("facteur appliqué aux coordonnées du fichier (défaut 1 ; 0.001 : géométrie "
+                   "dessinée en mm, calcul en m)", types=(FILE,)),
     }, "maillage"),
     "domain": Table(_SHAPE, "domaine extérieur (défaut : rectangle [-10, 30] × [-10, 10])",
                     types=_TRI_HYB),
@@ -335,6 +338,9 @@ _SOLVER_DOC = {
     "n_nonorth": "corrections non orthogonales (défaut 1)",
     "nonorth_limit": "limiteur ψ de la correction non orthogonale (défaut 1 : aucun ; < 1 la borne, "
                      "au prix de résidus bloqués : 0.5 → p vers 1e-4 sur le NACA de l'exemple)",
+    "gradient": "auto (défaut) | gauss | least_squares ; auto : moindres carrés et valeurs "
+                "ramenées au centre des faces si le maillage 3D contient des tétraèdres ou des "
+                "pyramides, Green-Gauss sinon (docs/maillage_3d_gmsh.md)",
     # communs
     "max_iter": "itérations maximales (stationnaire)",
     "tol": "critère de convergence sur les résidus",
@@ -528,6 +534,7 @@ class _Values:
 
     def __init__(self, errors: list):
         self.errors = errors
+        self.file_2d = ""             # complément de message : fichier de maillage 2D
 
     def num(self, sec: str, d: dict, key: str, *, gt=None, ge=None, le=None, integer=False,
             required=False, why=""):
@@ -569,26 +576,51 @@ class _Values:
                                + (f" — vouliez-vous dire « {best} » ?" if best else "."))
         return norm
 
-    def vec2(self, sec: str, d: dict, key: str, dim: int = 2):
-        """[a, b] (3D : [a, b, c]) : nombres ou formules en x, y (, z)."""
+    def vec2(self, sec: str, d: dict, key: str, dim: int | None = 2):
+        """[a, b] (3D : [a, b, c]) : nombres ou formules en x, y (, z). dim None (fichier de
+        maillage absent ou illisible) : 2 ou 3 composantes."""
         if not isinstance(d, dict) or d.get(key) is None:
             return
         v = d[key]
-        if not isinstance(v, (list, tuple)) or len(v) != dim or not all(
-                _isnum(c) or isinstance(c, str) for c in v):
+        if not isinstance(v, (list, tuple)) or len(v) not in ((2, 3) if dim is None else (dim,)) \
+                or not all(_isnum(c) or isinstance(c, str) for c in v):
             self.errors.append(
-                f"[{sec}] {key} = {v!r} : 2 composantes attendues [x, y] (nombres ou "
-                "formules en x, y)." if dim == 2 else
                 f"[{sec}] {key} = {v!r} : 3 composantes attendues [x, y, z] (maillage 3D ; "
-                "nombres ou formules en x, y, z).")
+                "nombres ou formules en x, y, z)." if dim == 3 else
+                f"[{sec}] {key} = {v!r} : 2 composantes attendues [x, y] (nombres ou "
+                "formules en x, y)." + (self.file_2d if isinstance(v, (list, tuple))
+                                        and len(v) == 3 else ""))
 
 
-def case_dim(cfg: dict) -> int:
-    """Dimension du cas lue dans [mesh] : 3 pour type = "box" ou [mesh.extrude], 2 sinon."""
+def _file_mesh(m: dict, base_dir) -> tuple:
+    """Fichier de maillage de [mesh] : (dimension ou None, nombre de cellules ou None, message
+    d'erreur ou None). Fichier absent : (None, None, None), signalé à la construction."""
+    from ..mesh2d.builder import mesh_file
+    from ..mesh2d.msh import file_info
+    if not str(m.get("path") or "").strip():
+        return None, None, None
+    try:
+        p = mesh_file(m, base_dir)
+        if p.suffix.lower() == ".su2":
+            return 2, None, None
+        if not p.is_file():
+            return None, None, None
+        return *file_info(p), None
+    except (ValueError, OSError, TypeError) as exc:
+        return None, None, str(exc)
+
+
+def case_dim(cfg: dict, base_dir=".") -> int | None:
+    """Dimension du cas lue dans [mesh] : 3 pour type = "box", [mesh.extrude] ou un fichier de
+    maillage 3D, 2 sinon ; None si le fichier de maillage est absent ou illisible. base_dir :
+    dossier du cas (chemin relatif du fichier)."""
     m = cfg.get("mesh") if isinstance(cfg, dict) else None
     if not isinstance(m, dict):
         return 2
-    return 3 if (str(m.get("type", "")).lower() == BOX or m.get("extrude")) else 2
+    kind = str(m.get("type", "")).lower()
+    if kind == BOX or m.get("extrude"):
+        return 3
+    return _file_mesh(m, base_dir)[0] if kind == FILE and "preset" not in m else 2
 
 
 # options 2D seulement : (section, clé, valeur qui l'active (None : présence), message)
@@ -601,6 +633,13 @@ _ONLY_2D = [
     ("output", "animate", None, "animation (animate)"),
     ("physics", "compressible", True, "solveur compressible"),
 ]
+
+
+def _why_3d(m: dict) -> str:
+    """Ce qui rend le cas 3D, pour les messages."""
+    if str(m.get("type", "")).lower() == FILE and not m.get("extrude"):
+        return f"fichier « {m.get('path')} »"
+    return "[mesh] type = \"box\" ou [mesh.extrude]"
 
 
 def _check_3d(cfg: dict, kind: str, errors: list):
@@ -616,7 +655,7 @@ def _check_3d(cfg: dict, kind: str, errors: list):
                 val is None or str(d[key]).lower() == str(val).lower()):
             used.append(what)
     if used:
-        errors.append("Maillage 3D ([mesh] type = \"box\" ou [mesh.extrude]) : "
+        errors.append(f"Maillage 3D ({_why_3d(cfg.get('mesh', {}))}) : "
                       f"{', '.join(used)} disponible(s) en 2D seulement.")
 
 
@@ -625,8 +664,9 @@ _MODE = {"unsteady": "transient", "instationnaire": "transient", "transitoire": 
 
 
 def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors: list,
-                  warns: list | None = None):
+                  warns: list | None = None, base_dir="."):
     V = _Values(errors)
+    file_dim = None
     m = cfg.get("mesh")
     if m is None:
         errors.append("[mesh] manquante : décrire le maillage (type = \"rectangle\", …), voir "
@@ -676,8 +716,19 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
                 V.num("mesh.layers", lay, "n", ge=1, integer=True)
                 V.num("mesh.layers", lay, "first_height", gt=0)
                 V.num("mesh.layers", lay, "ratio", gt=0)
-        elif mesh_type == FILE and not str(m.get("path") or "").strip():
-            errors.append("[mesh] path manquant : fichier .msh (Gmsh) ou .su2 à importer.")
+        elif mesh_type == FILE:
+            V.num("mesh", m, "scale", gt=0)
+            file_dim, _, bad = _file_mesh(m, base_dir)
+            if not str(m.get("path") or "").strip():
+                errors.append("[mesh] path manquant : fichier .msh (Gmsh) ou .su2 à importer.")
+            elif bad:
+                errors.append(f"[mesh] path : {bad}")
+            elif file_dim == 2 and not m.get("extrude"):
+                V.file_2d = (f" Le fichier « {m['path']} » est un maillage 2D (aucun élément "
+                             "de volume).")
+            elif file_dim == 3 and m.get("cut_axis"):
+                errors.append("[mesh] cut_axis : maillages 2D seulement (calcul "
+                              f"axisymétrique) ; « {m['path']} » est un maillage 3D.")
         elif mesh_type == BLOCKS:
             for k in ("vertices", "blocks"):
                 if not m.get(k):
@@ -689,6 +740,9 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             elif mesh_type == BOX:
                 errors.append("[mesh.extrude] : sans objet pour un maillage « box » (déjà "
                               "en 3D).")
+            elif file_dim == 3:
+                errors.append(f"[mesh.extrude] : sans objet, « {m['path']} » est déjà un "
+                              "maillage 3D.")
             else:
                 V.num("mesh.extrude", e, "nz", ge=1, integer=True)
                 V.num("mesh.extrude", e, "grading", gt=0)
@@ -699,7 +753,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
                     V.num("mesh.extrude", e, k)
     if mesh_only:
         return
-    dim = case_dim(cfg)
+    dim = file_dim if mesh_type == FILE and not m.get("extrude") else case_dim(cfg)
     if dim == 3:
         _check_3d(cfg, kind, errors)
     ph = cfg.get("physics") if isinstance(cfg.get("physics"), dict) else {}
@@ -810,7 +864,13 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
     if oc.get("probes") is not None:                # U16 : avant, refus au lancement
         from .sampling import parse_points
         try:
-            parse_points(oc["probes"], dim)
+            for d in (2, 3) if dim is None else (dim,):
+                try:
+                    parse_points(oc["probes"], d)
+                    break
+                except (ValueError, TypeError):
+                    if d == 3 or dim is not None:
+                        raise
         except (ValueError, TypeError) as exc:
             errors.append(f"[output] probes = {oc['probes']!r} : {exc}")
     if kind == INC:
@@ -827,6 +887,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         for k in ("convection_U", "convection_turb", "convection_T"):
             V.choice("solver", sc, k, ("upwind", "linearUpwind", "linearUpwindLimited"),
                      lower=False)
+        V.choice("solver", sc, "gradient", ("auto", "gauss", "least_squares"))
         from ..linalg import SOLVERS
         for k in ("solver_p", "solver_U", "solver_turb"):
             V.choice("solver", sc, k, tuple(SOLVERS), lower=False)
@@ -903,9 +964,11 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
 BIG_MESH = 500_000
 
 
-def _size_warning(m: dict, mesh_type: str) -> str | None:
-    """Avertissement pour un maillage structuré très gros (nombre de cellules exact avant
-    maillage ; pas d'estimation fiable pour les triangles, raffinements compris)."""
+def _size_warning(m: dict, mesh_type: str, base_dir=".") -> str | None:
+    """Avertissement pour un maillage très gros, structuré ou lu dans un fichier (nombre de
+    cellules exact avant maillage ; pas d'estimation fiable pour les triangles, raffinements
+    compris)."""
+    dim3 = mesh_type == BOX or isinstance(m.get("extrude"), dict)
     try:
         if mesh_type == RECT:
             n = int(m["nx"]) * int(m["ny"])
@@ -918,6 +981,11 @@ def _size_warning(m: dict, mesh_type: str) -> str | None:
             n = sum(int(b["cells"][0]) * int(b["cells"][1]) for b in m["blocks"])
         elif mesh_type == BOX:
             n = int(m["nx"]) * int(m["ny"]) * int(m["nz"])
+        elif mesh_type == FILE:
+            dim, n, _ = _file_mesh(m, base_dir)
+            dim3 = dim3 or dim == 3
+            if n is None:
+                return None
         else:
             return None
         if isinstance(m.get("extrude"), dict):
@@ -927,7 +995,7 @@ def _size_warning(m: dict, mesh_type: str) -> str | None:
     if n < BIG_MESH:
         return None
     count = f"{n:,}".replace(",", " ")
-    if mesh_type == BOX or isinstance(m.get("extrude"), dict):
+    if dim3:
         # 3D mesuré (cavité cubique, 4 cœurs, machine virtuelle de charge variable) :
         # 10⁶ hexaèdres → pic 2.9 à 3.2 Go, 8.5 à 13.8 s par itération en laminaire (SST :
         # +40 %), préparation et écriture 78 s (maillage ~35 s + distance à la paroi exacte
@@ -1042,10 +1110,12 @@ def _mesh_type(m) -> str:
     return t if t in MESH_TYPES else ""
 
 
-def check_case(cfg: dict, mesh_only: bool = False, values: bool = True) -> list[str]:
+def check_case(cfg: dict, mesh_only: bool = False, values: bool = True,
+               base_dir=".") -> list[str]:
     """Avertissements (liste de textes) ; ValueError si la structure ou une valeur est
     impossible. mesh_only : fichier de maillage seul (microrans mesh) : [mesh], [domain],
-    [[bodies]] ; values = False : structure seulement (cas en cours d'écriture)."""
+    [[bodies]] ; values = False : structure seulement (cas en cours d'écriture) ; base_dir :
+    dossier du cas, pour trouver le fichier de maillage (2D ou 3D ?)."""
     if not isinstance(cfg, dict) or not cfg:
         raise ValueError("Fichier de cas vide : il faut au moins [mesh], [physics] et "
                          "[boundary.<frontière>] (partir d'un exemple : microrans examples).")
@@ -1080,7 +1150,7 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True) -> list[
             if not (k in ("domain", "bodies") and mesh_type
                     and mesh_type not in schema.keys[k].types)}, schema, [])
     if values and not c.errors:                   # structure lisible : valeurs
-        _check_values(cfg, kind, mesh_type, mesh_only, c.errors, c.warnings)
+        _check_values(cfg, kind, mesh_type, mesh_only, c.errors, c.warnings, base_dir)
         sc = cfg.get("solver") if isinstance(cfg.get("solver"), dict) else {}
         if (mesh_type == CGRID and kind == INC and not mesh_only and sc
                 and str(sc.get("mode", "steady")).lower() == "steady"
@@ -1090,8 +1160,8 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True) -> list[
                               "Conseil : [solver] algorithm = \"coupled\" (NACA 0012, "
                               "12 288 cellules : résidus à 1e-9 en une centaine "
                               "d'itérations).")
-        big = _size_warning(cfg.get("mesh"), mesh_type) if isinstance(cfg.get("mesh"),
-                                                                      dict) else None
+        big = _size_warning(cfg.get("mesh"), mesh_type, base_dir) if isinstance(
+            cfg.get("mesh"), dict) else None
         if big:
             c.warnings.append(big)
         if not c.errors:
@@ -1101,9 +1171,9 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True) -> list[
     return c.warnings
 
 
-def warn_case(cfg: dict, mesh_only: bool = False) -> list[str]:
+def warn_case(cfg: dict, mesh_only: bool = False, base_dir=".") -> list[str]:
     """check_case, avertissements émis (warnings.warn, catégorie CaseWarning)."""
-    out = check_case(cfg, mesh_only)
+    out = check_case(cfg, mesh_only, base_dir=base_dir)
     for w in out:
         warnings.warn(w, CaseWarning, stacklevel=2)
     return out

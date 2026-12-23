@@ -80,20 +80,27 @@ def _face_keys(fn):
 class Mesh3D:
     """Maillage 3D volumes finis.
 
-    points : (Np, 3) ; cells : tableau (Nc, 8) d'hexaèdres ou liste de cellules (4, 5, 6 ou
-    8 sommets, numérotation VTK) ; boundary : {patch: faces (Nf, 3 ou 4)} (sommets de chaque
-    face frontière, ordre quelconque) ; patch_types : {patch: wall | patch | symmetry |
-    empty} ; periodic : [(patch_A, patch_B[, (tx, ty, tz)])].
+    points : (Np, 3) ; cells : tableau (Nc, 8) d'hexaèdres, liste de cellules (4, 5, 6 ou
+    8 sommets, numérotation VTK) ou liste de tableaux (n, k), un par type ; boundary :
+    {patch: faces (Nf, 3 ou 4)} (sommets de chaque face frontière, ordre quelconque) ;
+    patch_types : {patch: wall | patch | symmetry | empty} ; periodic :
+    [(patch_A, patch_B[, (tx, ty, tz)])] ; default_hint : complément de
+    l'avertissement des faces sans patch.
+
+    unmatched_faces : {patch: (faces à l'intérieur du maillage, faces absentes du maillage)}
+    des faces de `boundary` qui ne sont pas des faces frontières (ignorées).
     """
 
     dim = 3
 
     def __init__(self, points, cells, boundary: dict | None = None,
                  patch_types: dict | None = None, periodic=None,
-                 default_patch: str = "defaultFaces"):
+                 default_patch: str = "defaultFaces", default_hint: str = ""):
         self.points = np.asarray(points, dtype=float).reshape(-1, 3)
         if isinstance(cells, np.ndarray) and cells.ndim == 2:
             cl = [np.asarray(cells, dtype=np.int64)]
+        elif len(cells) and getattr(cells[0], "ndim", 1) == 2:
+            cl = [np.asarray(c, dtype=np.int64) for c in cells]
         else:
             groups = {}
             for c in cells:
@@ -111,7 +118,9 @@ class Mesh3D:
         self.n_cells = n
         boundary = {k: np.asarray(v, dtype=np.int64).reshape(len(v), -1) if len(v) else
                     np.zeros((0, 4), dtype=np.int64) for k, v in (boundary or {}).items()}
-        self._build_faces(boundary, dict(patch_types or {}), periodic or [], default_patch)
+        self.unmatched_faces: dict = {}
+        self._build_faces(boundary, dict(patch_types or {}), periodic or [], default_patch,
+                          default_hint)
         self._build_geometry()
         self._wall_distance = None
         self._wall_vec = None
@@ -135,7 +144,7 @@ class Mesh3D:
         fn[inward] = _flip(fn[inward])
         return fn, cell
 
-    def _build_faces(self, boundary, patch_types, periodic, default_patch):
+    def _build_faces(self, boundary, patch_types, periodic, default_patch, default_hint=""):
         fn, cell = self._local_faces()
         keys = _face_keys(fn)
         uniq, inv, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
@@ -172,16 +181,28 @@ class Mesh3D:
             both = np.vstack([ke, kb])
             _, iv = np.unique(both, axis=0, return_inverse=True)
             iv = iv.ravel()
-            hit = np.isin(iv[len(ke):], iv[:len(ke)]) & (tag < 0)
-            tag[hit] = i
+            hit = np.isin(iv[len(ke):], iv[:len(ke)])
+            lost = len(np.unique(iv[:len(ke)])) - int(hit.sum())
+            if lost:                             # faces données qui ne sont pas au bord
+                own = np.unique(ke, axis=0)
+                _, n = np.unique(np.vstack([own, uniq[two]]), axis=0, return_counts=True)
+                inside = int(np.sum(n == 2))
+                self.unmatched_faces[name] = (inside, lost - inside)
+            tag[hit & (tag < 0)] = i
         if np.any(tag < 0):
             n_def = int(np.sum(tag < 0))
             if default_patch not in names:
                 names.append(default_patch)
                 patch_types.setdefault(default_patch, "wall")
             tag[tag < 0] = names.index(default_patch)
+            where = ""
+            if default_hint:
+                q = fn_b[tag == names.index(default_patch)]
+                q = self.points[q[q >= 0]]
+                where = " (" + ", ".join(f"{a} de {lo:.4g} à {hi:.4g}" for a, lo, hi in zip(
+                    "xyz", q.min(axis=0), q.max(axis=0))) + ")" + default_hint
             warnings.warn(f"{n_def} face(s) frontière sans patch -> '{default_patch}' "
-                          "(paroi).", stacklevel=3)
+                          f"(paroi){where or '.'}", stacklevel=3)
         fcb, _ = face_geometry(self.points, fn_b)
         # périodicité
         self.periodic_pairs = []
@@ -236,6 +257,8 @@ class Mesh3D:
             if name in periodic_names:
                 continue
             sel = np.nonzero(tag == i)[0]
+            if not len(sel) and name in self.unmatched_faces:
+                continue                         # aucune de ses faces n'est au bord
             ptype = patch_types.get(name, "patch")
             if ptype not in PATCH_TYPES:
                 raise ValueError(unknown_patch_type(ptype, name))
@@ -273,8 +296,11 @@ class Mesh3D:
         Sall = np.vstack([S[:ni], S[:ni], S[ni:]]) * sgn[:, None]
         vp = np.sum(Sall * (fcs - cest[allc]), axis=1) / 3.0
         if np.any(vp <= 0.0):
+            bad = np.unique(allc[vp <= 0.0])
             raise ValueError("Maillage invalide : pyramide de volume négatif (cellule "
-                             "retournée ou trop déformée).")
+                             f"retournée ou trop déformée) : {len(bad)} cellule(s), la "
+                             "première vers ("
+                             + ", ".join(f"{c:.4g}" for c in cest[bad[0]]) + ").")
         V = np.bincount(allc, vp, nc)
         cpy = 0.75 * fcs + 0.25 * cest[allc]
         C = np.column_stack([np.bincount(allc, vp * cpy[:, k], nc) for k in range(3)])

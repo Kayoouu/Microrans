@@ -18,8 +18,9 @@ Outil de simulation d'écoulements **incompressibles** (laminaires ou turbulents
 - **compressible, 2D plan** : solveur en densité (flux de Roe ou HLLC, ordre 2 limité,
   stationnaire implicite ou Runge-Kutta) pour les chocs, le transsonique et le
   supersonique ; **sans turbulence** (Euler ou laminaire) ;
-- **3D, périmètre réduit** : maillages hexaédriques (pavé, ou extrusion selon z de
-  n'importe quel maillage 2D : hexaèdres et prismes), incompressible laminaire et turbulent
+- **3D, périmètre réduit** : pavé, extrusion selon z de n'importe quel maillage 2D
+  (hexaèdres et prismes) et maillages importés de Gmsh (tétraèdres, pyramides, prismes,
+  hexaèdres), incompressible laminaire et turbulent
   (mêmes modèles qu'en 2D), stationnaire (SIMPLE/SIMPLEC) et instationnaire (PIMPLE,
   Runge-Kutta), sortie VTK (ParaView) ; figures dans un plan x, y ou z = constante
   (interface, ou `[output] slice_axis` / `slice_value` en ligne de commande, défaut : plan
@@ -40,12 +41,14 @@ est justifié par une mesure** reproductible dans ce dépôt (sections « Métho
 (section « Limites »).
 
 > **Ce que ce n'est pas :** un remplaçant d'OpenFOAM, SU2 ou Fluent. Python vectorisé
-> (NumPy/SciPy) : confortable jusqu'à ~10⁵ cellules en 2D ; 3D limité aux pavés et
-> extrusions, incompressible, quelques centaines de milliers de cellules ; pas de LES ;
+> (NumPy/SciPy) : confortable jusqu'à ~10⁵ cellules en 2D ; 3D limité aux pavés,
+> extrusions et imports Gmsh, incompressible, quelques centaines de milliers de cellules ; pas de LES ;
 > compressible sans turbulence (Euler ou laminaire, 2D plan).
 
 **Guides** (aussi dans le menu Aide de l'interface) :
 - premier calcul pas à pas : [`docs/tutoriel.md`](docs/tutoriel.md) ;
+- maillage 3D avec Gmsh, pas à pas :
+  [`docs/maillage_3d_gmsh.md`](docs/maillage_3d_gmsh.md) ;
 - divergence, non-convergence, résultats douteux : [`docs/depannage.md`](docs/depannage.md) ;
 - termes de CFD : [`docs/glossaire.md`](docs/glossaire.md) ;
 - toutes les clés du fichier de cas : [`docs/reference_cas.md`](docs/reference_cas.md).
@@ -206,7 +209,12 @@ passant par `moment_center`. **Non disponibles en 3D** (refusés avant le calcul
 axisymétrique, swirl, zones poreuses, disques actuateurs, solveur couplé, animations,
 compressible, profil de débit parabolique.
 
-Dans l'interface graphique : type de maillage « Pavé 3D », ou case « Extruder le maillage
+Fichier Gmsh 3D : `[mesh] type = "file"`, `path = "piece.msh"` ; la dimension est lue dans
+le fichier ; une frontière par groupe physique de surface ; `scale = 0.001` si la géométrie est
+en mm. Exemple : `microrans run2d tube_gmsh_3d` (1 599 tétraèdres, 12 s).
+
+Dans l'interface graphique : type de maillage « Pavé 3D », « Importer un fichier » pour un
+`.msh` 3D, ou case « Extruder le maillage
 2D en 3D » (cadre « 3D : extrusion selon z ») sous n'importe quel maillage 2D ; les vitesses
 prennent alors une composante z (colonne `Uz` des conditions limites). Page Résultats :
 champs (`Uz` compris) dans un plan x, y ou z = constante au choix (« Plan de coupe » : axe
@@ -326,8 +334,8 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 |---|---|---|
 | Géométrie | objets CSG (union, différence, intersection), NACA 4 chiffres, splines, import `.dat` (Selig/Lednicer), `.csv`, `.svg`, `.dxf` | Gmsh, SolidWorks→DXF |
 | Maillage | multi-blocs avec progression et arêtes courbes ; O-grid ; maillage en C (profils) ; triangles (DistMesh) ; hybride couches limites + triangles ; qualité `checkMesh` | blockMesh, Gmsh, « inflation » Fluent |
-| Formats | Gmsh `.msh` (v2.2/v4.1), SU2, VTK, OpenFOAM `polyMesh` | — |
-| Discrétisation | volumes finis colocalisés, polygones quelconques, Green-Gauss, correction non orthogonale limitée, convection `upwind` / `linearUpwind` | OpenFOAM |
+| Formats | Gmsh `.msh` (2.2, 4.1 et 4.2, texte ou binaire, 2D et 3D, ordre 1), SU2, VTK, OpenFOAM `polyMesh` | — |
+| Discrétisation | volumes finis colocalisés, polygones quelconques, gradient de Green-Gauss (moindres carrés sur les maillages 3D contenant des tétraèdres ou des pyramides : `[solver] gradient`), correction non orthogonale limitée, convection `upwind` / `linearUpwind` | OpenFOAM |
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE (instationnaire), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
 | Temps | Euler, BDF2 à pas variable, Crank-Nicolson, RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
@@ -769,6 +777,9 @@ Plus : conduction pure (profil linéaire exact à 1e-8), flux imposé (T paroi =
 | Cavité, cylindre extrudés sur une couche entre plans de symétrie | champs ; C_d | identiques au 2D (1e-12 ; 1e-10) | même cas en 2D |
 | Canal Re_τ = 395 extrudé, périodique en x et z, SA / SST / k-ω / k-ε / SST-γ | U_b | écart au 2D ≤ 3e-6 ; SA 17.6402, τ_w = 1.000 | 2D ; 1D 17.6398 |
 | Conduite carrée turbulente, SST, Re_τ = 180 (2 048 cellules) | λ ; écoulement secondaire | 0.0419 ; nul (1e-14) | Blasius 0.0410 (ordre de grandeur) ; non nul en réalité (limite des modèles, § 8) |
+| Poiseuille plan Re = 100, 1 189 / 7 810 / 34 017 tétraèdres | erreur L2 sur U ; dp/dx (deux plus fins) | 1.2e-2 / 3.6e-3 / 1.2e-3 ; −0.5 / −0.4 % (Green-Gauss, 34 017 : 1.3e-2 ; +17 %) | exact |
+| Tube, 1 599 / 2 806 / 6 965 tétraèdres | dp/dx | +1.7 / +1.0 / −0.2 % (section du maillage 1.8 % trop petite au plus grossier : erreurs en partie compensées) | Hagen-Poiseuille |
+| Sphère Re = 100, 12 380 / 20 825 / 39 448 tétraèdres | C_d | 1.080 / 1.077 / 1.081 (axisymétrique : 1.090) | 1.085 (Fornberg 1988) |
 | Sortie VTK (hexaèdres, prismes) | volumes recalculés par la bibliothèque VTK 9.7 | égaux à 2e-14 (binaire ; 2e-8 en texte) | volumes du solveur |
 
 ### Incertitude de maillage (GCI, Celik et al. 2008)
@@ -1099,9 +1110,12 @@ redonne l'ancien fichier texte, identique octet pour octet.
    pas d'« actuator line ») ; la poussée ne s'adapte pas à la vitesse locale ; résultats à
    ±1 % de la théorie de Froude pour C_T = 0.5 (sensibles au maillage et à la viscosité).
 17. **3D (périmètre réduit)** :
-   - maillages : pavés et extrusions seulement (hexaèdres, prismes) ; pas de mailleur 3D
-     général, pas d'import de maillage 3D (Gmsh, OpenFOAM), export VTK seulement ;
-     incompressible seulement ; figures dans un plan x, y ou z = constante (interface, ou
+   - maillages : pavés, extrusions (hexaèdres, prismes) et import Gmsh `.msh` ; pas de
+     mailleur 3D général, pas d'import OpenFOAM 3D, export VTK seulement ;
+   - tétraèdres : environ 2 fois plus chers par cellule que des hexaèdres, et 22 fois plus
+     longs à erreur de vitesse égale (canal plan, Re = 100) ; turbulence non validée ; ni
+     périodicité, ni paroi mince interne, ni éléments d'ordre 2 ;
+   - incompressible seulement ; figures dans un plan x, y ou z = constante (interface, ou
      `[output] slice_axis` / `slice_value` en ligne de commande) ; plans obliques et
      isosurfaces : ParaView ;
      le « Zoom sur les corps » ne s'applique qu'aux coupes z (grisé sinon) ;
@@ -1138,8 +1152,8 @@ pression et décollement laminaire (T3C, profils à bas Reynolds), rugosité, cr
 corrections de courbure et de rotation, loi de paroi thermique et k-ε haut-Reynolds ;
 viscoélasticité ; compressible turbulent (RANS) et axisymétrique ; solveur
 couplé : énergie et turbulence dans le système couplé, préconditionneur multigrille par blocs
-pour les grands maillages. 3D : mailleur général (tétraèdres, couches prismatiques), import
-Gmsh 3D.
+pour les grands maillages. 3D : mailleur général (tétraèdres,
+couches prismatiques).
 
 ---
 

@@ -135,8 +135,8 @@ def test_case_file_encodings_and_syntax(tmp_path):
 
 
 def test_output_folder_is_a_file_and_binary_gmsh(tmp_path, capsys):
-    """M20 : -o vers un fichier → « [Errno 17] File exists » ; Gmsh binaire → erreur
-    interne (KeyError 'Nodes')."""
+    """M20 : -o vers un fichier → « [Errno 17] File exists » ; Gmsh binaire tronqué → erreur
+    interne (KeyError 'Nodes'). Binaire complet : lu (tests/test_gmsh3d.py)."""
     from microrans.cli import main
     from microrans.mesh2d.io import read_gmsh
     (tmp_path / "f").write_text("x", encoding="utf-8")
@@ -147,8 +147,8 @@ def test_output_folder_is_a_file_and_binary_gmsh(tmp_path, capsys):
         in capsys.readouterr().err
     msh = tmp_path / "b.msh"
     msh.write_bytes(b"$MeshFormat\n4.1 1 8\n\x01\x00\x00\x00\n$EndMeshFormat\n")
-    with pytest.raises(ValueError, match="fichier Gmsh binaire, non lu. Le réexporter en "
-                                         "texte"):
+    with pytest.raises(ValueError, match=r"b.msh : section\(s\) Gmsh Nodes, Elements "
+                                         r"absente\(s\)"):
         read_gmsh(msh)
 
 

@@ -10,7 +10,11 @@ toujours près de l'origine, en axes x / y, avec L = 1 et U = 1).
 Nombre d'itérations fixé (tol = 0) : deux calculs équivalents doivent rester à l'arrondi près,
 même non convergés. Écart affiché : max |Δ| / échelle sur toutes les cellules.
 T : translation (1000, 6500) ; R : rotation de 37° ; M : miroir y → −y ; S : longueurs × 1e-3 ;
-V : vitesses × 100 (nombres sans dimension inchangés)."""
+V : vitesses × 100 (nombres sans dimension inchangés).
+
+Écart à nombre d'itérations fixé mais pas à convergence : arrêt des solveurs linéaires à une
+itération près, ou terme explicite (symétrie inclinée du couplé). À convergence (--tol 1e-9),
+un écart supérieur à ~100 × tol est un défaut."""
 import argparse
 import copy
 import re
@@ -51,7 +55,7 @@ def _vec(v, A, f=1.0):
 
 def _expr(e, t):
     """Expression de x, y : seulement pour une translation."""
-    return re.sub(r"\by\b", f"(y-({t[1]!r}))", re.sub(r"\bx\b", f"(x-({t[0]!r}))", e))
+    return re.sub(r"\by\b", f"(y-({float(t[1])}))", re.sub(r"\bx\b", f"(x-({float(t[0])}))", e))
 
 
 def config(c, A, t, s, v):
@@ -109,8 +113,9 @@ def config(c, A, t, s, v):
         if not simple:
             return None
         p.update(x0=p["x0"] + t[0], x1=p["x1"] + t[0], y0=p["y0"] + t[1], y1=p["y1"] + t[1])
-    if "dt" in c["solver"]:
-        c["solver"]["dt"] *= s / v
+    for k in ("dt", "t_end"):
+        if k in c["solver"]:
+            c["solver"][k] *= s / v
     o = c.setdefault("output", {})
     for k in ("probes", "lines", "line_average"):
         o.pop(k, None)
@@ -177,9 +182,9 @@ def cas_disponibles():
     return d
 
 
-def lance(c, m, it):
+def lance(c, m, it, tol=0.0):
     c = copy.deepcopy(c)
-    c["solver"].update(tol=0.0)
+    c["solver"].update(tol=tol)
     c["solver"].pop("monitor_tol", None)
     if c["solver"].get("mode") != "transient":
         c["solver"]["max_iter"] = it
@@ -193,15 +198,18 @@ def main():
     ap.add_argument("cas", nargs="*")
     ap.add_argument("--transfo", nargs="+", default=list(TRANSFOS))
     ap.add_argument("--it", type=int, default=0, help="itérations (défaut 12 ; SIMPLEC : 40)")
+    ap.add_argument("--tol", type=float, default=0.0, help="comparer à convergence (résidus)")
     a = ap.parse_args()
     tous, mauvais = cas_disponibles(), 0
     for nom in a.cas or tous:
         c0 = tous[nom]
         m0 = build_mesh(c0, base_dir=str(examples_dir()))
-        it = a.it or (40 if c0["solver"].get("algorithm") == "SIMPLEC" else 12)
+        it = a.it or (5000 if a.tol else
+                      40 if c0["solver"].get("algorithm") == "SIMPLEC" else 12)
         comp = bool(c0["physics"].get("compressible"))
         try:
-            s0, r0 = lance(config(c0, ID, (0, 0), 1.0, 1.0), maillage(m0, ID, (0, 0), 1.0), it)
+            s0, r0 = lance(config(c0, ID, (0, 0), 1.0, 1.0), maillage(m0, ID, (0, 0), 1.0), it,
+                           a.tol)
         except Exception as e:                     # noqa: BLE001 — campagne : on continue
             print(f"{nom:20s} référence : {type(e).__name__} {str(e)[:110]}", flush=True)
             mauvais += 1
@@ -215,7 +223,7 @@ def main():
                 lig.append(f"{k} —")
                 continue
             try:
-                _, r = lance(c, maillage(m0, A, t, s), it)
+                s1, r = lance(c, maillage(m0, A, t, s), it, a.tol)
             except Exception as e:                 # noqa: BLE001
                 lig.append(f"{k} {type(e).__name__} {str(e)[:70]}")
                 mauvais += 1
@@ -225,7 +233,9 @@ def main():
             q = max(d, key=d.get)
             pire = "!!" if d[q] > 1e-4 else ("?" if d[q] > 1e-7 else "")
             mauvais += d[q] > 1e-4
-            lig.append(f"{k} {d[q]:.1e} ({q}){pire}")
+            fin = "" if not a.tol else f" {s1['iterations']} it" + ("" if s1["converged"] else
+                                                                   " NON CONVERGÉ")
+            lig.append(f"{k} {d[q]:.1e} ({q}){pire}{fin}")
         print(f"{nom:20s} {m0.n_cells:6d} {s0.get('algorithm') or '':8s}| " + " | ".join(lig),
               flush=True)
     print(f"{mauvais} écart(s) > 1e-4")

@@ -149,7 +149,7 @@ def run_sweep(cfg: dict, key: str, values, base_dir=".", out_dir=None, continuat
     on_point(ligne) : appelé après chaque point (avec jobs > 1, dans l'ordre d'achèvement) ;
     jobs : nombre de processus (1 = séquentiel, 0 = tous les cœurs), voir l'en-tête."""
     from .validate import warn_case
-    warn_case(cfg)                                     # une fois (pas à chaque point)
+    warn_case(cfg, base_dir=base_dir)                  # une fois (pas à chaque point)
     values = parse_values(values)
     check_sweep_key(cfg, key, values[0])
     # absolu : chaque point repart du checkpoint du précédent, chemin relu relativement
