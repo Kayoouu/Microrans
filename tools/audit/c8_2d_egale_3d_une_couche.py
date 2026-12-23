@@ -56,6 +56,7 @@ def short(cfg):
         s["t_end"] = float(s.get("t_start", 0.0)) + 3 * float(s["dt"])
     else:
         s["max_iter"], s["tol"] = N, 1e-30
+        s["algorithm"] = "SIMPLEC"                 # « auto » : couplé en 2D, SIMPLEC en 3D
 
 
 def run(cfg, w, ex_dir):
