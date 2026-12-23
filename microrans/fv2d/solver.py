@@ -177,7 +177,8 @@ class Settings:
     threads: int = 1
     n_outer: int = 2
     n_corr: int = 2
-    turbulence_every_outer: bool = False
+    # ν_t résolu à chaque itération externe : sinon en retard d'un pas, ordre 1 en temps (C54)
+    turbulence_every_outer: bool = True
     # maillages non orthogonaux
     n_nonorth: int = 1                    # boucles de correction non orthogonale (pression)
     # limiteur ψ de la correction (1 = aucun, défaut depuis le 2026-10-16) ; ψ = 0.5 bloquait
@@ -1258,7 +1259,7 @@ class Solver2D:
     def face_flux(self, U):
         """Débits de la vitesse des cellules à travers les faces internes."""
         fvm = self.fvm
-        F = self.xp.sum(fvm.interp(U) * fvm.Si, axis=1)
+        F = fvm.flux(U)
         return F if fvm.skew is None else F + fvm.skew.flux(U, self.boundary_U(U), fvm.Si)
 
     def grad_U(self, U):
@@ -1733,7 +1734,7 @@ class Solver2D:
 
     # ------------------------------------------------------------------ pression
     def _pressure_correction(self, eqs, ddt_corr=None, relax_p=1.0, rtol=1e-6,
-                             steady_ref=None):
+                             steady_ref=None, a0t=None):
         """steady_ref (stationnaire, voir C24 ci-dessous) : ("relax", relax_U, D_i, D_b) ou
         ("pseudo", a0) : flux de Rhie-Chow indépendant de la sous-relaxation et du
         pseudo-temps ; None : inchangé (instationnaire)."""
@@ -1770,6 +1771,25 @@ class Solver2D:
             # faces à gradient de p imposé (= f·n) : flux de force compensé → débit inchangé
             fb = xp.sum(self._boundary_force() * fvm.Sb, axis=1)
             phiHbyA_b = phiHbyA_b + xp.where(self.kindP == 1, rAU[fvm.Pb] * fb, 0.0)
+
+        def rhie_chow(r):
+            """⟨r(∇p − f)⟩·S − r_f (∇_f p − f_f)·S, avec la dernière pression."""
+            rf = fvm.interp(r)
+            D = xp.sum(fvm.interp(r[:, None] * gp_cell) * fvm.Si, axis=1) \
+                - rf * fvm.g * (self.p[fvm.N] - self.p[fvm.P])
+            if not fvm.orthogonal:
+                D = D - fvm.nonorth_flux(rf, gradp, self.p, s.nonorth_limit)
+            if self._has_force():
+                D = D + xp.sum((rf[:, None] * ff - fvm.interp(r[:, None] * fc)) * fvm.Si, axis=1)
+            return D
+
+        def rhie_chow_b(r):
+            """Le même écart aux faces à pression imposée (vitesse à gradient nul)."""
+            _, _, pg0, pd0 = self.pressure_bc()
+            return xp.where(self.kindP == 0, r[fvm.Pb] * (
+                xp.sum(gp_cell[fvm.Pb] * fvm.Sb, axis=1)
+                - fvm.magSb * (pg0 * self.p[fvm.Pb] + pd0)), 0.0)
+
         if steady_ref is not None and steady_ref[0] == "relax":
             # C24 : à convergence, D = φ − interp(U)·S est le terme de Rhie-Chow de
             # coefficient rAU = relax_U·V/a_P(physique) : la solution convergée dépendait
@@ -1791,19 +1811,8 @@ class Solver2D:
             a0 = steady_ref[1]
             aP0 = aP - (a0 * V if _active(a0) else 0.0)
             c = V / aP0 - rAU
-            cf = fvm.interp(c)
-            phiHbyA_i = phiHbyA_i + xp.sum(fvm.interp(c[:, None] * gp_cell) * fvm.Si, axis=1) \
-                - cf * fvm.g * (self.p[fvm.N] - self.p[fvm.P])
-            if not fvm.orthogonal:
-                phiHbyA_i = phiHbyA_i - fvm.nonorth_flux(cf, gradp, self.p, s.nonorth_limit)
-            if self._has_force():
-                phiHbyA_i = phiHbyA_i + xp.sum(
-                    (cf[:, None] * ff - fvm.interp(c[:, None] * fc)) * fvm.Si, axis=1)
-            # faces à pression imposée (vitesse à gradient nul) : même substitution
-            _, _, pg0, pd0 = self.pressure_bc()
-            cb = c[fvm.Pb] * (xp.sum(gp_cell[fvm.Pb] * fvm.Sb, axis=1)
-                              - fvm.magSb * (pg0 * self.p[fvm.Pb] + pd0))
-            phiHbyA_b = phiHbyA_b + xp.where(self.kindP == 0, cb, 0.0)
+            phiHbyA_i = phiHbyA_i + rhie_chow(c)
+            phiHbyA_b = phiHbyA_b + rhie_chow_b(c)     # faces à pression imposée
         rAtU = rAU
         if s.algorithm.upper() == "SIMPLEC" and self.steady:
             acc = 0.0
@@ -1822,8 +1831,20 @@ class Solver2D:
             pa, pbb, pg, pd = self.pressure_bc()
             phiHbyA_b = phiHbyA_b + drA[fvm.Pb] * fvm.magSb * (pg * self.p[fvm.Pb] + pd)
             HbyA = HbyA - (rAU - rAtU)[:, None] * gp_cell
-        if ddt_corr is not None:
+        if ddt_corr is not None and a0t is None:
             phiHbyA_i = phiHbyA_i + fvm.interp(rAU) * ddt_corr
+        elif ddt_corr is not None:
+            # c = F − U_f·S suit sa propre équation, r₀ dc/dt + c = D(r₀), r₀ = V/a_P sans le
+            # terme en temps : c (1 + r₀ a_c) = D(r₀) + r₀·ddt. Avec r_AU (terme en temps
+            # compris) interpolé, le point fixe et l'ordre dépendaient de Δt dès que a_P varie
+            # d'une cellule à l'autre, et aux sorties (C54)
+            a0, theta, ac = a0t
+            r0 = theta * V / xp.maximum(aP - a0 * V, 1e-9 * aP)
+            r0f, r0b = fvm.interp(r0), r0[fvm.Pb]
+            phiHbyA_i = phiHbyA_i - rhie_chow(rAU) + (
+                rhie_chow(r0) + r0f * ddt_corr[0]) / (1.0 + ac * r0f)
+            phiHbyA_b = phiHbyA_b - rhie_chow_b(rAU) + (
+                rhie_chow_b(r0) + r0b * ddt_corr[1]) / (1.0 + ac * r0b)
         gam_i = fvm.interp(rAtU)
         gam_b = rAtU[fvm.Pb]
         bc = self.pressure_bc()
@@ -2181,8 +2202,8 @@ class Solver2D:
         t0 = time.perf_counter()
         n = 0
         step = self._pimple_step if info["kind"] == "implicit" else self._explicit_step
-        self._hist = restart or {"U": [], "F": [], "state": [], "dt": [], "R": [], "T": [],
-                                 "scalars": []}
+        self._hist = restart or {"U": [], "F": [], "Fb": [], "state": [], "dt": [], "R": [],
+                                 "T": [], "scalars": []}
         eps = 1e-9 * max(abs(t_end), 1.0)
         while self.time < t_end - eps:
             n += 1
@@ -2217,11 +2238,12 @@ class Solver2D:
         h = self._hist
         h["U"].insert(0, self.U.copy())
         h["F"].insert(0, self.F_i.copy())
+        h["Fb"].insert(0, self.F_b.copy())
         h["state"].insert(0, {k: v.copy() for k, v in self.state.items()})
         h["T"].insert(0, self.T.copy() if self.energy is not None else None)
         h.setdefault("scalars", []).insert(0, {k: v.copy() for k, v in self.scalars.items()})
         h["dt"].insert(0, self.dt)
-        for key in ("U", "F", "state", "dt", "T", "scalars"):
+        for key in ("U", "F", "Fb", "state", "dt", "T", "scalars"):
             del h[key][3:]
 
     def _pimple_step(self, name, info):
@@ -2230,8 +2252,7 @@ class Solver2D:
         if not self._hist["U"]:
             self._push_history()                      # niveau n
         h = self._hist
-        U_old, F_old, st_old = h["U"][0], h["F"][0], h["state"][0]
-        second = name == "backward" and len(h["U"]) >= 2
+        U_old, st_old = h["U"][0], h["state"][0]
         theta, explicit = 1.0, None
         if name == "crankNicolson":
             # partie explicite (1−θ)·R(Uⁿ, tⁿ) évaluée avec les champs de l'instant n
@@ -2239,31 +2260,26 @@ class Solver2D:
             self._t_eval = self.time
             R0 = self._spatial_operator()
             explicit = (1.0 - theta) * R0
-        if second:
-            w = dt / h["dt"][1]                       # BDF2 à pas variable
-            a0 = (1.0 + 2.0 * w) / ((1.0 + w) * dt)
-            b1 = -(1.0 + w) / dt
-            b2 = w * w / ((1.0 + w) * dt)
-            U_old2, F_old2, st_old2 = h["U"][1], h["F"][1], h["state"][1]
-            histU = b1 * U_old + b2 * U_old2
-            histT = {k: b1 * st_old[k] + b2 * st_old2[k] for k in st_old}
-            c1 = F_old - self.face_flux(U_old)
-            c2 = F_old2 - self.face_flux(U_old2)
-            ddt_corr = -self._ddt_coef(c1, F_old) * (b1 * c1 + b2 * c2)
-        else:
-            a0 = 1.0 / dt
-            histU = -U_old / dt
-            histT = {k: -v / dt for k, v in st_old.items()}
-            c1 = F_old - self.face_flux(U_old)
-            ddt_corr = self._ddt_coef(c1, F_old) * c1 / dt
-        if name == "crankNicolson" and len(h["U"]) >= 2:
-            # turbulence : BDF2 (L-stable) même avec Crank-Nicolson sur la quantité de mvt
+        # Euler ou BDF2 à pas variable : a·φⁿ⁺¹ + Σ b_k φⁿ⁻ᵏ. En Crank-Nicolson, la turbulence,
+        # les scalaires et l'écart c des débits suivent BDF2 (L-stable)
+        a0, b = 1.0 / dt, (-1.0 / dt,)
+        if name in ("backward", "crankNicolson") and len(h["U"]) >= 2:
             w = dt / h["dt"][1]
-            aT = (1.0 + 2.0 * w) / ((1.0 + w) * dt)
-            b1, b2 = -(1.0 + w) / dt, w * w / ((1.0 + w) * dt)
-            histT = {k: b1 * st_old[k] + b2 * h["state"][1][k] for k in st_old}
+            a0 = (1.0 + 2.0 * w) / ((1.0 + w) * dt)
+            b = (-(1.0 + w) / dt, w * w / ((1.0 + w) * dt))
+        aT, histT = a0, {k: sum(bk * h["state"][n][k] for n, bk in enumerate(b)) for k in st_old}
+        if name == "backward":
+            histU = sum(bk * h["U"][n] for n, bk in enumerate(b))
         else:
-            aT = a0
+            a0, histU = 1.0 / dt, -U_old / dt
+        gaps = [self._flux_gap(h["U"][n], h["F"][n], h["Fb"][n]) for n in range(len(b))]
+        if s.ddt_phi_coeff == 1.0:
+            corr_kw = {"a0t": (a0, theta, aT), "ddt_corr": tuple(
+                -sum(bk * g[i] for bk, g in zip(b, gaps)) for i in range(2))}
+        else:                                        # forme d'OpenFOAM, dépendante de Δt
+            bU = b if name == "backward" else (-1.0 / dt,)
+            corr_kw = {"ddt_corr": -self._ddt_coef(gaps[0][0], h["F"][0])
+                       * sum(bk * g[0] for bk, g in zip(bU, gaps))}
         self.time += dt
         self._t_eval = self.time
         for outer in range(s.n_outer):
@@ -2280,7 +2296,7 @@ class Solver2D:
                                              tag="U")
             for corr in range(s.n_corr):
                 last = final and corr == s.n_corr - 1
-                self._pressure_correction(eqs, ddt_corr=ddt_corr, rtol=1e-6 if last else 0.01)
+                self._pressure_correction(eqs, rtol=1e-6 if last else 0.01, **corr_kw)
             if final or s.turbulence_every_outer:
                 self._turbulence(a0=aT, hist=histT)
             if self.energy is not None:
@@ -2288,6 +2304,12 @@ class Solver2D:
             if self.scalars:
                 self._scalar_eqs(a0=aT, hist=self._scalar_hist(name))
         self._push_history()
+
+    def _flux_gap(self, U, F_i, F_b):
+        """Écart entre les débits et la vitesse des cellules interpolée : faces internes, faces à
+        pression imposée (0 sur les autres : vitesse imposée)."""
+        gb = F_b - self.xp.sum(self.boundary_U(U) * self.fvm.Sb, axis=1)
+        return F_i - self.face_flux(U), self.xp.where(self.kindP == 0, gb, 0.0)
 
     def _ddt_coef(self, c1, F_old):
         """Coefficient de la correction ddtCorr du flux. 1 (défaut) : formulation cohérente
@@ -2326,12 +2348,37 @@ class Solver2D:
     def _spatial_operator(self):
         """R(U)·V = b − A·U : convection + diffusion + forces volumiques (sans pression),
         avec les schémas et conditions aux limites de l'équation implicite."""
-        xp = self.xp
-        U = self.U
-        R = xp.empty_like(U)
-        for c, (diag, up, lo, rhs) in enumerate(self._momentum()):
-            R[:, c] = rhs - diag * U[:, c] - self._offdiag_mult(up, lo, U[:, c])
+        return self._residual_of(self._momentum())
+
+    def _residual_of(self, eqs):
+        R = self.xp.empty_like(self.U)
+        for c, (diag, up, lo, rhs) in enumerate(eqs):
+            R[:, c] = rhs - diag * self.U[:, c] - self._offdiag_mult(up, lo, self.U[:, c])
         return R
+
+    def _rates(self):
+        """Vitesses de variation (sans pression) de X = (U, c), c = F − U_f·S écart des débits aux
+        faces internes et à pression imposée ; X. Même équation que les schémas implicites,
+        r₀ dc/dt + c = ⟨r₀(∇p − f)⟩·S − r₀f(∇_f p − f_f)·S, r₀ = V/a_P ; la projection apporte
+        ⟨∇p⟩ − ∇_f p. Sans elle, c ∝ Δt : l'état final dépendait de Δt (C54)."""
+        xp, fvm = self.xp, self.fvm
+        eqs = self._momentum()
+        r0 = fvm.V / self._common_diagonal(eqs)
+        ci, cb = self._flux_gap(self.U, self.F_i, self.F_b)
+        gp = self._projection_grad_p()
+        G, ff = gp, 0.0
+        if self._has_force():
+            G = gp - self.cell_force()
+            ff = xp.sum(self.cell_force(face=True) * fvm.Si, axis=1)
+        rG, gpf = fvm.flux(xp.concatenate([r0[:, None] * G, gp], axis=1))
+        Rci = (rG - ci) / fvm.interp(r0) + ff - gpf
+        return ((self._residual_of(eqs) / fvm.V[:, None], Rci, -cb / r0[fvm.Pb]),
+                (self.U, ci, cb))
+
+    def _projection_grad_p(self):
+        """Gradient de la pression de la dernière projection (gardé, sinon calculé)."""
+        p, gp = getattr(self, "_gp_proj", (None, None))
+        return gp if p is self.p else self.fvm.grad_p(self.p, self.boundary_p(self.p))
 
     # ---------------------------------------------------------------- projection (explicite)
     def _poisson(self):
@@ -2357,8 +2404,8 @@ class Solver2D:
             self._poisson_cache = (L, rhs_bc, solve)
         return self._poisson_cache
 
-    def _project(self, Ustar, tau):
-        """U* → champ à divergence (des flux) nulle : −∇·(τ∇p) = −∇·φ*."""
+    def _project(self, Ustar, ci, cb, tau):
+        """U* → champ à divergence (des flux) nulle : −∇·(τ∇p) = −∇·φ*, φ* = U*_f·S + c*."""
         xp = self.xp
         fvm = self.fvm
         L, rhs_bc, solve = self._poisson()
@@ -2368,9 +2415,14 @@ class Solver2D:
             self._update_total_pressure()
             _, _, _, d_ = self.pressure_bc()
             rhs_bc = fvm._sum_b(fvm.magSb * d_)          # comme fvm.assemble (Γ = 1)
-        Ub = self.boundary_U(Ustar)
-        Fi = self.face_flux(Ustar)
-        Fb = xp.sum(Ub * fvm.Sb, axis=1)
+        if fvm.skew is None:
+            Ub, sk = self.boundary_U(Ustar), 0.0
+        else:       # asymétrie : valeurs au centre des faces de U (estimé), pas de U*
+            Us = Ustar - tau * self._projection_grad_p()
+            Ub = self.boundary_U(Ustar, Us)
+            sk = fvm.skew.flux(Us, self.boundary_U(Us), fvm.Si)
+        Fi = fvm.flux(Ustar) + sk + ci
+        Fb = xp.sum(Ub * fvm.Sb, axis=1) + cb
         rhs = rhs_bc - fvm.sum_faces(Fi, Fb) / tau
         nf = 0.0
         if not fvm.orthogonal:
@@ -2383,40 +2435,42 @@ class Solver2D:
         self.F_i = Fi - tau * (fvm.g * (p[fvm.N] - p[fvm.P]) + nf)
         self.F_b = Fb - tau * fvm.magSb * (g_ * p[fvm.Pb] + d_)
         self.p = p
-        self.U = Ustar - tau * fvm.grad_p(p, self.boundary_p(p))
+        self._gp_proj = p, fvm.grad_p(p, self.boundary_p(p))
+        self.U = Ustar - tau * self._gp_proj[1]
 
     def _explicit_step(self, name, info):
         """Runge-Kutta explicite à projection à chaque étage (Sanderse & Koren 2012), ou
         Adams-Bashforth 2. La pression est le multiplicateur de Lagrange de chaque étage."""
-        dt, V = self.dt, self.fvm.V[:, None]
-        t_n = self.time
-        U0, st_old = self.U.copy(), {k: v.copy() for k, v in self.state.items()}
+        dt, t_n = self.dt, self.time
+        st_old = {k: v.copy() for k, v in self.state.items()}
         T0 = self.T.copy() if self.energy is not None else None
         S0 = {k: v.copy() for k, v in self.scalars.items()}
+        F0 = (self.F_i.copy(), self.F_b.copy())
+        self._t_eval = t_n
+        R, X0 = self._rates()
+
+        def advance(coefs, rates, tau):
+            self.F_i, self.F_b = F0
+            self._project(*(x + dt * sum(a * R[k] for a, R in zip(coefs, rates) if a)
+                            for k, x in enumerate(X0)), tau)
+
         if name == "ab2":
-            self._t_eval = t_n
-            R = self._spatial_operator() / V
             if self._hist["R"]:
                 w = dt / self._hist["dt"][0]                 # AB2 à pas variable
-                incr = (1.0 + 0.5 * w) * R - 0.5 * w * self._hist["R"][0]
+                coefs, rates = (1.0 + 0.5 * w, -0.5 * w), (R, self._hist["R"][0])
             else:
-                incr = R                                     # 1er pas : Euler explicite
+                coefs, rates = (1.0,), (R,)                  # 1er pas : Euler explicite
             self._hist["R"] = [R]
             self._hist["dt"] = [dt]
-            self._project(U0 + dt * incr, dt)
+            advance(coefs, rates, dt)
         else:
             A, b, c = RK_TABLES[name]
-            F0 = (self.F_i.copy(), self.F_b.copy())
-            Rs = []
-            for i in range(len(b)):
-                if i > 0:
-                    self.F_i, self.F_b = F0
-                    Ustar = U0 + dt * sum(A[i][j] * Rs[j] for j in range(i) if A[i][j])
-                    self._project(Ustar, c[i] * dt)
+            Rs = [R]
+            for i in range(1, len(b)):
+                advance(A[i][:i], Rs, c[i] * dt)
                 self._t_eval = t_n + c[i] * dt
-                Rs.append(self._spatial_operator() / V)
-            self.F_i, self.F_b = F0
-            self._project(U0 + dt * sum(bj * Rj for bj, Rj in zip(b, Rs) if bj), dt)
+                Rs.append(self._rates()[0])
+            advance(b, Rs, dt)
         self.time = t_n + dt
         self.residuals_now = {}
         if self.model.variables:

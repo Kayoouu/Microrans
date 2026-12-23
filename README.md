@@ -391,25 +391,28 @@ rk2 / rk3 / rk4 / ab2 avec `linearUpwind` ; marges de sécurité appliquées.)
   1.3e-2, CN 3.8e-4, SDIRK2 6.3e-5, SDIRK3 1.9e-5). → **défaut 1D : `sdirk2`** (L-stable, 64
   pas/période, erreur ~4e-6).
 - **Convection dominante, laminaire (2D, tourbillon advecté)** : RK2/RK3/AB2 explicites sont
-  **3 à 5× moins chers** que PIMPLE pour une précision égale (pas de système implicite pour U,
+  **3 à 8× moins chers** que PIMPLE pour une précision égale (pas de système implicite pour U,
   Laplacien de pression constant factorisé une seule fois).
 - **Cylindre Re = 100, maillage 96×64 résolu à la paroi** :
 
-  | Schéma | Δt | Temps CPU | St | C_d moyen | amplitude C_l |
+  | Schéma | Δt | Calcul par unité de temps | St | C_d moyen | amplitude C_l |
   |---|---|---|---|---|---|
-  | BDF2 | 0.05 (Courant ≈ 1.9) | 126 s | 0.1602 | 1.352 | 0.389 |
-  | Crank-Nicolson | 0.05 | 139 s | 0.1601 | 1.329 | 0.339 |
-  | BDF2 | 0.01 | 627 s | 0.1614 | 1.322 | 0.320 |
-  | RK3 (Δt limité par la diffusion pariétale) | ≈ 0.0036 | 949 s | 0.1626 | 1.320 | 0.310 |
+  | BDF2 | 0.05 (Courant ≈ 1.9) | 1.1 s | 0.1603 | 1.353 | 0.390 |
+  | Crank-Nicolson | 0.05 | 1.3 s | 0.1611 | 1.334 | 0.348 |
+  | BDF2 | 0.01 | 7.1 s | 0.1615 | 1.323 | 0.322 |
+  | Crank-Nicolson | 0.01 | 7.4 s | 0.1616 | 1.319 | 0.314 |
+  | RK3 (Δt limité par la diffusion pariétale) | ≈ 0.0036 | 12 s | 0.1616 | 1.316 | 0.305 |
 
+  (mesuré le 23 décembre 2026, un cœur par calcul, 2 à 4 calculs en même temps ; t = 200, RK3 :
+  t = 150 ; statistiques sur la seconde moitié. Durée de BDF2 à 0.01 mesurée sur 500 pas.) Les
+  trois schémas tendent vers le même résultat ; avant C54, RK3 donnait St = 0.1626.
   La version précédente de ce README attribuait l'amplitude de C_l trop forte au maillage :
   c'était surtout l'**erreur en temps de BDF2** à Courant 2. Crank-Nicolson au même Δt s'en
   approche pour le même coût.
-- **Pourquoi pas RK4 partout ?** RK4 n'apporte rien par rapport à RK3 en 2D ici : sur maillage
-  colocalisé, le couplage de Rhie-Chow laisse un terme d'erreur en O(Δt·h²) qui domine l'erreur
-  temporelle dès que Δt respecte la stabilité (ordre apparent 1 sur le tourbillon de
-  Taylor-Green à maillage fixé ; ce terme est en O(h³) à Courant fixé, donc sous l'erreur
-  spatiale en O(h²)). RK4 coûte un étage de plus pour la même précision finale.
+- **Pourquoi pas RK4 partout ?** RK4 n'apporte rien par rapport à RK3 en 2D ici : dès que Δt
+  respecte la stabilité, l'erreur spatiale domine (tourbillon advecté 32 × 32 : 0.0113 pour RK3,
+  RK4 et BDF2 ; à maillage fixé, l'erreur en temps de RK3 sur U est de l'ordre de 1e-6 sur la
+  cavité forcée ci-dessous). RK4 coûte un étage de plus pour la même précision finale.
 
 **Choix automatique (`time_scheme = "auto"`, défaut 2D)** : RK3 explicite si le Δt demandé est
 stable et que la diffusion pariétale ne limite pas le pas ; sinon Crank-Nicolson en laminaire ;
@@ -417,10 +420,34 @@ BDF2 (L-stable) avec un modèle de turbulence. `adjust_dt = true` adapte Δt au 
 `max_co` (et à la limite de diffusion des schémas explicites), comme `adjustTimeStep`
 d'OpenFOAM. Un avertissement est émis si un Δt fixe dépasse la stabilité d'un schéma explicite.
 
-Point corrigé en route : la correction `ddtCorr` « à la OpenFOAM » (coefficient adaptatif)
-rendait la solution PIMPLE **dépendante du pas de temps** (écarts ne diminuant pas quand Δt → 0,
-mesuré) ; la forme cohérente de Tuković, Perić & Jasak (2018) est désormais utilisée
-(`ddt_phi_coeff = 1`).
+**Résultat indépendant de Δt.** La correction `ddtCorr` « à la OpenFOAM » (coefficient adaptatif)
+rendait la solution PIMPLE dépendante du pas de temps ; la forme de Tuković, Perić & Jasak (2018)
+(`ddt_phi_coeff = 1`) ne suffisait pas : dès que a_P varie d'une maille à l'autre, et aux sorties, il
+restait une dépendance. Le womersley du tableau ci-dessus (pression uniforme) ne pouvait pas la
+montrer. Depuis le 23 décembre 2026 (C54), l'écart c entre le débit d'une face et la vitesse
+interpolée suit sa propre équation, r₀ ∂c/∂t + c = D(p), avec r₀ = V/a_P sans le terme en temps.
+Tous les schémas (implicites et à projection) la résolvent. Mesuré
+(`tools/audit/c23_ordre_en_temps.py`, cavité forcée 16 × 16, Δt de 0.05 à 0.00625 ; RK3 :
+0.0125 à 0.0016) :
+
+| | avant | maintenant |
+|---|---|---|
+| état stationnaire poursuivi en BDF2, cavité forcée (Δt = 0.05 / 0.0125) | dérive de 1.5 / 2.6 % | 1e-9 |
+| idem en RK3 (Δt = 0.02) | 5 % | 2e-9 |
+| idem en BDF2, coude avec sortie (Δt = 0.05 / 0.0125) | 0.9 / 1.7 % | 5e-11 |
+| ordre de BDF2 sur U et p, 2 itérations externes : laminaire | 0.8 à 1.1 | 1.9 à 2.3 |
+| ordre de BDF2, toutes grandeurs : SA, SST, k-ω | 0.5 à 1 | 1.7 à 2.2 |
+| RK3 : écart sur U entre deux Δt successifs, laminaire | 2e-3 à 7e-3 | 1e-6 à 5e-6 |
+
+L'ancien écart diminuait avec le maillage (terme en O(h²)). **Contrepartie mesurée** : l'ancien RK3
+perdait à petit Δt la dissipation de Rhie-Chow, ce qui le rendait, sur des écoulements réguliers,
+plus précis que les autres schémas (cavité forcée 32 × 32 comparée à 96 × 96 : 0.9 à 1.2 % d'erreur selon
+Δt, contre 2.0 % maintenant, comme en stationnaire).
+
+Restent d'ordre 1 : la **pression en Crank-Nicolson** (c'est celle du milieu du pas : les efforts de
+pression ont Δt/2 de retard sur le temps affiché ; moyennes, amplitudes et fréquence inchangées) ; la
+**pression des schémas à projection** (RK, AB2 ; écarts de 1e-4 à 5e-4) ; et, avec ces schémas, la
+turbulence, la température et les scalaires, qui avancent en Euler implicite.
 
 ### 5.2 Solveurs linéaires (80 % du temps de calcul avant optimisation)
 
@@ -683,7 +710,7 @@ quasi nul : ~0.1 %). Valeurs de cette section remesurées après la correction l
 |-----|----------|-----------|-----------|
 | Poiseuille périodique | ordre en espace | 2.0 | 2 (exact) |
 | Womersley | ordre en temps, 7 schémas | voir § 5.1 | exact |
-| Tourbillon de Taylor-Green advecté 32², Courant 1 | erreur max U, RK3 / BDF2 | 9.8e-3 / 1.6e-2 | solution exacte |
+| Tourbillon de Taylor-Green advecté 32², Courant 1 | erreur max U, RK3 / BDF2 | 1.13e-2 / 1.60e-2 (RK3 avant C54 : 9.8e-3) | solution exacte |
 | Cavité entraînée Re = 100, 64² | profils u, v | écart max 0.004 / 0.009 (l'écart au minimum de u croît en raffinant, voir « Incertitude de maillage ») | Ghia et al. (1982) |
 | Cylindre Re = 20, O-grid, champ lointain à R = 40 diamètres | C_d | 2.037 (96×64) ; 2.033 (192×128) ; incertitude de maillage 0.09 % | 2.045 (Dennis & Chang 1970) ; l'écart dépend de R : 2.080 à R = 20, 2.019 à R = 80 (voir « Incertitude de maillage ») |
 | Cylindre Re = 100 | St, C_d, C_l | tableau § 5.1 | St 0.164–0.167 ; C_d 1.32–1.35 ; C_l ≈ 0.32–0.34 |
@@ -790,8 +817,8 @@ Plus : conduction pure (profil linéaire exact à 1e-8), flux imposé (T paroi =
 | Laplacien, hexaèdres resserrés (MMS) | ordre en espace | 1.86 / 1.97 | 2 |
 | Conduite carrée laminaire 8², 16², 32² | erreur L2 sur u | 2.0e-2 / 5.0e-3 / 1.26e-3 (ordre 2.0) | série exacte (White, éq. 3-48) |
 | idem | débit | +5.9 / +1.5 / +0.38 % | idem |
-| Écoulement ABC, cube périodique, PIMPLE BDF2, Δt = 0.05, t = 1 | erreur U (p) | 5.8e-2 (2.6e-2) / 6.8e-3 (7.7e-3) / 5.7e-4 (2.5e-3) sur 8³ / 16³ / 32³ | solution exacte u₀ e^{−νt} |
-| idem, RK3 / Crank-Nicolson, 16³ | erreur U | 5.2e-3 / 9.4e-3 | idem |
+| Écoulement ABC, cube périodique, PIMPLE BDF2, Δt = 0.05, t = 1 | erreur U (p) | 6.2e-2 (2.8e-2) / 7.1e-3 (7.6e-3) / 5.8e-4 (2.5e-3) sur 8³ / 16³ / 32³ | solution exacte u₀ e^{−νt} |
+| idem, BDF2 / RK3 / Crank-Nicolson, 16³ | erreur U | 7.09e-3 / 7.13e-3 / 7.13e-3 (avant C54 : 6.8 / 5.2 / 9.4e-3) | idem |
 | Cavité, cylindre extrudés sur une couche entre plans de symétrie | champs ; C_d | identiques au 2D (1e-12 ; 1e-10) | même cas en 2D |
 | Canal Re_τ = 395 extrudé, périodique en x et z, SA / SST / k-ω / k-ε / SST-γ | U_b | écart au 2D ≤ 3e-6 ; SA 17.6402, τ_w = 1.000 | 2D ; 1D 17.6398 |
 | Conduite carrée turbulente, SST, Re_τ = 180 (2 048 cellules) | λ ; écoulement secondaire | 0.0419 ; nul (1e-14) | Blasius 0.0410 (ordre de grandeur) ; non nul en réalité (limite des modèles, § 8) |
@@ -999,10 +1026,9 @@ redonne l'ancien fichier texte, identique octet pour octet.
 ## 8. Limites connues (à lire avant d'utiliser les résultats)
 
 1. **Taille des problèmes** : Python vectorisé ; ~10⁵ cellules restent raisonnables en
-   stationnaire (minutes), l'instationnaire long est lent (cylindre Re = 100, t = 200 : 2 min
-   en BDF2 à Δt = 0.05 ; 16 à 30 min avec la commande RK3 + `adjust_dt` du § 3 — 949 s,
-   1 061 s et 1 780 s mesurés selon le jour, même durée côte à côte avant et après les
-   lots F1 à F4).
+   stationnaire (minutes), l'instationnaire long est lent (cylindre Re = 100, t = 200 : 2 à
+   4 min en BDF2 à Δt = 0.05 ; avec la commande RK3 + `adjust_dt` du § 3 (t = 150), 16 à 30 min
+   selon le jour et la charge de la machine : 949 s, 1 061 s, 1 780 s, 1 804 s mesurés).
    Un calcul n'utilise qu'un cœur (mesuré : cavité, 6.6 s de processeur pour 6.7 s
    écoulées ; seuls les balayages / polaires sont parallèles, ainsi que
    la recherche des faces de paroi voisines pour la distance à la paroi ; noyaux

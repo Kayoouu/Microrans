@@ -340,7 +340,7 @@ _SOLVER_DOC = {
     "numba": "noyaux Numba (défaut false)", "threads": "fils de calcul Numba (défaut 1)",
     "n_outer": "boucles externes PIMPLE (défaut 2)",
     "n_corr": "corrections de pression (défaut 2)",
-    "turbulence_every_outer": "turbulence à chaque boucle externe (défaut false)",
+    "turbulence_every_outer": "turbulence à chaque boucle externe (défaut true ; false : ν_t en retard d'un pas, ordre 1)",
     "n_nonorth": "corrections non orthogonales (défaut 1)",
     "nonorth_limit": "limiteur ψ de la correction non orthogonale (défaut 1 : aucun ; < 1 la borne, "
                      "au prix de résidus bloqués : 0.5 → p vers 1e-4 sur le NACA de l'exemple)",

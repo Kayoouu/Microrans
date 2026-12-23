@@ -151,6 +151,14 @@ class FVM:
         w = self.w.reshape((-1,) + (1,) * (phi.ndim - 1))
         return w * phi[self.P] + (1.0 - w) * phi[self.N]
 
+    def flux(self, phi, S=None):
+        """Interpolation aux faces internes d'un champ de vecteurs (nc, k·dim), puis produit par
+        le vecteur surface de chaque groupe de dim colonnes : (ni,) ou (ni, k)."""
+        f, S, d = self.interp(phi), self.Si if S is None else S, self.dim
+        out = [sum(f[:, k + j] * S[:, j] for j in range(1, d)) + f[:, k] * S[:, 0]
+               for k in range(0, f.shape[1], d)]
+        return out[0] if len(out) == 1 else out
+
     def sum_faces(self, fi, fb):
         """Σ des flux sortants par cellule (face interne : + owner, − neighbour)."""
         if self.fast:

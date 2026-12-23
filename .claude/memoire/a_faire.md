@@ -47,16 +47,14 @@ Plan (ordre ; cocher au fur et à mesure) :
       en 3D (10⁶) et multi-cœur, gain chiffré → décision de l'utilisateur.
 - [ ] S5 Question « interface intelligente comme Comsol ? » : prototype NON intégré (agent D,
       en cours) → décision de l'utilisateur (question posée le 22).
-- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c22 (C42 à C53).
-      **EN COURS, C54** (c23, ordre en temps ; code dans le scratchpad, `snap24`, pas dans le
-      dépôt) : en PIMPLE l'état final dépend de Δt (cavité forcée 16² : 1 à 2.6 % ; coude, près de
-      la sortie : 3 %) et l'ordre tombe à ≈ 0.5, parce que r_AU = V/(a_P + V/Δt) est interpolé.
-      Remède vérifié : équation propre à c = F − U_f·S, r₀ dc/dt + c = D(r₀), r₀ = V/a_P sans le
-      terme en temps, faces à pression imposée comprises (historique `Fb`) → état stationnaire
-      conservé à 1e-9, ordre 2. Reste : `turbulence_every_outer` par défaut ? (ordre 2 au lieu de
-      0.7 à 1 ; mesurer le coût), pression de Crank-Nicolson = milieu du pas (à documenter), tests,
-      README § 5.1, cylindre Re 100 à remesurer, banc.
+- [ ] S6 Audit 4 (jalon A : 0 résultat faux silencieux). Faits : c18 à c23 (C42 à C54).
       Puis, dans l'ordre : 3D, turbulence (au moins SA) ; puis relire chaque ligne « limites » du README : vraie, à jour ?
+- [ ] S9 **Précision à maillage donné (C55), EN COURS.** Essai dans le scratchpad (`chi/`, non poussé) :
+      `rhie_chow` = χ (facteur de la dissipation) et κ (mélange linearUpwind / centré, correction
+      différée). NACA 0012 SA 4°, C_d : 64 × 32 : 0.01521 → 0.01226 (χ 0.25, κ 0.5) ; 128 × 64 : 0.01224 →
+      0.01194. Mais cavité Re 1000 : κ > 0 plus mauvais (−1.9 → −4 %), χ +10 à 30 % ; triangles :
+      pression 2 fois moins bonne à χ 0.25 (visqueux) ; SIMPLEC 3 fois plus lent à χ 0.25. Reste :
+      référence fine, triangles / hybride, turbulent, instationnaire → clés et défauts.
 - [x] S7 Jalon B : import de maillage 3D Gmsh (agent E, intégré le 23) ; `docs/maillage_3d_gmsh.md`.
 - [x] S7b **C37**, gradient faux sur triangles, hybride, tétraèdres : Green-Gauss corrigé de
       l'asymétrie, localement. Trouvés en le vérifiant : C38 (couplé + SA, maillage en C), C39 (k-ε

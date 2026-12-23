@@ -3,6 +3,24 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-23 — Sprint, audit 4 : c23, C54 (intégration en temps)
+
+- Point de départ : ordre en temps de chaque physique avec un gradient de pression (les tests
+  n'avaient que Womersley, p uniforme). L'état final dépendait de Δt, l'ordre tombait à 0.5–1.
+- Remède : l'écart c = F − U_f·S a sa propre équation, r₀ dc/dt + c = D(r₀), r₀ = V/a_P sans terme en
+  temps ; faces à pression imposée comprises (`Fb` dans l'historique et la reprise).
+- **Première version instable** en Crank-Nicolson (cylindre Re 100, divergence à t = 12.85) : c en
+  Crank-Nicolson n'est pas amorti (−1 par pas dans les cellules raides). c suit BDF2. Les tests
+  passaient tous : c'est le cylindre long qui l'a montré.
+- **RK, AB2** : même défaut en pire (dérive de 5 % ; c remis à 0 à chaque pas). Corrigé dans
+  `_rates`. Contrepartie : l'ancien RK3 perdait la dissipation de Rhie-Chow et était plus précis sur
+  écoulement régulier (cavité forcée 32² : 0.9 % contre 2.0 %) → origine de l'étude C55.
+- Premier jet de `_rates` : RK3 1.5 à 1.75 fois plus lent ; gradient et interpolation mis en commun :
+  +10 à 16 % (machine chargée).
+- c23 : k-ε était laminaire dans la campagne (ν_t ≈ 0) ; ses ordres ne comptent pas.
+- Erreur de ma part : dossier de code supprimé pendant que des calculs l'utilisaient (résumé final
+  perdu, historique relu). Un dossier par version, jamais effacé tant qu'un calcul tourne.
+
 ## 2026-12-23 — Sprint, audit 4, suite : c22, C52 et C53 (compressible)
 
 - c22, solutions manufacturées : Euler ouvert, supersonique, glissement ; laminaire en enceinte

@@ -64,6 +64,7 @@ def save_checkpoint(solver, path, history=None) -> Path:
     for lvl, U in enumerate(hist.get("U", [])[:2]):           # niveaux n et n-1 (BDF2)
         data[f"hist{lvl}_U"] = h(U)
         data[f"hist{lvl}_F"] = h(hist["F"][lvl])
+        data[f"hist{lvl}_Fb"] = h(hist["Fb"][lvl])
         data[f"hist{lvl}_dt"] = np.array(hist["dt"][lvl])
         for k, v in hist["state"][lvl].items():
             data[f"hist{lvl}_state_{k}"] = h(v)
@@ -82,7 +83,8 @@ def save_checkpoint(solver, path, history=None) -> Path:
     if getattr(solver, "averager", None) is not None:        # moyennes temporelles
         data.update(solver.averager.state())
     if hist.get("R"):                                         # AB2
-        data["histR"] = h(hist["R"][0])
+        for k, r in zip(("histR", "histR_ci", "histR_cb"), hist["R"][0]):
+            data[k] = h(r)
         data["histR_dt"] = np.array(hist["dt"][0])
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "wb") as fh:
@@ -204,11 +206,15 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
         if meta.get("steady") and "force_history" in d:
             solver.force_history = list(d["force_history"])
         solver.series_restart = [] if meta.get("steady") else list(meta.get("history") or [])
-        hist = {"U": [], "F": [], "state": [], "dt": [], "R": [], "T": [], "scalars": []}
+        def empty():
+            return {k: [] for k in ("U", "F", "Fb", "state", "dt", "R", "T", "scalars")}
+        hist = empty()
         lvl = 0
         while f"hist{lvl}_U" in d:
             hist["U"].append(A(d[f"hist{lvl}_U"].copy()))
             hist["F"].append(A(d[f"hist{lvl}_F"].copy()))
+            # absent d'une sauvegarde d'avant C54 : débits actuels
+            hist["Fb"].append(A(d.get(f"hist{lvl}_Fb", d["F_b"]).copy()))
             hist["dt"].append(float(d[f"hist{lvl}_dt"]))
             hist["state"].append({k: A(d[f"hist{lvl}_state_{k}"].copy())
                                   for k in solver.state if f"hist{lvl}_state_{k}" in d})
@@ -219,9 +225,9 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
             lvl += 1
         if any(len(s) != len(solver.state) for s in hist["state"]) or any(
                 len(s) != len(solver.scalars) for s in hist["scalars"]):
-            hist = {"U": [], "F": [], "state": [], "dt": [], "R": [], "T": [], "scalars": []}
-        if "histR" in d:
-            hist["R"] = [A(d["histR"].copy())]
+            hist = empty()
+        if "histR_ci" in d:                       # sauvegarde d'avant C54 : 1er pas Euler
+            hist["R"] = [tuple(A(d[k].copy()) for k in ("histR", "histR_ci", "histR_cb"))]
             if not hist["dt"]:
                 hist["dt"] = [float(d["histR_dt"])]
         # toujours transmis (même vide, schémas RK sans historique) : le pas adaptatif

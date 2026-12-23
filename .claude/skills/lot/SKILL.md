@@ -44,6 +44,8 @@ dans `CLAUDE.md` ; cette page dit comment les appliquer avec les outils `tools/d
    arrière-plan (20 cas, HEAD contre l'arbre) **avant** la poussée ; C26 poussé sans lui avait
    rendu le couplé divergent (C38), la suite passait.
    Opérateur changé partout : remesurer d'abord un profil en O et en C (C37).
+   Schéma en temps touché : d'abord `cylindre_re100_urans` jusqu'à t = 25 pour chaque schéma
+   (30 s chacun ; C54 : Crank-Nicolson divergeait à t = 12.85, tous les tests passaient).
    Critère d'arrêt choisi sur des historiques enregistrés : le confirmer par le calcul réel
    complet (C25 : un 1er garde-fou bon sur 36 historiques a laissé passer 1.3e-3 à 12°).
    Script de comparaison (avant / après sur tous les exemples) : vérifier d'abord qu'il

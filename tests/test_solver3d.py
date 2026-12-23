@@ -72,15 +72,17 @@ def _abc(n, scheme, nu=0.1, dt=0.05, t_end=1.0):
 
 
 def test_abc_flow_pimple_matches_exact_solution():
-    """PIMPLE 3D instationnaire : erreurs mesurées (backward, Δt = 0.05, t = 1) U 5.8e-2,
-    6.8e-3, 5.7e-4 et p 2.6e-2, 7.7e-3, 2.5e-3 sur 8³, 16³, 32³ ; Δt = 0.025 ne change pas
+    """PIMPLE 3D instationnaire : erreurs mesurées (backward, Δt = 0.05, t = 1) U 6.2e-2,
+    7.1e-3, 5.8e-4 et p 2.8e-2, 7.6e-3, 2.5e-3 sur 8³, 16³, 32³ ; Δt = 0.025 ne change pas
     16³ (erreur spatiale dominante)."""
     e8, _ = _abc(8, "backward")
     e16, p16 = _abc(16, "backward")
     assert e16 < 8e-3 and p16 < 1e-2
     assert e8 / e16 > 4.0
-    e16_rk3, _ = _abc(16, "rk3")                        # mesuré : 5.2e-3
-    assert e16_rk3 < 7e-3
+    # erreur spatiale seule, la même pour RK3 et BDF2 quand Δt → 0 : 7.13e-3 (C54 ; avant,
+    # RK3 perdait la dissipation de Rhie-Chow : 5.2e-3, dépendant de Δt)
+    e16_rk3, _ = _abc(16, "rk3")
+    assert e16_rk3 == pytest.approx(7.13e-3, rel=0.01)
 
 
 @pytest.mark.parametrize("model", ["sa", "sst_gamma"])

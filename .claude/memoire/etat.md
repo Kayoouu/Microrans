@@ -15,7 +15,8 @@
   newtonien ; C47 loi de paroi thermique (Kader) ; C48 `relax_T` auto ; C49 Roe à la paroi ; C50
   ordre 1 sur maillages à lignes obliques aux frontières, flux affiché en triangles ; C51
   convergence des fluides non newtoniens ; c22 (compressible) : C52 masse des enceintes fermées,
-  C53 flux de chaleur des parois mobiles. À refaire par l'utilisateur : README § 8, audit C43 à C50.
+  C53 flux de chaleur des parois mobiles ; c23 : C54 instationnaire, résultat indépendant de Δt et
+  ordre 2 (`turbulence_every_outer = true`). À refaire par l'utilisateur : README § 8, audit C43 à C54.
 - Lots du sprint (22 et 23 décembre ; détail : `journal.md`) : C37 gradient corrigé (triangles,
   hybride, tétraèdres ; local, `gradient = "auto"`) ; C38 couplé + SA (`SOURCE_RATE`) ; C39 k-ε
   laminaire selon les unités ; C40 k, ε, ω positifs (`FVM.assemble(monotone=True)`) ; C41 système
@@ -44,7 +45,7 @@
   https://github.com/Kayoouu/Microrans/actions/runs/51284168229 (Windows : artefact 17642915052,
   Linux : 17641723466 ; expirent le 2027-03-23). Lien donné à l'utilisateur le 23 décembre
   (« je peux tester l'outil ? ») : attendre et traiter ses retours en premier.
-- Suite de tests : 687 (684 réussis, 3 ignorés), 11 min avec d'autres calculs en parallèle (23 décembre).
+- Suite de tests : 698 (695 réussis, 3 ignorés), 10 min avec d'autres calculs en parallèle (23 décembre).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de
