@@ -1,11 +1,13 @@
-# État du projet (mis à jour le 2026-12-23)
+# État du projet (mis à jour le 2026-12-24)
 
 ## Où on en est
 
-- **SPRINT de 3 jours en cours** (demande de l'utilisateur, 2026-12-22 18:05 → 12-25 18:05
-  UTC) : plan et environnement dans `a_faire.md`. Relance horaire
-  `trig_01TrXXmeT4ZjrjHyvbAdMRkA` ; fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`. L'ancienne relance
-  quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` reste désactivée (pause du 19 octobre).
+- **PAUSE, durée indéterminée** (message de l'utilisateur le 2026-12-24 vers 17:05 UTC : « pause durée
+  indéterminée »). Le sprint de 3 jours est interrompu environ 25 h avant sa fin. Désactivées :
+  relance horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, rappel de fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`,
+  relance quotidienne `trig_01RCTjquBZw82GuKW83rPuSG`. Ne rien reprendre sans un message de l'utilisateur.
+- **C62 (compressible) non terminé** : correctif et notes dans `.claude/memoire/en_cours/` (`c62.md` à lire
+  en premier à la reprise). Le code publié est C61 (b677a11).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
 - **C61** (23 décembre, dernier lot) : **instationnaire implicite faux ou divergent depuis C55, souvent sans
@@ -31,10 +33,10 @@
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **64a86a1** (C59 compris, avant C60) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51376147396 (Windows : artefact 17681073621,
-  Linux : 17681676494 ; expirent le 2027-03-23) ; tests :
-  https://github.com/Kayoouu/Microrans/actions/runs/51376128928. L'utilisateur a demandé « je peux
+- Exécutables de **b677a11** (C61 compris) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51438672883 (Windows : artefact 17706897605,
+  Linux : 17708170326 ; expirent le 2027-03-23) ; tests :
+  https://github.com/Kayoouu/Microrans/actions/runs/51438672935. L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
 - Suite de tests : 749 passés, 3 ignorés, 7.5 min (`--parties 2`, 23 décembre, C61).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D

@@ -1,0 +1,651 @@
+diff --git a/README.md b/README.md
+index c973a7a..9514e55 100644
+--- a/README.md
++++ b/README.md
+@@ -1252,8 +1252,20 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
+    plans de symétrie. Elle ne s'applique pas en 3D véritable (erreur en 1/R², plus petite), ni en
+    axisymétrique, ni avec flottabilité, zone poreuse ou force de volume. Compressible :
+    [`docs/compressible.md`](docs/compressible.md), § 2.
+-7. **Cylindre Re = 100** : St 0.160–0.162 contre 0.164–0.167 publié ; pas d'étude complète de
+-   convergence en maillage et en taille de domaine. À Re = 20, C_d varie de 0.9 % quand le
++7. **Cylindre Re = 100** : St 0.160–0.163 contre 0.164–0.167 publié (1 à 3 % trop bas). Mesuré (C61,
++   Crank-Nicolson, 200 temps) :
++
++   | Ce qui change | St | C_d | amplitude C_l |
++   |---|---|---|---|
++   | maillage, Δt = 0.025, R = 30 : 48 × 32 | 0.1505 | 1.272 | 0.279 |
++   | 96 × 64 | 0.1613 | 1.315 | 0.326 |
++   | 192 × 128 | 0.1628 | 1.323 | 0.333 |
++   | domaine, 96 × 64 : R = 15 | 0.1620 | 1.324 | 0.330 |
++   | R = 60 et 120 | 0.1611 ; 0.1610 | 1.313 ; 1.313 | 0.325 ; 0.325 |
++   | Δt = 0.01, 96 × 64, R = 30 | 0.1614 | 1.310 | 0.314 |
++
++   Restent, à l'exemple (96 × 64, Δt = 0.05, R = 30) : environ 1 % de maillage sur St, 1 % de Δt sur C_d,
++   10 % de Δt sur C_l ; le domaine compte pour 0.2 %. À Re = 20, C_d varie de 0.9 % quand le
+    rayon du domaine double (R = 20 → 40 ; 2 % avant C59), plus que l'incertitude de maillage (§ 6).
+ 8. **Schémas explicites 2D** sur maillage colocalisé : erreur O(Δt·h²) de Rhie-Chow (§ 5.1) ;
+    le couplage de flottabilité n'a pas la correction aux faces dans la projection explicite
+diff --git a/microrans/__init__.py b/microrans/__init__.py
+index c87300d..315f14d 100644
+--- a/microrans/__init__.py
++++ b/microrans/__init__.py
+@@ -24,7 +24,7 @@ __version__ = "0.2.0"
+ # Dernière correction de docs/audit_utilisateur.md contenue dans ce code (à changer avec elle :
+ # tests/test_revision.py le vérifie). Écrite dans chaque summary.json : le tableau de
+ # docs/calculs_a_refaire.md dit quels résultats d'une révision antérieure sont à refaire.
+-__revision__ = "C61"
++__revision__ = "C62"
+ VERSION = f"{__version__} révision {__revision__}"
+ 
+ __all__ = ["Grid", "channel_grid", "tanh_grid", "MODELS", "TURBULENT_MODELS", "get_model",
+diff --git a/microrans/fv2d/compressible.py b/microrans/fv2d/compressible.py
+index 2a508e0..adaf1c1 100644
+--- a/microrans/fv2d/compressible.py
++++ b/microrans/fv2d/compressible.py
+@@ -13,7 +13,9 @@ Choix numériques (et pourquoi)
+   défaut), ou HLLC (Toro, Spruce & Speares 1994 ; Toro 2009 § 10.4 ; vitesses d'onde
+   d'Einfeldt / Roe, Batten et al. 1997), positif et robuste pour les chocs forts et les
+   détentes vers le vide. Roe est le choix par défaut : contact et couches de cisaillement
+-  exacts (dissipation minimale en couche limite) ; HLLC en option.
++  exacts (dissipation minimale en couche limite) ; HLLC en option. Pour les deux, saut de
++  vitesse normale réduit par le Mach local (low_mach, C62) : précis aussi quand M → 0 ; et flux
++  HLL près des chocs forts (shock_fix, C62) ; à la paroi, pression de Riemann exacte.
+ - Ordre 2 : reconstruction MUSCL linéaire des variables PRIMITIVES (ρ, u, v, p) aux faces,
+   φ_f = φ_P + ψ_P ∇φ_P·(x_f − x_P), gradient de Green-Gauss (même opérateur que fvm.grad,
+   assemblé ici en matrice creuse pour traiter les 4-5 variables d'un coup), limiteur :
+@@ -303,6 +305,57 @@ def hllc_flux(WL, WR, nx, ny, g, eps: float = 0.0):
+     return tuple(out)
+ 
+ 
++def hll_flux(WL, WR, nx, ny, g):
++    """Flux HLL (Harten, Lax & van Leer 1983 ; vitesses d'onde d'Einfeldt 1988) : ni contact ni
++    cisaillement, mais pas d'instabilité de choc. Seulement près des chocs forts (shock_fix)."""
++    (rL, uL, vL, pL), (rR, uR, vR, pR) = WL, WR
++    qL, qR = uL * nx + vL * ny, uR * nx + vR * ny
++    cL, cR = np.sqrt(g * pL / rL), np.sqrt(g * pR / rR)
++    sL, sR = np.sqrt(rL), np.sqrt(rR)
++    iw = 1.0 / (sL + sR)
++    EL = pL / (g - 1.0) + 0.5 * rL * (uL * uL + vL * vL)
++    ER = pR / (g - 1.0) + 0.5 * rR * (uR * uR + vR * vR)
++    u, v = (sL * uL + sR * uR) * iw, (sL * vL + sR * vR) * iw
++    H = (sL * (EL + pL) / rL + sR * (ER + pR) / rR) * iw
++    c = np.sqrt(np.maximum((g - 1.0) * (H - 0.5 * (u * u + v * v)), 1e-300))
++    q = u * nx + v * ny
++    a = np.minimum(np.minimum(qL - cL, q - c), 0.0)
++    b = np.maximum(np.maximum(qR + cR, q + c), 0.0)
++    FL, FR = (np.array(euler_flux(*W, nx, ny, g)) for W in (WL, WR))
++    dU = np.array([rR - rL, rR * uR - rL * uL, rR * vR - rL * vL, ER - EL])
++    return (b * FL - a * FR + a * b * dU) / (b - a)
++
++
++def wall_pressure(W, qn, g, z=1.0):
++    """Pression à une paroi imperméable, solution exacte du problème de Riemann avec l'état miroir
++    (Toro 2009, § 4.2 et 6.3.3) : choc si le fluide arrive (qn > 0), détente s'il s'éloigne.
++    À M = 2 vers l'extérieur : 0.028 p ; le flux de Roe y donne 2.84 p et HLLC −1.8 p, d'où l'arrêt
++    des calculs de corps épais à M ≥ 2 dès les premières itérations, quels que soient le schéma en
++    temps et le CFL (C62). z : réduction de qn à faible Mach (low_mach_weight)."""
++    r, p = W[0], W[3]
++    m = z * qn / np.sqrt(g * p / r)
++    a = (g + 1.0) * m
++    return p * np.where(m > 0.0, 1.0 + 0.25 * g * m * (a + np.sqrt(16.0 + a * a)),
++                        np.maximum(1.0 + 0.5 * (g - 1.0) * np.minimum(m, 0.0), 0.0)
++                        ** (2.0 * g / (g - 1.0)))
++
++
++def low_mach_weight(WL, WR, g):
++    """min(max(M_g, M_d), 1) : part du saut de vitesse normale gardée par la dissipation (C62)."""
++    m2 = np.maximum(*((W[1] ** 2 + W[2] ** 2) * W[0] / (g * W[3]) for W in (WL, WR)))
++    return np.sqrt(np.minimum(m2, 1.0))
++
++
++def low_mach_states(WL, WR, nx, ny, g):
++    """États reconstruits dont le saut de vitesse normale est multiplié par le Mach local (Rieper 2011,
++    J. Comput. Phys. 230 ; Thornber et al. 2008, J. Comput. Phys. 227). Sans cela, la dissipation de
++    Roe et de HLLC sur ce saut vaut ρ c Δq/2, sans rapport avec ρ U² quand M → 0 : l'erreur grandit
++    comme 1/M. Sans effet à M ≥ 1 (chocs forts)."""
++    h = 0.5 * (1.0 - low_mach_weight(WL, WR, g)) * ((WR[1] - WL[1]) * nx + (WR[2] - WL[2]) * ny)
++    return ((WL[0], WL[1] + h * nx, WL[2] + h * ny, WL[3]),
++            (WR[0], WR[1] - h * nx, WR[2] - h * ny, WR[3]))
++
++
+ _FLUX_FUNCS = {"roe": roe_flux, "hllc": hllc_flux}
+ 
+ 
+@@ -317,6 +370,8 @@ class CompressibleSettings:
+     gradient: str = "auto"                # auto | gauss | corrected (gradient.py)
+     limiter_freeze: int = 0               # > 0 : limiteur gelé après cette itération
+     entropy_fix: float = 0.1              # Harten : δ = entropy_fix · c̃ (Roe)
++    low_mach: bool = True                 # dissipation adaptée aux faibles Mach (C62)
++    shock_fix: bool = True                # flux HLL près des chocs forts (C62)
+     cfl: float = 0.8
+     steady_scheme: str = "rk3"            # rk3 (SSP, pas local) | rk5 | implicit
+     cfl_max: float = 1e3                  # implicite : CFL atteint progressivement
+@@ -644,6 +699,7 @@ class CompressibleSolver2D:
+         if np.any(kind < 0):
+             raise ValueError("Faces frontières sans condition aux limites.")
+         self._vortex = None
++        self._p_out = False                # pression imposée aux faces sortantes (_farfield)
+         subsonic = 0.0 < fs.mach < 1.0
+         if isinstance(center, np.ndarray):
+             if not subsonic:
+@@ -713,17 +769,18 @@ class CompressibleSolver2D:
+                 G[3, s] = pb
+             elif code == _OUTLET:
+                 qn = u * nx[s] + v * ny[s]
+-                c = np.sqrt(g * p / r)
+-                pb = np.where(qn < c, self.bc_p[s], p)     # supersonique : extrapolation
+-                rb = r * (pb / p) ** (1.0 / g)
+-                cb = np.sqrt(g * pb / rb)
+-                dq = 2.0 * (c - cb) / gm1
+-                G[0, s] = rb
+-                G[1, s] = u + dq * nx[s]
+-                G[2, s] = v + dq * ny[s]
+-                G[3, s] = pb
++                pb = np.where(qn < np.sqrt(g * p / r), self.bc_p[s], p)  # supersonique : extrapolé
++                G[:, s] = self._pressure_state(W[:, s], pb, nx[s], ny[s])
+         return G
+ 
++    def _pressure_state(self, W, pb, nx, ny):
++        """Sortie subsonique : pression pb, entropie et invariant sortant de l'intérieur."""
++        g = self.gas.gamma
++        r, u, v, p = W
++        rb = r * (pb / p) ** (1.0 / g)
++        dq = 2.0 * (np.sqrt(g * p / r) - np.sqrt(g * pb / rb)) / (g - 1.0)
++        return np.vstack([rb, u + dq * nx, v + dq * ny, pb])
++
+     def _vortex_update(self):
+         """Correction du champ lointain (farfield.py) : l'état amont des faces « farfield »
+         reçoit la vitesse induite par la circulation Γ = L′/(ρ∞ U∞) (Kutta-Joukowski ; Thomas &
+@@ -767,7 +824,12 @@ class CompressibleSolver2D:
+         self.bc_p[vx["faces"][out]] = (p + vx["p"])[out]
+ 
+     def _farfield(self, W, Winf, nx, ny):
+-        """Invariants de Riemann normaux (Blazek § 8.4 ; Jameson & Baker 1983)."""
++        """Invariants de Riemann normaux (Blazek § 8.4 ; Jameson & Baker 1983). En stationnaire, faces
++        sortantes subsoniques : pression amont imposée (_p_out). Les invariants y prennent le déficit
++        de vitesse Δu d'un sillage pour une onde de pression, ρ c Δu/2, ce qui freine sa sortie :
++        cylindre Re = 20, C_d +3.6 % à M = 0.1 et +3.3 % à M = 0.4 entre R = 80 et 20 ; avec la pression
++        imposée, +0.8 % et +0.3 % (C62). Sans correction de tourbillon, un profil en fluide parfait
++        y perd : invariants gardés."""
+         g = self.gas.gamma
+         gm1 = g - 1.0
+         r, u, v, p = W
+@@ -790,6 +852,9 @@ class CompressibleSolver2D:
+         sup_out = qn >= c
+         G[:, sup_in] = Winf[:, sup_in]
+         G[:, sup_out] = W[:, sup_out]
++        if self._p_out:
++            o = out & ~sup_in & ~sup_out
++            G[:, o] = self._pressure_state(W[:, o], pi[o], nx[o], ny[o])
+         return G
+ 
+     def boundary_values(self, W):
+@@ -835,12 +900,20 @@ class CompressibleSolver2D:
+                 pos, neg = d > 0.0, d < 0.0
+                 return np.where(pos, dmax[:, cells] / np.where(pos, d, 1.0),
+                                 np.where(neg, dmin[:, cells] / np.where(neg, d, -1.0), 1.0))
++
++        def bounded(d, cells):
++            # ρ et p : au plus ± 50 % entre le centre et la face. Les seuils ci-dessus sont globaux :
++            # dans le quasi-vide derrière un corps à M ≥ 2, ils ne limitent plus rien (C62)
++            f = psi(d, cells)
++            for k in (0, 3):
++                np.minimum(f[k], 0.5 * W[k, cells] / np.maximum(np.abs(d[k]), 1e-300), out=f[k])
++            return f
+         out = np.ones((4, self._st_m, self.nc))
+         sP, sN, sB = self._slots
+-        out[:, sP, self.P] = psi(dP, self.P)
+-        out[:, sN, self.N] = psi(dN, self.N)
++        out[:, sP, self.P] = bounded(dP, self.P)
++        out[:, sN, self.N] = bounded(dN, self.N)
+         if self.nb:
+-            out[:, sB, self.Pb] = psi(db, self.Pb)
++            out[:, sB, self.Pb] = bounded(db, self.Pb)
+         return np.minimum(out.min(axis=1), 1.0)
+ 
+     # ------------------------------------------------------------------ résidu
+@@ -889,13 +962,22 @@ class CompressibleSolver2D:
+         else:
+             WL, WR, Wf = _take(W, P), _take(W, N), _take(W, Pb)
+         flux = _FLUX_FUNCS[s.flux]
++        WG = self.ghost(Wf)
++        w = self.is_wall
++        if w.any():
++            qn = ((Wf[1] - self.bc_Uw[0]) * self.nbx + (Wf[2] - self.bc_Uw[1]) * self.nby)[w]
++            pn = wall_pressure(Wf[:, w], qn, g,
++                               low_mach_weight(Wf[:, w], Wf[:, w], g) if s.low_mach else 1.0)
++        if s.low_mach:
++            WL, WR = low_mach_states(WL, WR, self.nx, self.ny, g)
++            Wf, WG = low_mach_states(Wf, WG, self.nbx, self.nby, g)
+         Fi = np.vstack(flux(WL, WR, self.nx, self.ny, g, s.entropy_fix))
+-        Fb = np.vstack(flux(Wf, self.ghost(Wf), self.nbx, self.nby, g, s.entropy_fix))
+-        w = self.is_noslip
++        if s.shock_fix:
++            self._blend_hll(Fi, W[3], WL, WR)
++        Fb = np.vstack(flux(Wf, WG, self.nbx, self.nby, g, s.entropy_fix))
+         if w.any():
+-            # paroi adhérente : pression seule. Le flux de Roe avec l'état miroir (−u, −v) y
+-            # laissait passer ρ u_t u_n (reconstruit, ≠ 0), un frottement non affiché (C49)
+-            pn = Fb[1, w] * self.nbx[w] + Fb[2, w] * self.nby[w]
++            # paroi : pression seule. Le flux de Roe avec l'état miroir (−u, −v) y laissait passer
++            # ρ u_t u_n (reconstruit, ≠ 0), un frottement non affiché (C49)
+             Fb[:, w] = 0.0
+             Fb[1, w], Fb[2, w] = pn * self.nbx[w], pn * self.nby[w]
+         if viscous:
+@@ -911,6 +993,25 @@ class CompressibleSolver2D:
+                 self._last["Fvb"] = Fvb
+         return R
+ 
++    def _blend_hll(self, F, p, WL, WR):
++        """Flux HLL sur les faces des mailles voisines d'un choc fort : de 0 à 1 quand le plus grand
++        saut de pression |Δp| / min(p) d'une des deux mailles va de 1.5 à 3. Roe et HLLC sont instables
++        sur un choc aligné avec le maillage (« carbuncle » : Quirk 1994, Int. J. Numer. Methods
++        Fluids 18 ; remède de même nature) : cylindre à M = 3 et 6, pression d'arrêt de −9 à +15 %
++        et portance non nulle selon les réglages ; ici, 0.6 et −1.8 % (C62). Rien ne change au-dessous
++        (profils transsoniques, rampe à M = 2)."""
++        th = np.abs(p[self.N] - p[self.P]) / np.minimum(p[self.N], p[self.P])
++        if not len(th) or float(th.max()) <= 1.5:
++            return
++        m = np.zeros(self.nc)
++        np.maximum.at(m, self.P, th)
++        np.maximum.at(m, self.N, th)
++        x = np.clip((np.maximum(m[self.P], m[self.N]) - 1.5) / 1.5, 0.0, 1.0)
++        i = np.nonzero(x)[0]
++        z = x[i] * x[i] * (3.0 - 2.0 * x[i])
++        WL, WR = (np.asarray(X)[:, i] for X in (WL, WR))
++        F[:, i] += z * (hll_flux(WL, WR, self.nx[i], self.ny[i], self.gas.gamma) - F[:, i])
++
+     def _viscous_flux(self, X, Xb, gx, gy):
+         """Flux visqueux (4, ·) par unité de surface aux faces internes et frontières.
+         X : (ρ, u, v, p, T) aux cellules ; seules u, v, T (lignes 1, 2, 4) servent."""
+@@ -1054,6 +1155,7 @@ class CompressibleSolver2D:
+             cfl, cfl_cap, prev = c["cfl"], c["cfl_cap"], c["prev"]
+             best, since, cuts, path = c["best"], c["since"], c["cuts"], c["path"]
+             q_start, forces_hist = c["q_start"], list(c["forces_hist"])
++        self._p_out = self.gas.viscous or self._vortex is not None
+         closed = bool(np.all(self.is_wall))      # aucune frontière ne fixe la pression
+         if closed and self.mass0 is None:
+             self.mass0 = float(np.sum(self.Q[0] * self.V))
+@@ -1244,6 +1346,7 @@ class CompressibleSolver2D:
+         log_every = log_every or s.log_every
+         t0 = time.perf_counter()
+         n = 0
++        self._p_out = False                      # invariants : laissent sortir les ondes
+         series = self.series = []
+         while self.time < t_end * (1.0 - 1e-12) and n < max_steps:
+             n += 1
+diff --git a/microrans/fv2d/compressible_case.py b/microrans/fv2d/compressible_case.py
+index 7bd7c70..8500ba7 100644
+--- a/microrans/fv2d/compressible_case.py
++++ b/microrans/fv2d/compressible_case.py
+@@ -60,7 +60,8 @@ from .compressible import (CompressibleSettings, CompressibleSolver2D, Gas, make
+ from .farfield import FAR_TEXT, reference_length_note
+ from .report import MODES, quality_text
+ 
+-_SETTINGS = {"flux", "order", "limiter", "venkat_k", "limiter_freeze", "entropy_fix", "cfl",
++_SETTINGS = {"flux", "order", "limiter", "venkat_k", "limiter_freeze", "entropy_fix",
++             "low_mach", "shock_fix", "cfl",
+              "steady_scheme", "cfl_max", "cfl_growth", "first_order_iter",
+              "viscous_factor", "max_iter", "tol", "monitor_tol", "monitor_window",
+              "forces_check", "log_every", "linear_sweeps", "implicit_jacobian", "linear_solver",
+diff --git a/microrans/fv2d/compressible_implicit.py b/microrans/fv2d/compressible_implicit.py
+index e7b0757..02f6af7 100644
+--- a/microrans/fv2d/compressible_implicit.py
++++ b/microrans/fv2d/compressible_implicit.py
+@@ -277,6 +277,7 @@ class ImplicitStepper:
+         st = s.settings
+         self.roe = str(getattr(st, "implicit_jacobian", "roe")).lower() == "roe"
+         self.method = str(getattr(st, "linear_solver", "gmres")).lower()
++        self.stuck = 0                           # pas de suite avec des mailles bloquées
+         if self.method not in ("gmres", "sgs"):
+             raise ValueError(f"linear_solver = '{self.method}' : gmres | sgs.")
+ 
+@@ -422,8 +423,16 @@ class ImplicitStepper:
+                 break
+             alpha[bad] *= 0.25
+         else:
+-            raise FloatingPointError("Pas implicite : état non physique malgré la "
+-                                     "sous-relaxation (réduire cfl / cfl_max).")
++            # ces mailles gardent leur état ; le CFL baisse (retour False). Échec si cela dure
++            self.stuck += 1
++            if self.stuck > 50:
++                raise FloatingPointError("Pas implicite : état non physique malgré la "
++                                         "sous-relaxation (réduire cfl / cfl_max ; flux = \"hllc\").")
++            alpha[bad] = 0.0
++            s.Q = Q + alpha * dQ
++            self.limited = float(np.mean(alpha < 1.0))
++            return False
++        self.stuck = 0
+         s.Q = Qn
+         self.limited = float(np.mean(alpha < 1.0))
+         return self.limited < 0.05
+diff --git a/microrans/fv2d/validate.py b/microrans/fv2d/validate.py
+index 359580a..ec19b1a 100644
+--- a/microrans/fv2d/validate.py
++++ b/microrans/fv2d/validate.py
+@@ -375,6 +375,10 @@ _SOLVER_DOC = {
+                 "0.3, le défaut limite aussi hors des chocs, voir docs/compressible.md § 3.5)",
+     "limiter_freeze": "limiteur gelé après N itérations (défaut 0 : jamais)",
+     "entropy_fix": "correction d'entropie de Harten (défaut 0.1)",
++    "low_mach": "true (défaut) : dissipation du flux réduite par le Mach local, précis quand M → 0 ; "
++                "false : flux de Roe ou HLLC d'origine",
++    "shock_fix": "true (défaut) : flux HLL près des chocs forts (saut de pression de plus de 150 % entre "
++                 "deux mailles), contre l'instabilité des chocs alignés avec le maillage ; false : sans",
+     "cfl": "nombre CFL", "steady_scheme": "rk3 (défaut) | rk5 | implicit",
+     "cfl_max": "implicite : CFL maximal", "cfl_growth": "implicite : croissance du CFL",
+     "cfl_adapt": "implicite : réduction du CFL si le résidu croît",
+@@ -972,6 +976,8 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
+             errors.append(f"[solver] order = {sc['order']!r} : 1 ou 2 attendu.")
+         V.num("solver", sc, "venkat_k", gt=0)
+         V.num("solver", sc, "entropy_fix", ge=0)
++        for k in ("low_mach", "shock_fix"):
++            V.boolean("solver", sc, k)
+         V.num("solver", sc, "viscous_factor", gt=0)
+         for k in ("cfl_growth", "cfl_adapt"):
+             V.num("solver", sc, k, ge=1)
+diff --git a/tests/test_compressible.py b/tests/test_compressible.py
+index ed8ad0f..d1d5c32 100644
+--- a/tests/test_compressible.py
++++ b/tests/test_compressible.py
+@@ -325,13 +325,13 @@ def test_monitor_tol_follows_slow_explicit_convergence():
+     """monitor_tol en RK3 : la fenêtre fixe de 200 itérations, comparée à ses deux bouts,
+     annonçait « convergé (efforts stabilisés) » à 1 100 itérations avec C_l à −2.5 % et C_d
+     à −3.1 % (48 × 16, M = 0.7, α = 4°, monitor_tol = 1e-3 ; maillage d'avant C36). Référence :
+-    résidus à 1e-9 en implicite (remesurée après C60 ; C59 : 0.6442 ; 192 × 64 : 0.7238)."""
++    résidus à 1e-9 en implicite (remesurée après C62 ; C60 : 0.6800 ; 192 × 64 : 0.7238)."""
+     S = _naca(48, 16, 0.7, 4.0, steady_scheme="rk3", cfl=2.0, tol=1e-30, monitor_tol=1e-3,
+               max_iter=6000)
+     assert S.run_steady() and S.converged == "forces"
+     cd, cl = _cd_cl(S)
+-    assert cl == pytest.approx(0.680025, rel=2e-3)
+-    assert cd == pytest.approx(0.0295398, rel=2e-3)
++    assert cl == pytest.approx(0.674874, rel=2e-3)
++    assert cd == pytest.approx(0.0270881, rel=2e-3)
+ 
+ 
+ def test_no_stop_during_first_order_phase():
+@@ -561,7 +561,7 @@ def test_implicit_cfl_cap_kept_during_transonic_startup():
+ 
+ 
+ def test_transonic_example_lift_independent_of_limiter_threshold():
+-    """NACA 0012, M = 0.8, 96 × 32 : C_l = 0.3471 sans limiteur (C59 : 0.3441 ; 384 × 128 :
++    """NACA 0012, M = 0.8, 96 × 32 : C_l = 0.3454 sans limiteur (C60 : 0.3471 ; 384 × 128 :
+     0.3527), le même à 3e-4 près avec celui de l'exemple, à 1e-3 près avec K = 0.05.
+     Avant C36 (bord de fuite du maillage en O couvert par 5 rangées de mailles) : 0.3308, et
+     0.3139 avec K = 0.05, écart attribué à tort au limiteur (tâche #30)."""
+@@ -583,7 +583,7 @@ def test_transonic_example_lift_independent_of_limiter_threshold():
+     ex = load_config(examples_dir() / "compressible_naca0012_transsonique.toml")
+     assert ex["solver"]["venkat_k"] == 0.3
+     assert cl["exemple"] == pytest.approx(cl["sans limiteur"], abs=3e-4)
+-    assert cl["sans limiteur"] == pytest.approx(0.3471, abs=5e-4)
++    assert cl["sans limiteur"] == pytest.approx(0.3454, abs=5e-4)
+     assert cl["K = 0.05"] == pytest.approx(cl["sans limiteur"], abs=1e-3)
+ 
+ 
+diff --git a/tests/test_compressible_low_mach.py b/tests/test_compressible_low_mach.py
+new file mode 100644
+index 0000000..b0d293f
+--- /dev/null
++++ b/tests/test_compressible_low_mach.py
+@@ -0,0 +1,108 @@
++"""Compressible : faibles Mach, champ lointain d'un sillage, corps épais en supersonique (C62)."""
++import numpy as np
++import pytest
++
++
++def _case(body, mach, solver=None, n=48, radius=40.0, re=None, alpha=0.0, h=None):
++    circle = body == "cylinder"
++    visc = {"viscosity": "inviscid"} if re is None else {"viscosity": "constant", "reynolds": re,
++                                                         "prandtl": 0.72}
++    b = {"type": "circle", "center": [0.0, 0.0], "radius": 0.5} if circle else {
++        "type": "naca", "code": "0012", "chord": 1.0}
++    return {
++        "mesh": {"type": "ogrid", "n_around": n, "n_radial": 2 * n // 3, "farfield_radius": radius,
++                 "first_height": h or (0.96 if circle else 0.384) / n / 2},
++        "bodies": [{**b, "name": "corps"}],
++        "physics": {"compressible": True, "reference_length": 1.0, "angle_of_attack": alpha},
++        "flow": {"mach": mach, "pressure": 101325.0, "temperature": 288.15, **visc},
++        "boundary": {"corps": {"type": "slip_wall" if re is None else "wall"},
++                     "farfield": {"type": "farfield"}},
++        "solver": {"mode": "steady", "steady_scheme": "implicit", "cfl": 5.0, "cfl_max": 1000.0,
++                   "max_iter": 1500, "tol": 1e-6, **(solver or {})}}
++
++
++def _run(cfg):
++    from microrans.fv2d.compressible_case import build_compressible_solver
++    s = build_compressible_solver(cfg, ".")
++    ok = s.run_steady()
++    F = sum(f["total"] for f in s.forces().values())
++    q, e = 0.5 * s.fs.rho * s.fs.speed ** 2, np.array([s.fs.u, s.fs.v]) / s.fs.speed
++    return s, ok, float(F @ e / q), float(F @ [-e[1], e[0]] / q)
++
++
++@pytest.mark.parametrize("flux", ["roe", "hllc"])
++def test_spurious_drag_does_not_grow_at_low_mach(flux):
++    """NACA 0012 en fluide parfait, 1.25°, 64 × 42 : traînée exacte nulle."""
++    cd = {}
++    for mach in (0.1, 0.4):
++        _, ok, cd[mach], _ = _run(_case("naca", mach, {"flux": flux, "venkat_k": 0.3}, n=64,
++                                        alpha=1.25))
++        assert ok
++    assert 0.0 < cd[0.1] < cd[0.4] < 1e-3            # avant C62 : 7.1e-3 et 2.1e-3
++
++
++def test_wake_leaves_through_the_far_field():
++    """Cylindre Re = 20, M = 0.4 : C_d entre R = 80 et 20, +2.9 % avant C62 (invariants de Riemann
++    aux faces où sort le sillage), +0.4 % avec la pression imposée."""
++    (_, ok1, near, _), (_, ok2, far, _) = (
++        _run(_case("cylinder", 0.4, n=48, radius=r, re=20.0)) for r in (20.0, 80.0))
++    assert ok1 and ok2
++    assert near == pytest.approx(far, rel=8e-3)
++
++
++def test_low_mach_cylinder_matches_the_incompressible_solver():
++    """Même maillage, Re = 20, M = 0.1 : 2.034 contre 2.023 en incompressible (avant C62 : 2.263)."""
++    from microrans.fv2d.case import build_solver
++    cfg = _case("cylinder", 0.1, n=48, re=20.0)
++    _, ok, cd, _ = _run(cfg)
++    inc = build_solver({**cfg, "physics": {"reynolds": 20.0, "reference_velocity": 1.0,
++                                           "reference_length": 1.0, "model": "laminar"},
++                        "initial": {"U": [1.0, 0.0]}, "solver": {"max_iter": 500, "tol": 1e-6},
++                        "boundary": {"corps": {"type": "wall"},
++                                     "farfield": {"type": "farfield", "U": [1.0, 0.0]}}}, ".")
++    inc.run_steady()
++    assert ok and cd == pytest.approx(2.0 * inc.forces()["corps"]["total"][0], rel=0.012)
++
++
++@pytest.mark.parametrize("mach", [-6.0, -3.0, -0.5, -0.01, 0.01, 0.5, 3.0])
++def test_wall_pressure_is_the_exact_riemann_solution(mach):
++    """Paroi = état miroir : pression p* du problème de Riemann exact, jamais négative."""
++    from microrans.fv2d.compressible import wall_pressure
++    from microrans.fv2d.gasdynamics import riemann_star
++    r, p, g = 1.3, 2.0, 1.4
++    q = mach * np.sqrt(g * p / r)
++    W = np.array([[r], [q], [0.0], [p]])
++    got = float(wall_pressure(W, W[1], g)[0])
++    if mach <= -2.0 / (g - 1.0):
++        assert got == 0.0                                 # vide
++    else:
++        assert got == pytest.approx(riemann_star((r, q, p), (r, -q, p))[0], rel=1e-8)
++
++
++@pytest.mark.parametrize("mach, flux, pitot", [(2.0, "roe", 5.640), (3.0, "roe", 12.061),
++                                               (3.0, "hllc", 12.061)])
++def test_supersonic_cylinder_starts_and_finds_the_pitot_pressure(mach, flux, pitot):
++    """Cylindre complet, fluide parfait : « état non physique » dès les premières itérations avant C62
++    (paroi arrière : 2.84 p avec Roe, −1.8 p avec HLLC, au lieu de 0.028 p à M = 2). Pression d'arrêt :
++    Rayleigh ; à M = 3, 13.2 et 12.0 sans shock_fix, avec C_l = −0.009."""
++    s, _, _, cl = _run(_case("cylinder", mach, {"flux": flux, "cfl": 2.0, "cfl_max": 50.0,
++                                                "max_iter": 1500}, n=64, radius=6.0, h=0.02))
++    assert s.converged
++    assert s.boundary_p()[s.is_wall].max() / s.fs.p == pytest.approx(pitot, rel=0.01)
++    assert abs(cl) < 2e-3  # à M = 2, le choc avant garde une légère dissymétrie : 0.0013
++
++
++def test_implicit_step_survives_a_strong_expansion():
++    """Même cas à M = 6 : quelques mailles gardent leur état et le CFL baisse, au lieu d'un arrêt."""
++    s, _, cd, _ = _run(_case("cylinder", 6.0, {"cfl": 5.0, "cfl_max": 1000.0, "max_iter": 1500},
++                             n=64, radius=6.0, h=0.02))
++    assert s.converged and np.all(s.primitive()[[0, 3]] > 0.0)
++    assert cd == pytest.approx(1.271, rel=0.01)
++
++
++def test_explicit_supersonic_start_behind_a_body():
++    """Schéma explicite, ordre 1 : sans pression de paroi exacte, arrêt au 3e pas (Roe, M = 2)."""
++    s, _, _, _ = _run(_case("cylinder", 2.0, {"steady_scheme": "rk3", "cfl": 0.8, "max_iter": 100,
++                                         "first_order_iter": 100},
++                            n=64, radius=6.0, h=0.02))
++    assert s.iterations == 100
+diff --git a/tools/validation/compressible_tableaux.py b/tools/validation/compressible_tableaux.py
+new file mode 100644
+index 0000000..6a74e80
+--- /dev/null
++++ b/tools/validation/compressible_tableaux.py
+@@ -0,0 +1,147 @@
++"""Tableaux de docs/compressible.md qui ne sortent pas de microrans.fv2d.compressible_validation :
++NACA 0012 en fluide parfait (O et C, M = 0.8 et 0.5), faibles Mach, champ lointain, corps épais.
++
++    PYTHONPATH=. python tools/validation/compressible_tableaux.py [m08] [m05] [faible_mach] [domaine] [epais]
++
++Durées (1 cœur, 2026-12-23) : m08 25 min, m05 6 min, faible_mach 12 min, domaine 2 min, epais 3 min."""
++import sys
++import tempfile
++import time
++import warnings
++from pathlib import Path
++
++import numpy as np
++
++import microrans
++from microrans import tomlio
++from microrans.fv2d.case import run_case
++from microrans.fv2d.compressible_case import build_compressible_solver
++
++EX = Path(microrans.__file__).parent / "examples"
++CIRCLE = {"type": "circle", "center": [0.0, 0.0], "radius": 0.5, "name": "corps"}
++NACA = {"type": "naca", "code": "0012", "chord": 1.0, "name": "corps"}
++
++
++def show(tag, cfg):
++    t0 = time.perf_counter()
++    with tempfile.TemporaryDirectory() as d:
++        try:
++            s = run_case(cfg, out_dir=d, verbose=False, plot=False)
++        except FloatingPointError as e:
++            return print(f"{tag:46s} échec : {str(e)[:70]}", flush=True)
++    f = s.get("corps") or s["airfoil"]
++    print(f"{tag:46s} C_l {f['Cl']:8.5f}  C_d {f['Cd']:8.5f}  {s.get('iterations')} it, "
++          f"convergé {s.get('converged')}, {time.perf_counter() - t0:.0f} s", flush=True)
++
++
++def euler(kind, n, mach, **solver):
++    """Exemple compressible_naca0012_transsonique, autre maillage, autre Mach."""
++    c = tomlio.loads((EX / "compressible_naca0012_transsonique.toml").read_text(encoding="utf-8"))
++    c["mesh"].update(type=kind, n_around=n, n_radial=n // 3, first_height=2e-3 * 192 / n)
++    if kind == "cgrid":
++        c["mesh"]["n_wake"] = n // 3
++    c["flow"]["mach"] = mach
++    c["solver"].pop("monitor_tol")
++    c["solver"].update({"max_iter": 4000, "tol": 1e-7, **solver})
++    c["output"] = {"vtk": False, "checkpoint": False, "forces": ["airfoil"]}
++    return c
++
++
++def viscous(body, n, reynolds, alpha, mach=None, radius=40.0, **solver):
++    """O de n × 2n/3 mailles ; mach = None : solveur incompressible."""
++    c = {"mesh": {"type": "ogrid", "n_around": n, "n_radial": 2 * n // 3, "farfield_radius": radius,
++                  "first_height": (0.96 if body is CIRCLE else 0.192) / n},
++         "bodies": [body], "output": {"vtk": False, "checkpoint": False, "forces": ["corps"]}}
++    if mach is None:
++        c.update(physics={"reynolds": reynolds, "reference_velocity": 1.0, "reference_length": 1.0,
++                          "model": "laminar", "angle_of_attack": alpha},
++                 initial={"U": [1.0, 0.0]}, solver={"max_iter": 2000, "tol": 1e-7},
++                 boundary={"corps": {"type": "wall"},
++                           "farfield": {"type": "farfield", "U": [1.0, 0.0]}})
++        return c
++    c.update(physics={"compressible": True, "reference_length": 1.0, "angle_of_attack": alpha},
++             flow={"mach": mach, "pressure": 101325.0, "temperature": 288.15,
++                   "viscosity": "constant", "reynolds": reynolds, "prandtl": 0.72},
++             boundary={"corps": {"type": "wall"}, "farfield": {"type": "farfield"}},
++             solver={"mode": "steady", "steady_scheme": "implicit", "cfl": 5.0, "cfl_max": 1000.0,
++                     "max_iter": 3000, "tol": 1e-7, **solver})
++    return c
++
++
++def m08():
++    for kind in ("ogrid", "cgrid"):
++        for n in (96, 192, 384):
++            show(f"M 0.8, {kind} {n} × {n // 3}", euler(kind, n, 0.8))
++
++
++def m05():
++    for kind, n in (("ogrid", 96), ("ogrid", 192), ("cgrid", 96), ("cgrid", 192)):
++        show(f"M 0.5, {kind} {n} × {n // 3}, K 0.3", euler(kind, n, 0.5))
++    for n in (96, 192):
++        show(f"M 0.5, ogrid {n}, K 0.05", euler("ogrid", n, 0.5, venkat_k=0.05))
++        show(f"M 0.5, ogrid {n}, sans limiteur", euler("ogrid", n, 0.5, limiter="none"))
++
++
++def faible_mach():
++    for low in (False, True):
++        for mach in (0.5, 0.3, 0.2, 0.1, 0.05):
++            show(f"fluide parfait, O 96 × 32, M {mach}, low_mach {low}",
++                 euler("ogrid", 96, mach, low_mach=low))
++    for n in (48, 96):
++        for body, re, al, name in ((NACA, 1000.0, 4.0, "NACA Re 1000 4°"),
++                                   (CIRCLE, 20.0, 0.0, "cylindre Re 20")):
++            show(f"{name}, {n}, incompressible", viscous(body, n, re, al))
++            for low in (False, True):
++                for mach in (0.3, 0.1, 0.05):
++                    show(f"{name}, {n}, M {mach}, low_mach {low}",
++                         viscous(body, n, re, al, mach, low_mach=low))
++
++
++def domaine():
++    for mach in (None, 0.1, 0.4):
++        for radius in (20.0, 40.0, 80.0):
++            c = viscous(CIRCLE, 64, 20.0, 0.0, mach, radius)
++            c["mesh"]["n_radial"] = {20.0: 38, 40.0: 42, 80.0: 46}[radius]
++            show(f"cylindre Re 20, M {mach}, R {radius:g}", c)
++
++
++def epais(n=64):
++    """Cylindre complet en fluide parfait : pression d'arrêt (Rayleigh) et distance du choc."""
++    g = 1.4
++    for mach in (2.0, 3.0, 6.0):
++        ray = ((g + 1) ** 2 * mach ** 2 / (4 * g * mach ** 2 - 2 * (g - 1))) ** (g / (g - 1)) * (
++            1 - g + 2 * g * mach ** 2) / (g + 1)
++        jump = 1 + 2 * g / (g + 1) * (mach ** 2 - 1)
++        for flux in ("roe", "hllc"):
++            s = build_compressible_solver({
++                "mesh": {"type": "ogrid", "n_around": n, "n_radial": n // 2, "farfield_radius": 6.0,
++                         "first_height": 1.28 / n}, "bodies": [CIRCLE],
++                "physics": {"compressible": True, "reference_length": 1.0},
++                "flow": {"mach": mach, "pressure": 101325.0, "temperature": 288.15,
++                         "viscosity": "inviscid"},
++                "boundary": {"corps": {"type": "slip_wall"}, "farfield": {"type": "farfield"}},
++                "solver": {"mode": "steady", "flux": flux, "steady_scheme": "implicit", "cfl": 2.0,
++                           "cfl_max": 50.0, "max_iter": 2000, "tol": 1e-6}}, ".")
++            try:
++                ok = s.run_steady()
++            except FloatingPointError as e:
++                print(f"M {mach} {flux} échec : {str(e)[:70]}", flush=True)
++                continue
++            x, p = s.mesh.cell_centers, s.primitive()[3] / s.fs.p
++            front = (x[:, 0] < 0) & (np.abs(x[:, 1]) < 1.05 * np.pi / n * np.abs(x[:, 0]))
++            o = np.argsort(x[front, 0])
++            xs, ps = x[front, 0][o], p[front][o]
++            i = int(np.argmax(ps > 0.5 * (1 + jump)))
++            shock = np.interp(0.5 * (1 + jump), ps[i - 1:i + 1], xs[i - 1:i + 1])
++            F = sum(f["total"] for f in s.forces().values()) / (0.5 * s.fs.rho * s.fs.speed ** 2)
++            print(f"M {mach} {flux:5s} p d'arrêt {s.boundary_p()[s.is_wall].max() / s.fs.p:7.3f} "
++                  f"(exact {ray:7.3f})  choc à {-2 * shock - 1:.3f} R (Billig "
++                  f"{0.386 * np.exp(4.67 / mach ** 2):.3f})  C_d {F[0]:.4f}  C_l {F[1]:+.1e}  "
++                  f"{s.iterations} it, convergé {ok}", flush=True)
++
++
++if __name__ == "__main__":
++    warnings.simplefilter("ignore")
++    for name in sys.argv[1:] or ["m08", "m05", "faible_mach", "domaine", "epais"]:
++        print(f"# {name}", flush=True)
++        globals()[name]()

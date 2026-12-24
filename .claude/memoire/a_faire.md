@@ -1,11 +1,13 @@
-# Liste de travail (ordre = priorité ; mise à jour le 2026-12-23 ; jalons A, B, C)
+# Liste de travail (ordre = priorité ; mise à jour le 2026-12-24 ; jalons A, B, C)
 
 Méthode pour chaque tâche : mesurer d'abord (profil, chiffres de départ), changer, mesurer
 côte à côte dans les mêmes conditions, tests, docs (README, chiffres), commit, CI verte,
 mémoire à jour, compte rendu. Une tâche à la fois. Si une tâche s'avère impossible ou
 inutile (mesure à l'appui), l'écrire dans le journal et passer à la suivante.
 
-## En cours — SPRINT de 3 jours (2026-12-22 18:05 → 2026-12-25 18:05 UTC)
+## EN PAUSE depuis le 2026-12-24 (demande de l'utilisateur) — sprint du 2026-12-22 interrompu
+
+**À la reprise** (seulement sur demande) : finir C62, `.claude/memoire/en_cours/c62.md`, puis S10.
 
 Demande de l'utilisateur (22 décembre) : « Je suis extrêmement intéressé à ce que tu donnes
 tout ce que tu peux sur l'outil en permanence, quite à épuiser les limites hebdomadaires et

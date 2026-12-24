@@ -1,0 +1,2687 @@
+diff --git a/microrans/assistant.py b/microrans/assistant.py
+new file mode 100644
+index 0000000..7126aa3
+--- /dev/null
++++ b/microrans/assistant.py
+@@ -0,0 +1,1506 @@
++"""PROTOTYPE — règles de l'assistant (arbre du modèle, maillage réglé par la physique,
++diagnostic après calcul). Aucun import de Qt : tout est testable et utilisable sans
++interface ; les vues sont dans gui/assistant.py.
++
++« Assistant » veut dire ici règles explicites : chaque valeur proposée porte sa raison et sa
++source, chaque constat du diagnostic porte la valeur mesurée, l'action et le passage de la
++documentation (ou la mesure) qui le justifie. Pas de modèle de langage, pas de réseau.
++
++Trois parties :
++1. `case_tree`    : état de chaque étape du cas (validate.check_case + maillage + résultats) ;
++2. `propose_mesh` : première maille, couches, domaine et finesse à partir de Re et du modèle ;
++3. `diagnose`     : constats sur un calcul terminé (summary.json + historique des résidus).
++"""
++from __future__ import annotations
++
++import copy
++import json
++import math
++import re
++from dataclasses import dataclass, field
++
++import numpy as np
++
++# --------------------------------------------------------------------------- états
++OK, TODO, ERROR, WARN, STALE, NONE = ("ok", "a_completer", "erreur", "avertissement",
++                                      "perime", "vide")
++STATE_LABELS = {OK: "complet", TODO: "à compléter", ERROR: "erreur",
++                WARN: "à vérifier", STALE: "périmé", NONE: "pas encore fait / sans objet"}
++_RANK = {NONE: 0, OK: 1, STALE: 2, WARN: 3, TODO: 4, ERROR: 5}
++
++
++def worst(states) -> str:
++    """État d'un nœud parent : le plus grave de ses enfants (vide si tous le sont)."""
++    return max(states, key=_RANK.__getitem__, default=NONE)
++
++
++@dataclass
++class Node:
++    """Nœud de l'arbre. page : étape de l'interface (« maillage », « physique »…) ; path :
++    clé du cas à montrer, ex. ("physics", "nu") ou ("boundary", "inlet", "U")."""
++    key: str
++    label: str
++    value: str = ""
++    state: str = OK
++    messages: list = field(default_factory=list)
++    page: str = ""
++    path: tuple | None = None
++    children: list = field(default_factory=list)
++
++    def walk(self):
++        yield self
++        for c in self.children:
++            yield from c.walk()
++
++    def find(self, key):
++        return next((n for n in self.walk() if n.key == key), None)
++
++
++# --------------------------------------------------------------------------- lecture du cas
++def _g(v) -> str:
++    """Nombre court en français (4 chiffres significatifs)."""
++    if isinstance(v, bool):
++        return "oui" if v else "non"
++    if isinstance(v, int):
++        return f"{v:,}".replace(",", " ")
++    if isinstance(v, float):
++        return f"{v:.4g}"
++    if isinstance(v, (list, tuple)):
++        return "(" + ", ".join(_g(x) for x in v) + ")"
++    return str(v)
++
++
++def g2(v: float) -> str:
++    """2 chiffres significatifs, sans notation 2.3e+02."""
++    return _g(float(f"{v:.2g}"))
++
++
++def _num(v):
++    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
++
++
++def _sec(cfg, name) -> dict:
++    d = cfg.get(name)
++    return d if isinstance(d, dict) else {}
++
++
++def turbulence_model(cfg) -> str:
++    from .models import canonical_name
++    try:
++        return canonical_name(str(_sec(cfg, "physics").get("model") or "laminar"))
++    except ValueError:
++        return "laminar"
++
++
++def reference_velocity(cfg, mesh=None):
++    """U_ref du calcul (même règle que fv2d.solver.choose_reference_velocity) ; sans
++    maillage : à partir des vitesses constantes ; None si un débit ou une formule décide."""
++    ph = _sec(cfg, "physics")
++    if ph.get("reference_velocity") is not None:
++        return _num(ph["reference_velocity"])
++    bcs = _sec(cfg, "boundary")
++    if mesh is not None:
++        from .fv2d.solver import choose_reference_velocity
++        try:
++            return choose_reference_velocity(None, mesh, bcs, bool(ph.get("axisymmetric")))[0]
++        except Exception:                            # noqa: BLE001 — cas incomplet
++            return None
++    inflow, walls = [], []
++    for spec in bcs.values():
++        if not isinstance(spec, dict) or spec.get("type") not in ("inlet", "farfield", "wall"):
++            continue
++        U = spec.get("U")
++        if spec["type"] == "inlet" and ("flow_rate" in spec or U is None):
++            return None
++        if U is None:
++            continue
++        if not all(_num(c) is not None for c in U):
++            return None
++        v = math.sqrt(sum(float(c) ** 2 for c in U))
++        if v > 0.0:
++            (walls if spec["type"] == "wall" else inflow).append(v)
++    found = inflow or walls
++    return max(found) if found else 1.0
++
++
++def viscosity(cfg, mesh=None):
++    """ν (m²/s) : donnée, ou U L / Re ; None si indéterminée."""
++    ph = _sec(cfg, "physics")
++    nu = _num(ph.get("nu"))
++    if nu is not None:
++        return nu if nu > 0 else None
++    Re, U = _num(ph.get("reynolds")), reference_velocity(cfg, mesh)
++    if Re is None or Re <= 0 or U is None:
++        return None
++    return U * float(ph.get("reference_length", 1.0)) / Re
++
++
++@dataclass
++class Body:
++    """Corps vu par l'écoulement : longueur dans le sens de U∞, épaisseur en travers, plus
++    grande dimension (corde, diamètre)."""
++    name: str
++    length: float
++    thickness: float
++    size: float
++    perimeter: float
++    center: tuple
++    kind: str                                        # « profil » ou « non profilé »
++
++
++# épaisseur / longueur à partir de laquelle un corps est traité comme « non profilé »
++# (cylindre 1, plaque en travers ≫ 1, NACA 0012 à 4° : 0.17) : choix du prototype
++BLUFF = 0.5
++
++
++def bodies(cfg, base_dir=".") -> list[Body]:
++    """Dimensions des [[bodies]] (contours illisibles ignorés : signalés par la vérification
++    du cas)."""
++    from .mesh2d.geometry import shape_from_dict
++    a = math.radians(_num(_sec(cfg, "physics").get("angle_of_attack")) or 0.0)
++    out = []
++    for i, spec in enumerate(cfg.get("bodies") or []):
++        try:
++            sh = shape_from_dict(dict(spec), base_dir)
++            P = sh.boundary_curve(n=400)
++        except Exception:                            # noqa: BLE001
++            continue
++        s, t = P @ [math.cos(a), math.sin(a)], P @ [-math.sin(a), math.cos(a)]
++        L, e = float(np.ptp(s)), float(np.ptp(t))
++        size = float(np.linalg.norm(P[:, None] - P[None], axis=2).max())
++        per = float(np.linalg.norm(P - np.roll(P, 1, axis=0), axis=1).sum())
++        out.append(Body(str(spec.get("name", f"corps {i + 1}")), L, e, size, per,
++                        tuple(float(c) for c in 0.5 * (P.min(axis=0) + P.max(axis=0))),
++                        "non profilé" if e >= BLUFF * L else "profil"))
++    return out
++
++
++def expected_boundaries(cfg, base_dir=".") -> list[str] | None:
++    """Noms des frontières AVANT de mailler, déduits de [mesh], [domain], [[bodies]] ; None
++    s'il faut lire ou construire le maillage (fichier importé, préréglage)."""
++    from .mesh2d.builder import _outer
++    from .mesh2d.geometry import shape_from_dict
++    m = _sec(cfg, "mesh")
++    kind = str(m.get("type", "unstructured")).lower()
++    per = {str(p) for pair in m.get("periodic") or [] for p in pair[:2]}
++    if "preset" in m or kind == "file":
++        return None
++    try:
++        if kind in ("rectangle", "box"):
++            nm = _sec(m, "names")
++            sides = ["left", "right", "bottom", "top"] + (["back", "front"] if kind == "box"
++                                                          else [])
++            names = [str(nm.get(s, s)) for s in sides]
++        elif kind == "blocks":
++            names = list(m.get("patches") or {})
++        else:
++            names = []
++            for spec in cfg.get("bodies") or []:
++                names += shape_from_dict(dict(spec), base_dir).patch_names()
++            names += (["farfield"] if kind in ("ogrid", "cgrid") else
++                      _outer(cfg).patch_names())
++    except Exception:                                # noqa: BLE001 — géométrie incomplète
++        return None
++    if m.get("cut_axis"):
++        names.append("axis")
++    e = m.get("extrude")
++    if isinstance(e, dict):
++        z = _sec(e, "names")
++        per |= {str(p) for pair in e.get("periodic") or [] for p in pair[:2]}
++        names += [str(z.get("back", "back")), str(z.get("front", "front"))]
++    return [n for n in dict.fromkeys(names) if n not in per]
++
++
++# --------------------------------------------------------------------------- signatures
++# clés sans effet sur le résultat physique : les changer ne périme pas un calcul
++_NEUTRAL = {("output",), ("sweep",), ("solver", "max_iter"), ("solver", "log_every"),
++            ("solver", "numba"), ("solver", "threads"), ("solver", "backend")}
++
++
++def flatten(cfg, prefix=()) -> dict:
++    out = {}
++    for k, v in cfg.items():
++        p = prefix + (str(k),)
++        if isinstance(v, dict):
++            out.update(flatten(v, p))
++        elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
++            for i, x in enumerate(v):
++                out.update(flatten(x, p + (str(i + 1),)))
++        else:
++            out[p] = v
++    return out
++
++
++def changed_keys(before: dict, after: dict) -> list[str]:
++    """Réglages qui ont changé depuis le calcul (hors clés sans effet physique), en clair."""
++    a, b = flatten(before), flatten(after)
++    out = []
++    for p in dict.fromkeys([*a, *b]):
++        if p[:1] in _NEUTRAL or p[:2] in _NEUTRAL:
++            continue
++        va, vb = a.get(p), b.get(p)
++        if json.dumps(va, default=str) == json.dumps(vb, default=str):
++            continue
++        if _num(va) is not None and _num(va) == _num(vb):           # 1 et 1.0
++            continue
++
++        def t(v):
++            return "—" if v is None else _g(v)
++        out.append(f"[{'.'.join(p[:-1])}] {p[-1]} : {t(va)} → {t(vb)}" if len(p) > 1
++                   else f"{p[0]} : {t(va)} → {t(vb)}")
++    return out
++
++
++# --------------------------------------------------------------------------- frottement
++def cf_plate(re_x: float) -> float:
++    """Frottement local de la plaque plane turbulente, Schultz-Grunow : 0.370 (log₁₀ Re_x)^
++    −2.584 (corrélation déjà utilisée pour valider la plaque plane, README § 6)."""
++    return 0.370 * math.log10(max(re_x, 1e3)) ** -2.584
++
++
++def pipe_lambda(re_d: float) -> float:
++    """Loi de Prandtl (tuyau lisse) : 1/√λ = 2 log₁₀(Re √λ) − 0.8 (README § 6)."""
++    x = 8.0
++    for _ in range(100):
++        x = 2.0 * math.log10(max(re_d, 2300.0) / x) - 0.8
++    return 1.0 / x ** 2
++
++
++# rapport y⁺ max / estimation « plaque plane en x = L » mesuré avec ce code (prototype,
++# 22 décembre 2026) : plaque 1.55 (lois de paroi) et 2.0 ; NACA 0012, Re = 1e6 : 1.8 (α = 0)
++# et 2.5 (α = 4°) ; Re = 1e5 : 3.4 ; cylindre stationnaire, Re = 1e5 (SA) et 1e6 (SST) : 1.72
++# et 1.77. Moyenne (surface) / estimation : 0.89 à 1.12 sur ces 7 calculs
++PEAK = {"plaque": 2.0, "profil": 2.5, "non profilé": 1.75, "établi": 1.0}
++# y⁺ visé en parois résolues (au centre de la 1re maille, niveau normal). Mesuré (prototype,
++# 22 décembre 2026, tuyau turbulent Re_τ = 550, raison 1.1, vitesse débitante rapportée à
++# celle de y⁺ = 0.125) pour y⁺ = 2 / 1 / 0.5 / 0.25 : SA −2.2 / −0.7 / −0.2 / −0.1 % ; SST
++# +4.7 / +4.0 / +2.2 / +0.9 % ; k-ω +4.8 / +3.9 / +2.2 / +0.8 % ; k-ε −15 / −6.5 / −2.3 /
++# −0.7 %. « y⁺ ≈ 1 » ne suffit donc que pour SA
++TARGET = {"sa": 1.0, "ke": 0.25, "kw": 0.25, "sst": 0.25, "sst_gamma": 0.25}
++
++
++@dataclass
++class WallFlow:
++    """Estimation du frottement sur une paroi : u_τ typique, facteur de pointe, source."""
++    kind: str
++    length: float
++    reynolds: float
++    u_tau: float
++    delta: float                                     # épaisseur de couche limite (ou h)
++    source: str
++
++
++def wall_flow(cfg, base_dir=".", mesh=None) -> dict[str, WallFlow] | None:
++    """{paroi : WallFlow} pour les écoulements reconnus (corps en écoulement externe ;
++    rectangle à parois en y : plaque, canal, tuyau) ; None sinon."""
++    U, nu = reference_velocity(cfg, mesh), viscosity(cfg, mesh)
++    if not U or not nu:
++        return None
++    turb = turbulence_model(cfg) != "laminar"
++    m = _sec(cfg, "mesh")
++    kind = str(m.get("type", "unstructured")).lower()
++
++    def external(L, k):
++        Re = U * L / nu
++        if turb:
++            return WallFlow(k, L, Re, U * math.sqrt(cf_plate(Re) / 2.0),
++                            0.37 * L * Re ** -0.2,
++                            "frottement de plaque plane turbulente (Schultz-Grunow) en x = L")
++        return WallFlow(k, L, Re, U * math.sqrt(0.332 / math.sqrt(Re)),
++                        5.0 * L / math.sqrt(Re), "plaque plane laminaire (Blasius)")
++    if kind in ("ogrid", "cgrid", "unstructured", "hybrid"):
++        out = {b.name: external(b.length, b.kind) for b in bodies(cfg, base_dir)}
++        return out or None
++    if kind != "rectangle":
++        return None
++    try:
++        H, Lx = float(m["y1"]) - float(m["y0"]), float(m["x1"]) - float(m["x0"])
++    except (KeyError, TypeError, ValueError):
++        return None
++    if H <= 0 or Lx <= 0:
++        return None
++    walls = rectangle_walls(cfg)
++    if not walls:
++        return None
++    axi = bool(_sec(cfg, "physics").get("axisymmetric"))
++    f = _num((_sec(cfg, "physics").get("body_force") or [0.0])[0]) or 0.0
++    names = {walls[s] for s in walls}
++    if m.get("periodic") and f > 0:                  # établi : bilan de force, exact
++        k = 0.5 if axi or len(walls) == 2 else 1.0
++        ut = math.sqrt(k * f * H)
++        what = "bilan de force exact, u_τ² = " + ("f R / 2 (tuyau)" if axi else "f H / 2 "
++                                                  "(canal)" if len(walls) == 2 else "f H")
++        d = H if axi or len(walls) == 1 else 0.5 * H
++        return {n: WallFlow("établi", H, U * H / nu, ut, d, what) for n in names}
++    other = {"bottom": "top", "top": "bottom"}
++    if len(walls) == 1 and not axi:
++        side = _sec(m, "names").get(other[next(iter(walls))], other[next(iter(walls))])
++        bc = _sec(_sec(cfg, "boundary"), str(side)).get("type")
++        if bc != "symmetry":                         # frontière libre : plaque
++            return {n: external(Lx, "plaque") for n in names}
++    if axi:
++        D, d = 2.0 * H, H
++        lam = pipe_lambda(U * D / nu) if turb else 64.0 / (U * D / nu)
++        ut, src = U * math.sqrt(lam / 8.0), "perte de charge du tuyau lisse (loi de Prandtl)"
++    else:
++        D = H if len(walls) == 2 else 2.0 * H        # hauteur totale du canal
++        d = 0.5 * D
++        cf = 0.073 * (U * D / nu) ** -0.25 if turb else 12.0 / (U * D / nu)
++        ut, src = U * math.sqrt(cf / 2.0), "frottement du canal plan établi (Dean 1978)"
++    return {n: WallFlow("établi", D, U * D / nu, ut, d, src if turb else
++                        "écoulement de Poiseuille établi") for n in names}
++
++
++def rectangle_walls(cfg) -> dict[str, str]:
++    """{côté : nom} des parois fixes en y d'un maillage rectangle (bottom, top)."""
++    nm, bnd = _sec(_sec(cfg, "mesh"), "names"), _sec(cfg, "boundary")
++    out = {}
++    for side in ("bottom", "top"):
++        name = str(nm.get(side, side))
++        if str(_sec(bnd, name).get("type", "")).lower() == "wall":
++            out[side] = name
++    return out
++
++
++def first_heights(cfg, mesh=None) -> dict[str, float]:
++    """{paroi : épaisseur de la 1re maille} : maillage construit si fourni (moyenne, hauteur =
++    2 × distance du centre à la paroi), sinon réglages du cas."""
++    if mesh is not None:
++        ni, out = mesh.n_internal, {}
++        bnd = _sec(cfg, "boundary")
++        for p in mesh.patches:
++            if str(_sec(bnd, p.name).get("type", p.type)).lower() != "wall" or not p.size:
++                continue
++            d = np.asarray(mesh.d_perp_b)[p.start - ni:p.start - ni + p.size]
++            w = np.asarray(mesh.magSf)[p.start:p.start + p.size]
++            out[p.name] = float(2.0 * np.sum(d * w) / np.sum(w))
++        return out
++    m = _sec(cfg, "mesh")
++    kind = str(m.get("type", "unstructured")).lower()
++    names = [str(b.get("name", f"corps {i + 1}")) for i, b in enumerate(cfg.get("bodies") or [])
++             if isinstance(b, dict)]
++    if kind in ("ogrid", "cgrid"):
++        h = _num(m.get("first_height", 1e-3))
++    elif kind == "hybrid":
++        h = _num(_sec(m, "layers").get("first_height", 1e-3))
++    elif kind == "rectangle":
++        from .mesh2d.blocks import grading_distribution
++        try:
++            g = (m.get("grading") or (1.0, 1.0))[1]
++            s = grading_distribution(int(m["ny"]), g) * (float(m["y1"]) - float(m["y0"]))
++        except Exception:                            # noqa: BLE001 — réglage incomplet
++            return {}
++        return {n: float(s[1] - s[0] if side == "bottom" else s[-1] - s[-2])
++                for side, n in rectangle_walls(cfg).items()}
++    else:
++        return {}
++    return {n: h for n in names} if h else {}
++
++
++def expected_yplus(cfg, base_dir=".", mesh=None) -> dict[str, tuple[float, float]]:
++    """{paroi : (y⁺ moyen, y⁺ max) attendus} avec le maillage actuel, AVANT de calculer. y⁺
++    au centre de la 1re maille, comme le solveur ; {} si laminaire ou écoulement non reconnu."""
++    if turbulence_model(cfg) == "laminar":
++        return {}
++    fl, h, nu = wall_flow(cfg, base_dir, mesh), first_heights(cfg, mesh), viscosity(cfg, mesh)
++    if not fl or not h:
++        return {}
++    return {n: (0.5 * h[n] * f.u_tau / nu, 0.5 * h[n] * f.u_tau / nu * PEAK[f.kind])
++            for n, f in fl.items() if n in h}
++
++
++def yplus_verdict(mean: float, ymax: float, treatment: str, model: str = "sa"
++                  ) -> tuple[str, str]:
++    """(état, phrase) pour un y⁺ (mesuré ou attendu) et le traitement de paroi du cas. Seuils :
++    docs/depannage.md § 4 (résolu : y⁺ ≲ 1, sorties d'exemple ≤ 1.8, alerte du solveur à 5) ;
++    README § 8 point 4 et § 6 (lois de paroi : zone tampon 5-30 moins précise) ; modèles
++    autres que SA : mesures de TARGET (y⁺ moyen > 0.5 : écart de 2 à 6 %)."""
++    if treatment == "wall_function":
++        if mean < 5:
++            return WARN, "1re maille dans la sous-couche visqueuse : loi de paroi inutile"
++        if mean < 30:
++            return WARN, "zone tampon (5 à 30) : loi de paroi moins précise"
++        if ymax > 300:
++            return WARN, "au-delà de 300 : hors de la plage prévue (30 à 300)"
++        return OK, "dans la plage des lois de paroi (30 à 300)"
++    if ymax > 5:
++        return ERROR, "frottement et traînée sous-estimés (parois résolues : y⁺ ≲ 1)"
++    if ymax > 2:
++        return WARN, "au-dessus du y⁺ ≲ 1 demandé par les parois résolues"
++    if model != "sa" and mean > 0.55:
++        return WARN, ("suffisant pour SA, pas pour " + _MODEL_FR.get(model, model) + " : à "
++                      "y⁺ = 0.5 / 1, débit d'un tuyau faux de 2 / 4 % (k-ε : 2 / 6 %)")
++    return OK, "parois résolues (y⁺ ≲ 1)"
++
++
++# ---------------------------------------------------------------- maillage réglé par la physique
++@dataclass
++class Item:
++    path: tuple
++    label: str
++    value: object
++    before: object
++    why: str
++    source: str
++
++
++@dataclass
++class Proposal:
++    ok: bool
++    why_not: str = ""
++    level: str = "normal"
++    regime: str = ""
++    context: list = field(default_factory=list)      # [(grandeur, valeur)]
++    items: list = field(default_factory=list)
++    notes: list = field(default_factory=list)
++    yplus_mean: float | None = None
++    yplus_max: float | None = None
++    cells: int | None = None
++
++
++LEVELS = {"grossier": 0.5, "normal": 1.0, "fin": 2.0}
++# rayon du domaine / longueur du corps, et écart de C_d à R → ∞ mesuré (README § 8 points 6b
++# et 7, § 6 « Incertitude de maillage ») ; loi d'extrapolation : ordre mesuré en 1/R
++DOMAINS = {"profil": {"court": 30.0, "recommandé": 100.0, "long": 300.0},
++           "non profilé": {"court": 20.0, "recommandé": 80.0, "long": 160.0}}
++
++
++# mesuré (prototype, 22 décembre 2026) : NACA 2412, α = 3°, Re = 2e6, SA, y⁺ max 0.7 à 0.8 dans
++# les deux cas ; maillage en O proposé (10 240 cellules) : C_d 0.01136, C_l 0.551 ; hybride
++# proposé (12 512) : 0.01700, 0.524 ; taille sur le corps divisée par 2 (18 505) : 0.01447
++HYBRID_AIRFOIL = ("Hybride ou triangles autour d'un profil : le y⁺ est bon, mais pas la traînée. "
++                  "Mesuré sur un NACA 2412 (α = 3°, Re = 2e6, SA) : C_d 0.0170 au lieu de "
++                  "0.0114 en O (+50 %), encore +27 % avec des mailles 2 fois plus petites sur le "
++                  "corps. Pour des efforts sur un seul profil : maillage en O ou en C.")
++
++
++def domain_error(kind: str, ratio: float) -> float:
++    """Écart relatif de C_d dû à un champ lointain placé à `ratio` longueurs, d'après les deux
++    seules mesures du dépôt : NACA 0012 (α = 4°, Re = 1e6) +3.4 % à 30 cordes, ordre 1 ;
++    cylindre Re = 20 +1.57 % à 40 diamètres, ordre 1.25. Transposé aux autres cas : ordre de
++    grandeur, pas une correction."""
++    return (0.034 * (30.0 / ratio) if kind == "profil" else 0.0157 * (40.0 / ratio) ** 1.25)
++
++
++def _round(v: float, n: int = 2) -> float:
++    return float(f"{v:.{n}g}")
++
++
++def _get(cfg, path):
++    d = cfg
++    for p in path:
++        d = d.get(p) if isinstance(d, dict) else None
++    return d
++
++
++def _count(h1: float, total: float, q: float) -> int:
++    """Nombre de couches de raison q, 1re épaisseur h1, pour couvrir `total`."""
++    return math.ceil(math.log(1.0 + (q - 1.0) * total / h1) / math.log(q))
++
++
++def propose_mesh(cfg, level: str = "normal", domain: str = "recommandé", yplus: float | None = None,
++                 base_dir=".", mesh=None, first_height: float | None = None) -> Proposal:
++    """Réglages de maillage déduits de Re, de la longueur des corps et du modèle.
++
++    level : grossier / normal / fin = famille emboîtée de rapport 2 (à domaine égal), pour
++    pouvoir calculer un GCI ; domain : voir DOMAINS ; yplus : visé (défaut 1 au maximum en
++    parois résolues, 50 en moyenne avec lois de paroi) ; first_height : 1re maille du niveau
++    normal imposée (recalage sur un y⁺ mesuré, voir `rescale_first_height`)."""
++    m, ph = _sec(cfg, "mesh"), _sec(cfg, "physics")
++    kind = str(m.get("type", "unstructured")).lower()
++    P = Proposal(False, level=level)
++    if ph.get("compressible"):
++        P.why_not = "Cas compressible : non pris en charge par ce prototype."
++        return P
++    if kind in ("blocks", "file", "box") or "preset" in m:
++        P.why_not = (f"Maillage « {kind} » : les tailles ne sont pas des réglages simples. "
++                     "Seul le y⁺ attendu est contrôlé (nœud Maillage), si l'écoulement est "
++                     "reconnu.")
++        return P
++    if isinstance(ph.get("viscosity"), dict):
++        P.why_not = "Fluide non newtonien : aucune règle de maillage mesurée dans ce dépôt."
++        return P
++    if _num(_sec(cfg, "energy").get("beta")):
++        P.why_not = ("Convection naturelle : la couche limite thermique commande le maillage, "
++                     "pas Re ; aucune règle ici.")
++        return P
++    if ph.get("axisymmetric") and cfg.get("bodies"):
++        P.why_not = ("Corps de révolution : l'effet du domaine et la finesse n'ont été mesurés "
++                     "ici que pour des corps plans (cylindre, profil).")
++        return P
++    U, nu = reference_velocity(cfg, mesh), viscosity(cfg, mesh)
++    if not nu:
++        P.why_not = ("Il faut la viscosité ν ou le nombre de Reynolds, et la vitesse amont "
++                     "(page Physique, page Conditions limites).")
++        return P
++    fl = wall_flow(cfg, base_dir, mesh)
++    if not fl:
++        P.why_not = ("Aucune paroi reconnue : définir le corps, ou la condition « Paroi » des "
++                     "côtés y du rectangle (page Conditions limites).")
++        return P
++    model = turbulence_model(cfg)
++    turb = model != "laminar"
++    wf = turb and _sec(cfg, "solver").get("wall_treatment") == "wall_function"
++    s = LEVELS[level]
++    ref = min(fl.values(), key=lambda f: nu / f.u_tau / PEAK[f.kind])     # paroi la plus exigeante
++    ext = ref.kind in ("profil", "non profilé")
++    P.regime = "laminaire" if not turb else "lois de paroi" if wf else "parois résolues"
++    P.context = [("Vitesse de référence U", _g(U)), ("Viscosité ν", _g(nu)),
++                 ("Longueur L (paroi)", _g(ref.length)), ("Re = U L / ν", _g(ref.reynolds))]
++    if turb:
++        P.context += [("Vitesse de frottement u_τ estimée", _g(ref.u_tau)),
++                      ("Épaisseur visqueuse ν / u_τ", _g(nu / ref.u_tau))]
++    P.context.append(("Épaisseur de couche limite estimée" if ref.kind != "établi"
++                      else "Demi-hauteur ou rayon", _g(ref.delta)))
++
++    def add(path, label, value, why, source):
++        P.items.append(Item(tuple(path), label, value, _get(cfg, path), why, source))
++
++    # --- première maille (niveau normal), puis famille emboîtée de rapport 2
++    q = 1.2 if turb else 1.1
++    peak = PEAK[ref.kind]
++    if wf:
++        target = yplus or 50.0
++        h = 2.0 * target * nu / ref.u_tau
++        dplus = ref.delta * ref.u_tau / nu
++        why = (f"y⁺ moyen visé {_g(target)} au centre de la 1re maille (lois de paroi : 30 à "
++               f"300) : 2 × {_g(target)} × ν / u_τ, u_τ d'après : {ref.source}. Identique aux "
++               "trois niveaux (la 1re maille doit rester dans la zone log).")
++        src = "README § 6 (canal, y⁺ ≈ 50 : débit à −2.3 / +3.5 / −0.5 %), § 8 point 4"
++        if target > 0.2 * dplus:
++            P.notes.append(f"Couche limite trop mince pour une loi de paroi : δ⁺ ≈ "
++                           f"{dplus:.0f}, la loi log ne va que jusqu'à y⁺ ≈ 0.2 δ⁺ = "
++                           f"{0.2 * dplus:.0f} < {_g(target)}. Préférer les parois résolues.")
++    elif turb:
++        target = yplus or TARGET[model]
++        h = 2.0 * target * nu / (ref.u_tau * peak)
++        why = (f"y⁺ max visé {_g(target)} au niveau normal (2.2 fois plus en grossier, 2.1 "
++               f"fois moins en fin) : 2 × y⁺ × ν / u_τ, u_τ d'après : {ref.source}"
++               + (f", divisé par {_g(peak)} (pointe locale de frottement, mesurée entre 1.6 et "
++                  "3.4)" if peak > 1 else "") + ".")
++        if model != "sa" and not yplus:
++            why += (" y⁺ = 1 ne suffit pas avec ce modèle : débit d'un tuyau faux de "
++                    + ("−6.5" if model == "ke" else "+4") + " %, contre moins de 1 % à 0.25.")
++        src = ("docs/depannage.md § 4 (résolu : y⁺ ≲ 1)" if model == "sa" else
++               "mesure du prototype (tuyau, Re_τ = 550) ; README § 8 point 5")
++    else:
++        target, h = None, ref.delta / 50.0
++        why = ("1/50 de l'épaisseur de couche limite laminaire 5 L / √Re (réglage de "
++               "l'exemple cylindre Re = 100).")
++        src = "exemple cylindre_re100_urans ; README § 6"
++    if first_height:
++        h, why = first_height, ("recalée sur le y⁺ mesuré du calcul précédent (y⁺ est "
++                                "proportionnel à la 1re maille).")
++    hn, qs = h, {0.5: q * q, 1.0: q, 2.0: math.sqrt(q)}[s]
++    if not wf:                                       # emboîté : une maille sur deux / en deux
++        h = {0.5: hn * (1.0 + q), 1.0: hn, 2.0: hn / (1.0 + math.sqrt(q))}[s]
++    h = _round(h, 2)
++
++    if ext:
++        fam = "profil" if ref.kind == "profil" else "non profilé"
++        ratio = DOMAINS[fam][domain]
++        Lmax = max(b.size for b in bodies(cfg, base_dir))
++        R = _round(ratio * Lmax, 2)
++        err = domain_error(fam, ratio)
++        dwhy = (f"{_g(ratio)} longueurs de corps : effet du bord sur C_d ≈ +{100 * err:.1f} % "
++                + ("(mesuré sur NACA 0012, α = 4° : +3.4 / +1.1 / +0.3 % à 30 / 100 / 300 "
++                   "cordes)" if fam == "profil" else
++                   "(mesuré sur le cylindre Re = 20 : +3.7 / +1.6 / +0.7 % à 20 / 40 / 80 "
++                   "diamètres)") + ". Ordre de grandeur pour un autre cas.")
++        dsrc = "README § 8 point 6b" if fam == "profil" else "README § 6 (GCI), § 8 point 7"
++        base = 128 if fam == "profil" else 96
++        nwhy = (f"{base} mailles au niveau normal, comme " + (
++            "l'exemple NACA 0012 (C_l : 0.4321 → 0.4324 de 64 à 256 mailles)"
++            if fam == "profil" else "l'exemple cylindre (Re = 20, C_d : +1.3 / +0.3 / +0.07 % de "
++            "la valeur extrapolée avec 48 / 96 / 192 mailles)") + ".")
++        nsrc = "README § 8 point 6" if fam == "profil" else "README § 6 (GCI)"
++        if kind in ("ogrid", "cgrid"):
++            nr = 2 * math.ceil(_count(hn, R, q) / 2)
++            nr = int(nr * s) if not wf else 2 * math.ceil(_count(h, R, qs) / 2)
++            add(("mesh", "first_height"), "Épaisseur de la 1re maille", h, why, src)
++            add(("mesh", "n_radial"), "Mailles dans la direction normale", nr,
++                f"raison géométrique {qs:.2f} de la paroi au champ lointain "
++                f"({'1.22 dans les mesures NACA' if turb else '1.1 en laminaire'}).",
++                "README § 8 point 6b" if turb else "README § 6 (GCI)")
++            add(("mesh", "n_around"), "Mailles autour du corps", int(base * s), nwhy, nsrc)
++            add(("mesh", "farfield_radius"), "Rayon du champ lointain", R, dwhy, dsrc)
++            na = int(base * s)
++            if kind == "cgrid":
++                add(("mesh", "n_wake"), "Mailles le long du sillage", int(32 * s),
++                    "32 au niveau normal (étude O / C du dépôt).", "README § 8 point 6")
++                na += 2 * int(32 * s)
++            P.cells = na * nr
++        else:
++            if kind == "unstructured" and turb:
++                add(("mesh", "type"), "Type de maillage", "hybrid",
++                    "des triangles seuls ne contrôlent pas la 1re maille (traînée 3.6 % plus "
++                    "forte à tailles égales).", "README § 8 point 6")
++                kind = "hybrid"
++            hs = _round(max(f.length for f in fl.values()) * math.pi / 128 / s / (
++                1.0 if fam == "non profilé" else 1.5), 2)
++            th = 1.2 * ref.delta
++            if kind == "hybrid":
++                nl = max(4, _count(h, th, qs))
++                add(("mesh", "layers", "first_height"), "Épaisseur de la 1re couche", h, why,
++                    src)
++                add(("mesh", "layers", "ratio"), "Raison des couches", _round(qs, 3),
++                    "progression géométrique usuelle des couches de paroi (exemples : 1.2 à "
++                    "1.25).", "exemples mesh_cylindre_hybride, mesh_naca_multi")
++                add(("mesh", "layers", "n"), "Nombre de couches", nl,
++                    f"couvre 1.2 fois la couche limite estimée ({_g(ref.delta)}).",
++                    "docs/glossaire.md (couches de paroi)")
++            add(("mesh", "h_surface"), "Taille sur les corps", hs,
++                f"≈ {math.ceil(sum(b.perimeter for b in bodies(cfg, base_dir)) / hs)} mailles "
++                "sur l'ensemble des corps.", nsrc)
++            add(("mesh", "growth"), "Croissance des triangles", _round(0.15 / s ** 0.5, 2),
++                "0.12 à 0.15 dans les exemples hybrides.",
++                "exemples mesh_cylindre_hybride, mesh_naca_multi")
++            add(("mesh", "h_max"), "Taille maximale (loin)", _round(R / 8.0 / s, 2),
++                "un huitième de la distance au bord.", "choix du prototype, non mesuré")
++            bs = bodies(cfg, base_dir)
++            xc = _round(sum(b.center[0] for b in bs) / len(bs), 3)
++            yc = _round(sum(b.center[1] for b in bs) / len(bs), 3)
++            dw = dwhy + (" Même effet vérifié en hybride (cylindre Re = 20 : C_d 2.074 et 2.018 "
++                         "à 20 et 80 diamètres, 2.080 et 2.019 en O).")
++            for k, v, lab in (("x0", xc - R, "Domaine : x min"), ("x1", xc + R, "x max"),
++                              ("y0", yc - R, "y min"), ("y1", yc + R, "y max")):
++                add(("domain", k), lab, _round(v, 3), dw if k == "x0" else "idem.", dsrc)
++            nl = next((i.value for i in P.items if i.path[-1] == "n"), 0)
++            g = next(i.value for i in P.items if i.path[-1] == "growth")
++            per = sum(b.perimeter for b in bs)
++            # quadrilatères : exact à 1 % ; triangles : intégrale de 1 / taille² × 2.5 (rapport
++            # mesuré sur 6 maillages : 1.9 à 3.2)
++            P.cells = int(per / hs * nl + 2.5 * 2 * math.pi / (0.433 * g * g)
++                          * max(math.log(1 + g * R / hs) - 1.0, 1.0))
++            if ref.kind == "profil":
++                P.notes.append(HYBRID_AIRFOIL)
++            if P.cells > 15000:
++                P.notes.append("Au-delà de ~15 000 cellules le mailleur de triangles est lent "
++                               "(README § 8 point 6).")
++    else:
++        H = float(m["y1"]) - float(m["y0"])
++        walls = rectangle_walls(cfg)
++        from .mesh2d.blocks import grading_for_first_cell
++        half = 0.5 * H if len(walls) == 2 else H
++        if turb:
++            n = 2 * math.ceil(_count(hn, half, q) / 2)
++            n = max(4, int(n * s) if not wf else math.ceil(_count(h, half, qs)))
++        else:
++            n = int(32 * s) if len(walls) == 2 else int(64 * s)
++            h = half / n
++            why, src = ("mailles régulières : 64 sur la hauteur au niveau normal (cavité "
++                        "Re = 100 : u min à 1.1 / 0.2 / 0.04 % de la valeur extrapolée avec 32 / "
++                        "64 / 128).", "README § 6 (GCI)")
++        g1 = grading_for_first_cell(n, h / half) if turb else 1.0
++        first, last = "bottom" in walls, "top" in walls
++        gy = ([[0.5, 0.5, _round(g1, 4)], [0.5, 0.5, _round(1 / g1, 4)]] if first and last
++              and g1 > 1 else _round(g1 if first else 1 / g1, 4))
++        ny = 2 * n if len(walls) == 2 else n
++        gx = (m.get("grading") or [1.0, 1.0])[0]
++        add(("mesh", "ny"), "Mailles selon y", ny,
++            f"raison géométrique {qs:.2f} depuis la paroi." if turb else why,
++            "README § 6 (tuyau et canal turbulents)" if turb else src)
++        add(("mesh", "grading"), "Progression x, y", [gx, gy],
++            (f"1re maille {_g(h)} : " + why) if turb else "mailles régulières.", src)
++        nx = int(m.get("nx", 1))
++        nm, bnd = _sec(m, "names"), _sec(cfg, "boundary")
++        if not turb and all(_sec(bnd, str(nm.get(s, s))).get("type") == "wall"
++                            for s in ("left", "right")):              # cavité
++            nx = max(4, round(ny * (float(m["x1"]) - float(m["x0"])) / H))
++            add(("mesh", "nx"), "Mailles selon x", nx, "mailles carrées (cavité).", src)
++        else:
++            P.notes.append("nx (sens de l'écoulement) n'est pas proposé : inchangé, à "
++                           "raffiner dans le même rapport pour un GCI.")
++        P.cells = nx * ny
++    if turb:
++        P.yplus_mean = 0.5 * h * ref.u_tau / nu
++        P.yplus_max = P.yplus_mean * peak
++        if h * qs > ref.delta:
++            P.notes.append("La 1re maille dépasse l'épaisseur de couche limite estimée.")
++    if model == "sst_gamma":
++        P.notes.append("Transition (SST + γ) : ce maillage ne règle que la direction normale ; "
++                       "la direction de l'écoulement demande bien plus de mailles "
++                       "(docs/transition.md).")
++    if wf:
++        P.notes.append("Lois de paroi : les trois niveaux ne sont pas exactement emboîtés "
++                       "(1re maille fixe) ; le GCI est alors indicatif.")
++    if m.get("extrude"):
++        P.notes.append("Extrusion 3D : seul le maillage 2D de base est réglé.")
++    P.ok = True
++    # une proposition que la vérification du cas refuse (couches en collision…) est réduite,
++    # sinon signalée
++    new = apply_proposal(cfg, P)
++    errs = _mesh_errors(new)
++    nl = next((i for i in P.items if i.path == ("mesh", "layers", "n")), None)
++    n0 = nl.value if nl else 0
++    while errs and nl and nl.value > 3 and any("couches" in e for e in errs):
++        nl.value -= 1
++        errs = _mesh_errors(apply_proposal(cfg, P))
++    if nl and nl.value < n0:
++        nl.why = (f"{n0} pour couvrir la couche limite, réduit à {nl.value} : corps ou bord du "
++                  "domaine trop proches.")
++    P.notes += [f"Refusé par la vérification du cas : {e}" for e in errs]
++    P.ok = not errs
++    if errs:
++        P.why_not = "La vérification du cas refuse ces réglages (voir les remarques)."
++    return P
++
++
++def _mesh_errors(cfg) -> list[str]:
++    from .fv2d.validate import check_case
++    try:
++        check_case(copy.deepcopy(cfg), mesh_only=True)
++    except ValueError as exc:
++        return [e for e in str(exc).split("\n") if not e.startswith("Remarque")]
++    return []
++
++
++def apply_proposal(cfg, proposal: Proposal) -> dict:
++    """Nouveau cas avec les valeurs proposées (le cas d'origine n'est pas modifié)."""
++    return apply_values(cfg, {i.path: i.value for i in proposal.items})
++
++
++def apply_values(cfg, values: dict) -> dict:
++    new = copy.deepcopy(cfg)
++    for path, v in values.items():
++        d = new
++        for p in path[:-1]:
++            d = d.setdefault(p, {})
++        if v is None:
++            d.pop(path[-1], None)
++        else:
++            d[path[-1]] = copy.deepcopy(v)
++    return new
++
++
++def rescale_first_height(h: float, measured: float, target: float = 1.0) -> float:
++    """1re maille corrigée par un y⁺ mesuré : y⁺ = (h/2) u_τ / ν, proportionnel à h tant que
++    u_τ ne dépend pas du maillage."""
++    return _round(h * target / measured, 2)
++
++
++# --------------------------------------------------------------------------- diagnostic
++@dataclass
++class Finding:
++    """Un constat : valeur mesurée, raison, action, source ; fix = {chemin : valeur} si
++    l'action est une modification du cas ; go = nœud de l'arbre à ouvrir sinon."""
++    rule: str
++    state: str
++    title: str
++    measured: str
++    why: str = ""
++    action: str = ""
++    source: str = ""
++    fix: dict | None = None
++    fix_label: str = ""
++    go: str | None = None
++
++
++def residuals(history) -> np.ndarray:
++    """Résidu qui décide de l'arrêt (max sur les équations, hors continuité et sondes)."""
++    from .postprocess import is_probe_key
++    keys = [k for k in history[0] if k not in ("iteration", "continuity")
++            and not is_probe_key(k)]
++    return np.array([max(float(h.get(k, 0.0)) for k in keys) for h in history])
++
++
++@dataclass
++class Trend:
++    state: str                                       # « baisse », « lente » ou « plateau »
++    last: float
++    decades_per_100: float
++    remaining: float                                 # itérations jusqu'à tol (inf : jamais)
++
++
++def residual_trend(history, tol: float, slow: float = 5.0) -> Trend | None:
++    """Tendance des résidus sur le dernier tiers du calcul (droite des moindres carrés sur
++    log₁₀ r). remaining : itérations encore nécessaires pour atteindre tol au rythme actuel ;
++    « lente » si elles dépassent `slow` fois celles déjà faites ; « plateau » si la baisse
++    n'est pas plus grande que la dispersion autour de la droite."""
++    if not history or len(history) < 30:
++        return None
++    r = np.log10(np.maximum(residuals(history), 1e-300))
++    n = max(30, len(r) // 3)
++    x, y = np.arange(n, dtype=float), r[-n:]
++    a, b = np.polyfit(x, y, 1)
++    noise = float(np.std(y - (a * x + b)))
++    drop = -a * n
++    left = (b + a * (n - 1) - math.log10(tol)) / -a if a < 0 and tol > 0 else math.inf
++    if drop <= max(2.0 * noise, 0.01):
++        return Trend("plateau", float(10 ** r[-1]), float(100 * a), math.inf)
++    left = max(left, 0.0)
++    return Trend("lente" if left > slow * len(r) else "baisse", float(10 ** r[-1]),
++                 float(100 * a), float(left))
++
++
++def unsteady_suspect(cfg, base_dir=".", mesh=None):
++    """Corps non profilé calculé en stationnaire au-delà de Re ≈ 47 (seuil du cylindre) :
++    (corps, Re fondé sur l'épaisseur), sinon None. docs/depannage.md § 4."""
++    if str(_sec(cfg, "solver").get("mode", "steady")).lower() != "steady":
++        return None
++    if str(_sec(cfg, "mesh").get("type", "")).lower() not in ("ogrid", "cgrid", "hybrid",
++                                                              "unstructured"):
++        return None
++    if _sec(cfg, "physics").get("axisymmetric"):
++        return None                                  # sphère : autre seuil (~ 270-300)
++    U, nu = reference_velocity(cfg, mesh), viscosity(cfg, mesh)
++    if not U or not nu:
++        return None
++    for b in bodies(cfg, base_dir):
++        Re = U * b.thickness / nu
++        if b.kind == "non profilé" and Re > 47:
++            return b, Re
++    return None
++
++
++def domain_ratio(cfg, base_dir="."):
++    """(corps, distance au bord / longueur, « rayon » ou « bord le plus proche ») ou None."""
++    m = _sec(cfg, "mesh")
++    kind = str(m.get("type", "")).lower()
++    bs = bodies(cfg, base_dir)
++    if not bs or _sec(cfg, "physics").get("axisymmetric"):
++        return None                                  # corps de révolution : pas de mesure
++    b = max(bs, key=lambda x: x.size)
++    if kind in ("ogrid", "cgrid"):
++        return b, float(m.get("farfield_radius", 20.0)) / b.size, "rayon"
++    if kind in ("unstructured", "hybrid"):
++        from .mesh2d.builder import _outer
++        try:
++            x0, y0, x1, y1 = _outer(cfg).bbox()
++        except Exception:                            # noqa: BLE001
++            return None
++        d = min(b.center[0] - x0, x1 - b.center[0], b.center[1] - y0, y1 - b.center[1])
++        return b, d / b.size, "bord le plus proche"
++    return None
++
++
++# réglages de finesse : deux calculs qui ne diffèrent que par eux forment une étude de maillage
++_SIZE_KEYS = {"n_around", "n_radial", "n_wake", "first_height", "h_max", "h_surface", "growth",
++              "nx", "ny", "nz", "grading", "layers", "blocks", "refinements"}
++
++
++def study_signature(cfg) -> str:
++    c = copy.deepcopy({k: v for k, v in cfg.items() if k not in ("output", "sweep", "initial")})
++    for k in _SIZE_KEYS:
++        _sec(c, "mesh").pop(k, None)
++    for k in ("max_iter", "log_every", "tol", "monitor_tol", "numba", "threads", "backend"):
++        _sec(c, "solver").pop(k, None)
++    return json.dumps(c, sort_keys=True, default=str)
++
++
++def study_record(cfg, summary) -> dict:
++    """Une ligne de l'étude de maillage : nombre de cellules et efforts d'un calcul."""
++    vals = {}
++    for n, w in summary.items():
++        if isinstance(w, dict) and "Cd" in w:
++            vals.update({f"Cd {n}": w["Cd"], f"Cl {n}": w.get("Cl", 0.0)})
++    ref = max((abs(v) for v in vals.values()), default=0.0)
++    vals = {k: v for k, v in vals.items() if abs(v) > 1e-3 * ref}       # composantes nulles
++    return {"signature": study_signature(cfg), "cells": summary.get("n_cells"),
++            "converged": summary.get("converged"), "values": vals}
++
++
++def mesh_study(records, cfg) -> dict:
++    """{"runs": [...], "gci": {grandeur: résultat de gci.gci}} à partir des calculs de même
++    physique et même domaine (records : study_record), maillages distincts triés du fin au
++    grossier. GCI seulement si 3 maillages convergés, rapport > 1.3 (Celik et al. 2008)."""
++    from .gci import gci
++    sig = study_signature(cfg)
++    by = {r["cells"]: r for r in records if r["signature"] == sig and r["converged"]}
++    runs = [by[n] for n in sorted(by, reverse=True)]
++    out = {"runs": runs, "gci": {}, "why": ""}
++    if len(runs) < 3:
++        return out
++    a, b, c = runs[:3]
++    r = [math.sqrt(a["cells"] / b["cells"]), math.sqrt(b["cells"] / c["cells"])]
++    if min(r) <= 1.3:
++        out["why"] = f"rapports de raffinement {r[0]:.2f} et {r[1]:.2f} : il faut plus de 1.3"
++        return out
++    for k in a["values"]:
++        if k in b["values"] and k in c["values"]:
++            try:
++                out["gci"][k] = gci([x["values"][k] for x in (a, b, c)],
++                                    [x["cells"] for x in (a, b, c)], 2)
++            except ValueError as exc:
++                out["why"] = str(exc)
++    return out
++
++
++def _wall_table(summary) -> dict:
++    return {k: v for k, v in summary.items() if isinstance(v, dict) and "yplus_max" in v}
++
++
++def diagnose(cfg, summary, history=None, base_dir=".", mesh_warnings=(), records=()
++             ) -> list[Finding]:
++    """Constats sur un calcul terminé, du plus grave au moins grave. cfg : cas CALCULÉ (pas le
++    cas en cours d'édition) ; summary : summary.json ; history : résidus par itération ;
++    records : study_record des calculs de la session (étude de maillage)."""
++    out: list[Finding] = []
++    sc, ph = _sec(cfg, "solver"), _sec(cfg, "physics")
++    if ph.get("compressible"):
++        return [Finding("portee", NONE, "Cas compressible",
++                        "aucune règle de ce prototype ne couvre le compressible",
++                        action="lire le résumé et docs/compressible.md",
++                        source="docs/compressible.md")]
++    steady = summary.get("mode") == "steady"
++    # 1. convergence
++    if steady:
++        out.append(_convergence(sc, summary, history))
++    # 2. y⁺ mesuré
++    if turbulence_model(cfg) != "laminar":
++        for name, w in _wall_table(summary).items():
++            out.append(_yplus(cfg, name, w))
++    # 3. écoulement probablement instationnaire
++    sus = unsteady_suspect(cfg, base_dir) if steady else None
++    if sus:
++        b, Re = sus
++        U, D = summary.get("reference_velocity") or 1.0, b.thickness
++        out.append(Finding(
++            "instationnaire", ERROR, "Écoulement probablement instationnaire",
++            f"calcul stationnaire, « {b.name} » non profilé, Re = {Re:.3g} (épaisseur) > 47",
++            "Derrière un corps non profilé, des tourbillons se détachent au-delà de Re ≈ 47 "
++            "(cylindre). Le calcul stationnaire peut converger sur la solution symétrique : "
++            "mesuré à Re = 100, C_d 1.104 au lieu de 1.33 à 1.35 (17 % trop bas), sans aucun "
++            "signal.",
++            "passer en instationnaire (Δt = 0.05 D/U, durée 200 D/U, comme l'exemple "
++            "cylindre_re100_urans)", "docs/depannage.md § 4",
++            fix={("solver", "mode"): "transient", ("solver", "dt"): _round(0.05 * D / U, 3),
++                 ("solver", "t_end"): _round(200.0 * D / U, 3),
++                 ("initial", "perturbation"): 0.3},
++            fix_label="Passer en instationnaire", go="etude.type"))
++    # 4. domaine
++    dom = domain_ratio(cfg, base_dir)
++    if dom:
++        out.append(_domain(cfg, *dom))
++    # 5. schéma d'ordre 1
++    if str(sc.get("convection_U", "linearUpwind")) == "upwind":
++        out.append(Finding(
++            "upwind", WARN, "Convection d'ordre 1 (upwind)", "convection_U = upwind",
++            "Sert à passer le démarrage, pas à donner le résultat final : C_l 12 % plus bas "
++            "qu'en linearUpwind sur le profil à volet.",
++            "repasser en linearUpwind et continuer le calcul", "docs/depannage.md § 2",
++            fix={("solver", "convection_U"): "linearUpwind"}, fix_label="Mettre linearUpwind",
++            go="etude"))
++    # 6. grande incidence
++    inc = _incidence(cfg)
++    if steady and inc is not None and abs(inc) > 14:
++        out.append(Finding(
++            "decrochage", WARN, "Incidence au-delà du domaine vérifié", f"α = {_g(inc)}°",
++            "Le décrochage n'est ni validé ni fiable en RANS stationnaire ; polaire vérifiée "
++            "jusqu'à 14° seulement.", "ne pas utiliser C_l max sans données d'essai",
++            "README § 8 point 10"))
++    # 7. qualité du maillage
++    tri = str(_sec(cfg, "mesh").get("type")).lower() in ("hybrid", "unstructured")
++    for w in mesh_warnings:
++        out.append(Finding("qualite", WARN, "Qualité du maillage", w,
++                           "Seuils usuels d'OpenFOAM : précision et convergence dégradées.",
++                           "affiner là où la géométrie est fine (h_surface), réduire growth"
++                           if tri else "surveiller la convergence ; pas de remède mesuré ici "
++                           "(l'exemple NACA 0012 en O est à 76° et converge)",
++                           "docs/depannage.md § 2", go="maillage"))
++    if tri and any(b.kind == "profil" for b in bodies(cfg, base_dir)):
++        out.append(Finding("hybride", WARN, "Traînée peu fiable (maillage hybride, profil)",
++                           f"maillage {_MESH_FR[_sec(cfg, 'mesh')['type'].lower()]} autour d'un "
++                           "profil", HYBRID_AIRFOIL, "comparer à un maillage en O ou en C",
++                           "mesure du prototype ; README § 8 point 6", go="maillage"))
++    # 8. avertissements du solveur (y⁺ : déjà traité ci-dessus)
++    for w in summary.get("warnings") or []:
++        if not w.startswith("y⁺ max"):
++            out.append(Finding("solveur", WARN, "Avertissement du solveur", w,
++                               source="summary.json"))
++    # 9. étude de maillage
++    if steady:
++        out.append(_study(cfg, summary, records))
++    else:
++        out.append(Finding(
++            "transitoire", NONE, "Calcul instationnaire", f"t = {_g(summary.get('time'))}, "
++            f"{_g(summary.get('steps', 0))} pas",
++            "Pas de règle dans ce prototype pour le pas de temps ni pour la durée du régime "
++            "établi.", "refaire avec Δt / 2 et comparer", "README § 5.1"))
++    return sorted(out, key=lambda f: -_RANK[f.state])
++
++
++def _incidence(cfg):
++    vals = [_num(b.get("incidence")) for b in cfg.get("bodies") or []
++            if isinstance(b, dict) and b.get("type") == "naca"]
++    a = _num(_sec(cfg, "physics").get("angle_of_attack")) or 0.0
++    return max(((v or 0.0) + a for v in vals), key=abs, default=None)
++
++
++def _convergence(sc, summary, history) -> Finding:
++    tol = float(sc.get("tol", 1e-5))
++    it = summary.get("iterations")
++    tr = residual_trend(history, tol) if history else None
++    last = float(residuals(history)[-1]) if history else None
++    if summary.get("converged"):
++        mt = _num(sc.get("monitor_tol"))
++        if last is not None and last >= tol and mt:
++            return Finding(
++                "convergence", OK if mt <= 3e-4 else WARN, "Convergé (efforts stabilisés)",
++                f"{_g(it)} itérations, résidu {last:.1e} (tol = {tol:.0e} non atteinte), efforts "
++                f"stables à {mt:.0e}",
++                f"Arrêt sur monitor_tol : l'erreur restante mesurée va jusqu'à 2.8 fois ce seuil, "
++                f"soit ≤ {2.8 * mt:.1e} (relatif).",
++                "" if mt <= 3e-4 else "monitor_tol = 3e-4 au plus pour 0.1 % sur les efforts",
++                "docs/depannage.md § 3")
++        return Finding("convergence", OK, "Convergé",
++                       f"{_g(it)} itérations"
++                       + (f", résidu {last:.1e} < tol = {tol:.0e}" if last is not None else ""),
++                       "Résidus sous tol et efforts stables à 1e-4 près sur 100 itérations "
++                       "(forces_check).", "", "docs/depannage.md § 3")
++    head = f"{_g(it)} itérations, " + (f"résidu {last:.1e} pour tol = {tol:.0e}"
++                                       if last is not None else "max_iter atteint")
++    if last is not None and last < tol:
++        return Finding("convergence", WARN, "Non convergé : efforts encore en variation", head,
++                       "Résidus sous tol, mais les efforts bougeaient encore de plus de 1e-4 "
++                       "sur 100 itérations.", "augmenter max_iter et continuer le calcul",
++                       "docs/depannage.md § 3", go="calcul")
++    if tr is None:
++        return Finding("convergence", ERROR, "Non convergé", head, "",
++                       "augmenter max_iter et continuer le calcul", "docs/depannage.md § 3",
++                       go="calcul")
++    if tr.state == "plateau":
++        return Finding(
++            "convergence", ERROR, "Non convergé : les résidus ne baissent plus", head
++            + f" ; pente {tr.decades_per_100:+.2f} décade / 100 itérations sur le dernier tiers",
++            "Plateau ou oscillation : l'écoulement réel est peut-être instationnaire, ou le "
++            "maillage / les relaxations bloquent la convergence.",
++            "essayer mode = transient ; sinon vérifier la qualité du maillage",
++            "docs/depannage.md § 3", go="etude.type")
++    n = 100 * math.ceil(tr.remaining / 100)
++    txt = f" ; −{abs(tr.decades_per_100):.2f} décade / 100 itérations"
++    if tr.state == "baisse":
++        return Finding("convergence", ERROR, "Non convergé : les résidus baissent encore",
++                       head + txt, "Arrêté trop tôt (max_iter) : les efforts ne sont pas "
++                       "ceux de la solution convergée.",
++                       f"continuer le calcul : ≈ {_g(n)} itérations de plus au rythme actuel "
++                       "(extrapolation)", "docs/depannage.md § 3",
++                       fix={("solver", "max_iter"): max(n, 100)},
++                       fix_label=f"max_iter = {_g(max(n, 100))}, puis Continuer", go="calcul")
++    return Finding("convergence", ERROR, "Non convergé : baisse très lente", head + txt,
++                   f"Au rythme actuel il faudrait ≈ {_g(n)} itérations de plus.",
++                   "essayer l'algorithme couplé (2 à 27 fois moins de temps sur les exemples, "
++                   "sauf transition et convection naturelle)", "docs/depannage.md § 3",
++                   fix={("solver", "algorithm"): "coupled"}, fix_label="Algorithme couplé",
++                   go="etude")
++
++
++def _yplus(cfg, name, w) -> Finding:
++    treat = _sec(cfg, "solver").get("wall_treatment", "resolved")
++    ymax, mean = float(w["yplus_max"]), float(w["yplus_mean"])
++    model = turbulence_model(cfg)
++    state, why = yplus_verdict(mean, ymax, treat, model)
++    f = Finding("yplus", state, f"y⁺ sur « {name} »" + ("" if state == OK else " hors plage"),
++                f"y⁺ max {ymax:.3g}, moyen {mean:.3g} ; traitement "
++                + ("résolu" if treat != "wall_function" else "par lois de paroi"),
++                why[:1].upper() + why[1:] + ".", "", "docs/depannage.md § 4", go="maillage")
++    if state == ERROR:
++        f.why += " Mesuré sur la plaque plane à y⁺ ≈ 50 : C_d 0.00144 au lieu de 0.00552."
++    if state == OK:
++        return f
++    m = _sec(cfg, "mesh")
++    path = {"ogrid": ("mesh", "first_height"), "cgrid": ("mesh", "first_height"),
++            "hybrid": ("mesh", "layers", "first_height")}.get(str(m.get("type")).lower())
++    h = _num(_get(cfg, path)) if path else None
++    if h:
++        wf = treat == "wall_function"
++        new = rescale_first_height(h, mean if wf else ymax, 50.0 if wf else TARGET[model])
++        f.action = (f"1re maille {_g(h)} → {_g(new)} (y⁺ est proportionnel à son épaisseur), "
++                    "puis revoir le nombre de couches (Maillage › Proposition)")
++        f.fix, f.fix_label = {path: new}, f"1re maille = {_g(new)}"
++    else:
++        f.action = ("affiner la 1re maille (grading des blocs)" if treat != "wall_function"
++                    else "épaissir ou affiner la 1re maille pour rester entre 30 et 300")
++        if state == ERROR and turbulence_model(cfg) in ("sa", "kw", "sst") and mean >= 30:
++            f.action += ", ou passer en lois de paroi (y⁺ moyen dans leur plage)"
++            f.fix = {("solver", "wall_treatment"): "wall_function"}
++            f.fix_label = "Passer en lois de paroi"
++    return f
++
++
++def _domain(cfg, b: Body, ratio, what) -> Finding:
++    err = domain_error(b.kind, ratio)
++    good = err <= 0.015                              # seuil : choix du prototype
++    ref = ("NACA 0012, α = 4°, Re = 1e6 : C_d +3.4 % et C_l −1.4 % à 30 cordes" if
++           b.kind == "profil" else "cylindre Re = 20 : C_d +3.7 / +1.6 / +0.7 % à 20 / 40 / "
++           "80 diamètres")
++    f = Finding("domaine", OK if good else WARN,
++                "Taille du domaine" + ("" if good else " insuffisante"),
++                f"{what} à {ratio:.3g} longueurs de « {b.name} » : écart attendu sur C_d "
++                f"≈ +{100 * err:.1f} %",
++                f"Ordre de grandeur transposé de la mesure {ref}.",
++                "", "README § 8 point 6b" if b.kind == "profil" else "README § 6 (GCI)",
++                go="maillage.proposition")
++    if not good:
++        want = DOMAINS[b.kind]["recommandé"]
++        f.action = (f"éloigner le bord à {want:g} longueurs ; quelques couches radiales de plus "
++                    "suffisent (Maillage › Proposition)")
++    return f
++
++
++def _study(cfg, summary, records) -> Finding:
++    st = mesh_study(records, cfg)
++    runs = st["runs"]
++    if st["gci"]:
++        formal = 1 if _sec(cfg, "solver").get("convection_U") == "upwind" else 2
++
++        def bounded(g):         # ordre apparent au-dessus du schéma : GCI brut optimiste
++            return max(g["gci_fine"], 1.25 * g["e_a"] / (g["r21"] ** formal - 1.0)
++                       if g["p"] > formal + 0.5 else 0.0)
++        k, g = max(st["gci"].items(), key=lambda kv: bounded(kv[1]))
++        u, high = 100 * bounded(g), g["p"] > formal + 0.5
++        cells = " / ".join(_g(r["cells"]) for r in runs[:3])
++        vals = " / ".join(f"{r['values'][k]:.5g}" for r in runs[:3])
++        state = OK if u <= 2.0 and not g["oscillating"] and not high else WARN
++        why = ("Incertitude due au maillage seulement (pas au domaine, ni au modèle), sur la "
++               "grandeur la moins convergée.")
++        if high:
++            why = (f"Ordre apparent au-dessus de l'ordre {formal} du schéma : le maillage "
++                   f"grossier est trop loin de la convergence. GCI calculé avec l'ordre "
++                   f"{formal} (le GCI brut, {100 * g['gci_fine']:.2g} %, est optimiste).")
++        elif g["oscillating"]:
++            why = "Convergence oscillante : ordre apparent à prendre avec prudence."
++        return Finding(
++            "gci", state, "Indépendance au maillage chiffrée",
++            f"{k} = {vals} ({cells} cellules) ; GCI {u:.2g} %, ordre apparent "
++            f"{g['p']:.2f}, extrapolé {g['phi_ext']:.5g}", why,
++            "" if state == OK else "ajouter un maillage deux fois plus fin et relire le GCI des "
++            "trois plus fins", "README § 6 (GCI)")
++    n = len(runs)
++    m = (f"{n} maillage{'s' if n > 1 else ''} convergé{'s' if n > 1 else ''} avec cette physique "
++         "et ce domaine")
++    if n >= 2:
++        k = next(iter(runs[0]["values"]), None)
++        if k and k in runs[1]["values"]:
++            a, b = runs[0]["values"][k], runs[1]["values"][k]
++            m += f" ; {k} : {b:.5g} → {a:.5g} ({100 * (a - b) / a:+.2g} %)"
++    return Finding("gci", WARN, "Indépendance au maillage non vérifiée", m,
++                   st["why"] or "Un résultat « convergé » (résidus) peut encore dépendre du "
++                   "maillage ; il faut 3 maillages pour chiffrer l'incertitude (GCI).",
++                   "calculer les niveaux grossier, normal et fin (même domaine)",
++                   "docs/depannage.md § 4", go="maillage.proposition")
++
++
++def verdict(findings) -> tuple[str, str]:
++    """(état, phrase) d'ensemble."""
++    n = {s: sum(f.state == s for f in findings) for s in (ERROR, WARN)}
++    if n[ERROR]:
++        return ERROR, (f"Résultat à ne pas utiliser en l'état : {n[ERROR]} point"
++                       f"{'s' if n[ERROR] > 1 else ''} bloquant{'s' if n[ERROR] > 1 else ''}, "
++                       f"{n[WARN]} à vérifier.")
++    if n[WARN]:
++        return WARN, f"Résultat à confirmer : {n[WARN]} point{'s' if n[WARN] > 1 else ''} à vérifier."
++    return OK, ("Aucun des contrôles de cet outil ne signale de problème (ils ne remplacent pas "
++                "une comparaison à une référence).")
++
++
++# --------------------------------------------------------------------------- arbre du modèle
++_MISSING = re.compile(r"manquant|\bdonner\b|vide : il faut|exactement un")
++_TAG = re.compile(r"^(?:Section )?\[{1,2}([^\]]+)\]{1,2}(?: n° (\d+),?)?\s*([\w]*)")
++_MODEL_KEYS = {"model", "model_options", "wall_treatment"}
++_BC_FR = {"wall": "paroi", "inlet": "entrée", "outlet": "sortie", "symmetry": "symétrie",
++          "farfield": "champ lointain", "axis": "axe", "pressure_inlet": "entrée (p totale)",
++          "slip_wall": "paroi glissante", "supersonic_inlet": "entrée supersonique",
++          "supersonic_outlet": "sortie supersonique"}
++_MODEL_FR = {"laminar": "laminaire", "sa": "Spalart-Allmaras", "ke": "k-ε", "kw": "k-ω",
++             "sst": "k-ω SST", "sst_gamma": "SST + transition γ"}
++_MESH_FR = {"rectangle": "rectangle", "ogrid": "en O", "cgrid": "en C",
++            "unstructured": "triangles", "hybrid": "hybride", "file": "importé",
++            "blocks": "multi-blocs", "box": "pavé 3D"}
++
++
++def route(message: str) -> tuple[str, tuple | None]:
++    """(nœud, chemin de la clé) concernés par un message de validate.check_case, d'après son
++    préfixe « [section] clé »."""
++    m = _TAG.match(message)
++    if not m:
++        if message.startswith("Maillage"):
++            return "maillage", ("mesh", "type")
++        if message.startswith("Rectangle") or message.startswith("Géométrie"):
++            return "geometrie", None
++        return "cas", None
++    sec, _, key = m.group(1), m.group(2), m.group(3)
++    top = sec.split(".")[0]
++    path = tuple(sec.split(".")) + ((key,) if key else ())
++    path = path if len(path) > 1 else None           # section sans clé : champ par défaut
++    if top == "boundary":
++        name = sec[len("boundary."):]
++        if not key and "la vitesse" in message:
++            key = "U"
++        return (f"cl.{name}", ("boundary", name) + ((key,) if key else ())) if name else (
++            "cl", None)
++    if top in ("domain", "bodies"):
++        return "geometrie", path
++    if top == "mesh":
++        return "maillage", path
++    if top == "physics":
++        return ("modele" if key in _MODEL_KEYS else "fluide"), path
++    if top == "solver":
++        return ("modele" if key in _MODEL_KEYS else "etude.type" if key in (
++            "mode", "dt", "t_end") else "etude.numerique"), path
++    if top in ("turbulence",):
++        return "modele", path
++    if top in ("energy",):
++        return "thermique", path
++    if top == "output":
++        return "etude.sorties", path
++    if top in ("flow", "initial", "scalars", "porous", "actuator_disk"):
++        return {"flow": "fluide", "initial": "initial"}.get(top, "options"), path
++    return "cas", None
++
++
++def case_messages(cfg) -> dict[str, list[tuple[str, str, tuple | None]]]:
++    """{nœud : [(état, message, chemin)]} d'après validate.check_case (seule source)."""
++    from .fv2d.validate import check_case
++    out: dict[str, list] = {}
++
++    def put(state, msg):
++        key, path = route(msg)
++        out.setdefault(key, []).append((state, msg, path))
++    try:
++        for w in check_case(copy.deepcopy(cfg)):
++            put(WARN, w)
++    except ValueError as exc:
++        for e in str(exc).split("\n"):
++            if e.startswith("Remarque : "):
++                put(WARN, e.removeprefix("Remarque : "))
++            elif e.strip():
++                put(TODO if _MISSING.search(e) else ERROR, e)
++    return out
++
++
++def _bc_value(spec) -> str:
++    t = str(spec.get("type", "?")).lower()
++    s = _BC_FR.get(t, t)
++    if t in ("inlet", "farfield") and "flow_rate" not in spec and spec.get("U") is not None:
++        s += f", U = {_g(spec['U'])}"
++    elif "flow_rate" in spec:
++        s += f", Q = {_g(spec['flow_rate'])}"
++    elif t == "wall" and any(c not in (0, 0.0) for c in spec.get("U") or []):
++        s += f" mobile, U = {_g(spec['U'])}"
++    elif t == "outlet":
++        s += f", p = {_g(spec.get('p', 0.0))}"
++    if "T" in spec:
++        s += f", T = {_g(spec['T'])}"
++    return s
++
++
++def case_tree(cfg, base_dir=".", mesh=None, mesh_stale=False, guessed=(), run_cfg=None,
++              summary=None, findings=None, failure: str = "", mesh_checks=None) -> Node:
++    """Arbre du modèle avec l'état de chaque nœud.
++
++    mesh : maillage affiché (None : pas encore fait) ; mesh_stale : ses réglages ont changé ;
++    guessed : frontières dont la condition a été supposée d'après leur nom ; run_cfg, summary :
++    cas et résumé du dernier calcul ; findings : `diagnose` de ce calcul ; failure : message
++    du dernier calcul s'il a échoué ; mesh_checks : mesh.check() déjà calculé."""
++    msgs = case_messages(cfg)
++    ph, m, sc = _sec(cfg, "physics"), _sec(cfg, "mesh"), _sec(cfg, "solver")
++    comp = bool(ph.get("compressible"))
++    kind = str(m.get("type", "unstructured")).lower()
++    good_mesh = mesh if not mesh_stale else None
++
++    def node(key, label, value="", page="", path=None, state=OK, children=(), extra=()):
++        mine = msgs.pop(key, []) + list(extra)
++        n = Node(key, label, value, worst([state] + [s for s, _, _ in mine]
++                                          + [c.state for c in children]),
++                 [(s, t) for s, t, _ in mine], page, path, list(children))
++        hit = next((p for s, _, p in sorted(mine, key=lambda x: -_RANK[x[0]]) if p), None)
++        if hit:
++            n.path = hit
++        return n
++    # --- géométrie
++    bs = cfg.get("bodies") or []
++    if kind in ("ogrid", "cgrid", "unstructured", "hybrid"):
++        geo = ", ".join(str(b.get("name", b.get("type", "?"))) for b in bs
++                        if isinstance(b, dict)) or "aucun corps"
++        extra = [] if bs or "geometrie" in msgs else [
++            (TODO, "Aucun corps défini (page Maillage, « Objets »).", ("bodies",))]
++    elif kind in ("rectangle", "box"):
++        a = [m.get(k) for k in ("x0", "x1", "y0", "y1")]
++        geo = (f"{_g(a[1] - a[0])} × {_g(a[3] - a[2])}" if all(_num(v) is not None for v in a)
++               else "à définir")
++        extra = []
++    else:
++        geo, extra = {"file": str(m.get("path") or "fichier à choisir"),
++                      "blocks": f"{len(m.get('blocks') or [])} blocs"}.get(kind, ""), []
++    n_geo = node("geometrie", "Géométrie", geo, "maillage",
++                 ("bodies",) if bs else ("mesh", "x0"), extra=extra)
++    # --- maillage
++    extra, val = [], _MESH_FR.get(kind, kind)
++    state = OK
++    if mesh is None:
++        extra.append((NONE, "Pas encore généré (le calcul maillera tout seul).", None))
++        state = NONE
++    elif mesh_stale:
++        extra.append((STALE, "Réglages modifiés depuis le maillage affiché : à régénérer.",
++                      None))
++    else:
++        val += f", {_g(int(mesh.n_cells))} cellules"
++        extra += [(WARN, f"{w} (seuil usuel : précision et convergence dégradées).", None)
++                  for w in (mesh.check() if mesh_checks is None else mesh_checks)]
++    treat = sc.get("wall_treatment", "resolved")
++    if not comp:
++        for w, (mean, ymax) in expected_yplus(cfg, base_dir, good_mesh).items():
++            st, why = yplus_verdict(mean, ymax, treat, turbulence_model(cfg))
++            if st != OK:
++                extra.append((WARN, f"y⁺ attendu sur « {w} » : ≈ {g2(mean)} en moyenne, ≈ "
++                              f"{g2(ymax)} au maximum : {why}. Voir « Proposition ».",
++                              ("mesh", "first_height")))
++    # outil, pas une étape : jamais d'état (rien n'oblige à suivre la proposition)
++    prop = Node("maillage.proposition", "Proposition", "y⁺, couches, domaine",
++                NONE, [], "proposition")
++    n_mesh = node("maillage", "Maillage", val, "maillage", ("mesh", "type"), state, [prop],
++                  extra)
++    # --- physique
++    if comp:
++        fl = _sec(cfg, "flow")
++        n_fluid = node("fluide", "Écoulement amont", f"compressible, Mach {_g(fl.get('mach', '?'))}",
++                       "toml")
++    else:
++        U, nu = reference_velocity(cfg, good_mesh), viscosity(cfg, good_mesh)
++        L = _num(ph.get("reference_length", 1.0)) or 1.0
++        law = _sec(ph, "viscosity").get("model")
++        val = (f"Re = {_g(float(f'{U * L / nu:.4g}'))}" if U and nu else
++               "Re inconnu avant maillage" if nu or ph.get("reynolds") else
++               "" if law else "ν ou Re à donner")
++        if law:
++            val = f"{val}, {law}".lstrip(", ")
++        n_fluid = node("fluide", "Fluide et échelles", val, "physique",
++                       ("physics", "reynolds" if "reynolds" in ph else "nu"),
++                       TODO if val == "ν ou Re à donner" else OK)
++    model = turbulence_model(cfg)
++    val = _MODEL_FR.get(model, model) + ("" if model == "laminar" else ", lois de paroi" if
++                                         treat == "wall_function" else ", parois résolues")
++    kids = [n_fluid, node("modele", "Turbulence", val, "physique",
++                          ("physics", "model"))]
++    if not comp:
++        on = "energy" in cfg
++        kids.append(node("thermique", "Thermique", "température résolue" if on else
++                         "non résolue", "physique", ("energy", "Pr"), OK if on else NONE))
++    opts = [n for k, n in (("scalars", "scalaires"), ("porous", "zones poreuses"),
++                           ("actuator_disk", "disques")) if cfg.get(k)]
++    if opts or "options" in msgs:
++        kids.append(node("options", "Options", ", ".join(opts), "physique"))
++    ini = _sec(cfg, "initial")
++    kids.append(node("initial", "État initial", "reprise d'un calcul" if ini.get("restart")
++                     else f"U = {_g(ini.get('U', [0.0, 0.0]))}" if not comp else "amont",
++                     "physique", ("initial", "U")))
++    n_phys = Node("physique", "Physique", "", worst(k.state for k in kids), [], "physique",
++                  None, kids)
++    # --- conditions limites
++    bnd = _sec(cfg, "boundary")
++    if good_mesh is not None:
++        per = {p for pair in good_mesh.periodic_pairs for p in pair[:2]}
++        names = [n for n, _, _ in good_mesh.all_boundary_patches() if n not in per]
++    else:
++        names = expected_boundaries(cfg, base_dir)
++    kids = []
++    for n in dict.fromkeys([*(names if names is not None else bnd), *bnd]):
++        spec, extra, st = bnd.get(n), [], OK
++        if not isinstance(spec, dict):
++            extra.append((TODO, f"Condition à choisir pour la frontière « {n} ».",
++                          ("boundary", n, "type")))
++            spec = {}
++        elif names is not None and n not in names:
++            extra.append((WARN, f"Aucune frontière « {n} » dans ce maillage : condition ignorée "
++                          "par le calcul.", ("boundary", n)))
++        elif n in guessed:
++            extra.append((WARN, "Condition supposée d'après le nom de la frontière : à "
++                          "confirmer.", ("boundary", n, "type")))
++        kids.append(node(f"cl.{n}", n, _bc_value(spec) if spec.get("type") else "à définir",
++                         "conditions", ("boundary", n), st, (), extra))
++    extra = [] if kids else [(TODO, "Aucune frontière connue : définir la géométrie ou générer "
++                              "le maillage.", None)]
++    n_cl = node("cl", "Conditions limites", "", "conditions", None,
++                worst(k.state for k in kids) if kids else TODO, kids, extra)
++    # --- étude
++    steady = str(sc.get("mode", "steady")).lower() == "steady"
++    extra = []
++    sus = unsteady_suspect(cfg, base_dir, good_mesh) if not comp else None
++    if sus:
++        extra.append((WARN, f"« {sus[0].name} » est non profilé et Re = {sus[1]:.3g} > 47 : "
++                      "l'écoulement réel est probablement instationnaire (C_d 17 % trop bas "
++                      "en stationnaire à Re = 100, docs/depannage.md § 4).", ("solver", "mode")))
++    kids = [node("etude.type", "Régime", "stationnaire" if steady else
++                 f"instationnaire, t final = {_g(sc.get('t_end', '?'))}", "numerique",
++                 ("solver", "mode"), extra=extra),
++            node("etude.numerique", "Schémas et arrêt",
++                 (f"tol {_num(sc.get('tol', 1e-5)) or 0:.0e}, ≤ {_g(sc.get('max_iter', 3000))} "
++                  "it.") if steady else f"Δt = {_g(sc.get('dt', '?'))}", "numerique",
++                 ("solver", "tol" if steady else "dt")),
++            node("etude.sorties", "Sorties", str(_sec(cfg, "output").get("directory", "")),
++                 "numerique", ("output", "directory"))]
++    n_study = Node("etude", "Étude", "", worst(k.state for k in kids), [], "numerique", None,
++                   kids)
++    # --- résultats
++    stale = changed_keys(run_cfg, cfg) if summary is not None and run_cfg is not None else []
++    if failure:
++        n_calc = Node("calcul", "Calcul", "échec du dernier calcul", ERROR,
++                      [(ERROR, failure)], "calcul")
++    elif summary is None:
++        n_calc = Node("calcul", "Calcul", "pas encore lancé", NONE, [], "calcul")
++    elif stale:
++        more = [f"… et {len(stale) - 6} autres"] if len(stale) > 6 else []
++        n_calc = Node("calcul", "Calcul", "à relancer", STALE,
++                      [(STALE, "Réglages modifiés depuis le calcul : " + " ; ".join(
++                          stale[:6] + more) + ".")], "calcul")
++    else:
++        c = summary.get("converged")
++        n_calc = Node("calcul", "Calcul", "convergé" if c else "non convergé" if c is False
++                      else "terminé", ERROR if c is False else OK, [], "calcul")
++    if summary is None:
++        n_res = Node("resultats", "Résultats", "", NONE, [], "resultats")
++    else:
++        st, phrase = verdict(findings or [])
++        kids = [Node("resultats.diagnostic", "Diagnostic",
++                     "du calcul précédent" if stale else
++                     {ERROR: "ne pas utiliser", WARN: "à confirmer", OK: "rien à signaler"}[st],
++                     STALE if stale else st,
++                     [] if stale else [(st, phrase)] + [(f.state, f"{f.title}" + (f" — {f.action}" if f.action
++                                                                 else ""))
++                                       for f in findings or [] if f.state in (ERROR, WARN)],
++                     "diagnostic"),
++                Node("resultats.champs", "Champs et efforts", "", STALE if stale else OK, [],
++                     "resultats")]
++        n_res = Node("resultats", "Résultats", "périmés" if stale else "",
++                     STALE if stale else st, [], "resultats", None, kids)
++    root = Node("cas", "Cas", "", OK, [], "", None,
++                [n_geo, n_mesh, n_phys, n_cl, n_study, n_calc, n_res])
++    # messages sans nœud reconnu : jamais perdus
++    for left in msgs.values():
++        root.messages += [(s, t) for s, t, _ in left]
++    root.state = worst([c.state for c in root.children] + [s for s, _ in root.messages])
++    return root
++
++
++def next_step(root: Node) -> tuple[Node, str]:
++    """Première chose à faire, dans l'ordre de l'arbre."""
++    def deepest(n):
++        """Feuille la plus à gauche qui porte l'état du nœud."""
++        c = next((c for c in n.children if c.state == n.state), None)
++        return deepest(c) if c is not None and not n.messages else n
++    for s in (ERROR, TODO):
++        for n in root.children[:5]:                  # avant le calcul
++            if n.state == s:
++                d = deepest(n)
++                return d, next((t for st, t in d.messages if st == s), d.label)
++    calc = root.find("calcul")
++    if calc.state == ERROR and calc.messages:
++        return calc, "Le dernier calcul a échoué : voir le message."
++    if calc.state in (NONE, STALE):
++        warn = [n for r in root.children[:5] for n in r.walk()
++                if any(s == WARN for s, _ in n.messages)]
++        if warn:
++            return warn[0], "Rien ne bloque le calcul. À vérifier d'abord : " + next(
++                t for s, t in warn[0].messages if s == WARN)
++    if calc.state == NONE:
++        mesh = root.find("maillage")
++        if mesh.state == NONE:
++            return mesh, "Générer le maillage (ou lancer le calcul, qui maillera)."
++        return calc, "Le cas est complet : lancer le calcul."
++    if calc.state == STALE:
++        return calc, "Réglages modifiés depuis le calcul : relancer."
++    d = root.find("resultats.diagnostic")
++    if len(d.messages) > 1:
++        return d, d.messages[1][1] + "."
++    return d, "Aucun point à reprendre : lire le diagnostic, puis comparer à une référence."
+diff --git a/microrans/gui/app.py b/microrans/gui/app.py
+index 1d872f0..5c7d3d1 100644
+--- a/microrans/gui/app.py
++++ b/microrans/gui/app.py
+@@ -199,7 +199,10 @@ class MainWindow(QMainWindow):
+         self.quiet = False                      # pas de boîtes de dialogue (auto-test)
+         self._build_ui()
+         self._build_menu()
++        self.assistant = None
+         self.load_cfg(self.cfg)
++        from .assistant import Assistant             # PROTOTYPE : arbre du modèle, diagnostic
++        self.assistant = Assistant(self)
+         self.nav.setCurrentRow(0)
+ 
+     # ================================================================== interface
+@@ -1213,6 +1216,7 @@ class MainWindow(QMainWindow):
+ 
+     def new_case(self):
+         self.case_path = None
++        self.assistant.reset()
+         self._mesh_only_file = False
+         self.mesh = None
+         self._mesh_of = None                  # réglages du maillage affiché (U14)
+@@ -1233,6 +1237,7 @@ class MainWindow(QMainWindow):
+             QMessageBox.warning(self, "Lecture impossible", str(exc))
+             return
+         self.case_path = path
++        self.assistant.reset()
+         self.mesh = None
+         self._mesh_of = None                  # réglages du maillage affiché (U14)
+         self.solver = None
+@@ -2209,6 +2214,7 @@ class MainWindow(QMainWindow):
+         for n in names:
+             if n not in bnd:
+                 bnd[n] = self._guess_bc(n, types.get(n, "patch"))
++                self.assistant.guessed.add(n)
+                 self.log(f"Condition par défaut pour '{n}' : {bnd[n]['type']} (à vérifier)")
+         for n in list(bnd):
+             if n not in names:
+@@ -2450,6 +2456,7 @@ class MainWindow(QMainWindow):
+         self.errors.append(msg)
+         self._cleanup()
+         self.log(msg)
++        self.assistant.run_failed(msg)
+         self.statusBar().showMessage("Échec", 5000)
+         if not self.quiet:
+             QMessageBox.warning(self, f"{self._what} n'a pas pu aboutir", user_message(msg))
+@@ -2600,6 +2607,7 @@ class MainWindow(QMainWindow):
+             cfg.setdefault("initial", {})["restart"] = str(restart)
+         if not self._case_ok(cfg):
+             return
++        self.assistant.run_started(copy.deepcopy(self.cfg))
+         self._it0 = None
+         self._plot_t = self._plot_cost = 0.0
+         mesh = self._valid_mesh()
+@@ -2729,6 +2737,7 @@ class MainWindow(QMainWindow):
+         self.log(f"Résultats écrits dans {self.out_dir()}")
+         self.nav.setCurrentRow(7)
+         self.plot_field()
++        self.assistant.run_done(summary, solver)
+ 
+     def plot_field(self):
+         from ..fv2d.post import _body_size
+diff --git a/microrans/gui/assistant.py b/microrans/gui/assistant.py
+new file mode 100644
+index 0000000..dc88c57
+--- /dev/null
++++ b/microrans/gui/assistant.py
+@@ -0,0 +1,733 @@
++"""PROTOTYPE — vues de l'assistant : arbre du modèle, proposition de maillage, diagnostic.
++
++Toutes les règles sont dans `microrans/assistant.py` (sans Qt). Ici : affichage, navigation
++vers les pages existantes et application des valeurs au cas (`win.cfg`). Menu Affichage →
++« Arbre du modèle » : revient à la liste d'étapes d'origine.
++"""
++from __future__ import annotations
++
++import copy
++import html
++import re
++import traceback
++
++from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer
++from PySide6.QtGui import (QAction, QColor, QIcon, QPainter, QPen,
++                           QPixmap, QPolygonF)
++from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
++                               QPushButton, QScrollArea, QSizePolicy, QTreeWidget,
++                               QTreeWidgetItem, QVBoxLayout, QWidget)
++
++from .. import assistant as A
++from .widgets import SciEdit, combo, debounce, set_combo
++
++COLORS = {A.OK: "#1b7f4b", A.TODO: "#1f5fa8", A.ERROR: "#b3261e", A.WARN: "#b26a00",
++          A.STALE: "#6d5aa8", A.NONE: "#a3a29c"}
++PAGE = {"accueil": 0, "canal1d": 1, "maillage": 2, "physique": 3, "conditions": 4,
++        "numerique": 5, "calcul": 6, "resultats": 7, "proposition": 8, "diagnostic": 9}
++_DOCS = "https://github.com/Kayoouu/Microrans/blob/HEAD/"
++_KEY = Qt.UserRole
++ACTION = "action"                                    # nœud qui ouvre un outil, sans état
++EXTRA = {"accueil": ("Accueil", "exemples, nouveau cas"),
++         "canal1d": ("Canal 1D", "module séparé")}
++
++
++def state_icon(state: str, size: int = 16) -> QIcon:
++    """Pastille d'état : forme ET couleur différentes (lisible sans distinguer les couleurs)."""
++    k = 3                                            # dessin suréchantillonné
++    pm = QPixmap(size * k, size * k)
++    pm.fill(Qt.transparent)
++    p = QPainter(pm)
++    p.setRenderHint(QPainter.Antialiasing)
++    p.scale(k * size / 16.0, k * size / 16.0)
++    c = QColor(COLORS.get(state, "#1f5fa8"))
++    white = QPen(QColor("white"), 1.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
++    if state == ACTION:                              # flèche
++        p.setPen(QPen(c, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
++        p.drawLine(QPointF(3, 8), QPointF(12.6, 8))
++        p.drawPolyline(QPolygonF([QPointF(9, 4.4), QPointF(12.6, 8), QPointF(9, 11.6)]))
++    elif state == A.WARN:                            # triangle, point d'exclamation
++        p.setPen(QPen(c, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
++        p.setBrush(c)
++        p.drawPolygon(QPolygonF([QPointF(8, 2), QPointF(14.6, 13.6), QPointF(1.4, 13.6)]))
++        p.setPen(white)
++        p.drawLine(QPointF(8, 6), QPointF(8, 9.3))
++        p.drawPoint(QPointF(8, 11.8))
++    elif state in (A.TODO, A.NONE):                  # cercle creux (points si à compléter)
++        p.setPen(QPen(c, 1.7))
++        p.setBrush(QColor("white") if state == A.TODO else Qt.NoBrush)
++        p.drawEllipse(QRectF(2, 2, 12, 12))
++        if state == A.TODO:
++            p.setPen(QPen(c, 2.0, Qt.SolidLine, Qt.RoundCap))
++            for x in (5.2, 8.0, 10.8):
++                p.drawPoint(QPointF(x, 8))
++    else:
++        p.setPen(Qt.NoPen)
++        p.setBrush(c)
++        p.drawEllipse(QRectF(1.2, 1.2, 13.6, 13.6))
++        p.setPen(white)
++        p.setBrush(Qt.NoBrush)
++        if state == A.OK:
++            p.drawPolyline(QPolygonF([QPointF(4.7, 8.3), QPointF(7.1, 10.7),
++                                      QPointF(11.4, 5.7)]))
++        elif state == A.ERROR:
++            p.drawLine(QPointF(5.4, 5.4), QPointF(10.6, 10.6))
++            p.drawLine(QPointF(10.6, 5.4), QPointF(5.4, 10.6))
++        else:                                        # périmé : aiguilles d'horloge
++            p.drawLine(QPointF(8, 4.3), QPointF(8, 8.2))
++            p.drawLine(QPointF(8, 8.2), QPointF(10.8, 9.8))
++    p.end()
++    pm.setDevicePixelRatio(k)
++    ic = QIcon(pm)
++    ic.addPixmap(pm, QIcon.Selected)                 # ligne choisie : couleur conservée
++    return ic
++
++
++def _label(text="", color=None, bold=False, wrap=True) -> QLabel:
++    lab = QLabel(text)
++    lab.setTextFormat(Qt.RichText)
++    lab.setWordWrap(wrap)
++    lab.setStyleSheet((f"color:{color};" if color else "") + ("font-weight:600;" if bold else ""))
++    lab.setTextInteractionFlags(Qt.TextBrowserInteraction)
++    lab.setOpenExternalLinks(True)                   # sources des règles : page GitHub
++    return lab
++
++
++def _esc(t) -> str:
++    """Texte brut → HTML, avec les espaces insécables du français (« », : ; ? ! %)."""
++    t = re.sub(r"« ", "«\u00a0", str(t))
++    return html.escape(re.sub(r" (?=[»:;?!%])", "\u00a0", t))
++
++
++def _source(text: str) -> str:
++    """Source d'une règle ; lien vers la documentation si c'en est une."""
++    first = text.split(" ")[0].rstrip(",;")
++    url = {"README": "README.md"}.get(first, first if first.startswith("docs/") else "")
++    body = _esc(text)
++    if url:
++        body = f'<a href="{_DOCS}{url}" style="color:#1f5fa8;">{body}</a>'
++    return f'<span style="font-size:small; color:#6b6a65;">Source : {body}</span>'
++
++
++def _clear(lay):
++    while lay.count():
++        it = lay.takeAt(0)
++        wdg = it.widget()
++        if wdg is not None:
++            wdg.hide()                               # sinon visible jusqu'à sa suppression
++            wdg.deleteLater()
++        elif it.layout():
++            _clear(it.layout())
++
++
++class Card(QFrame):
++    """Encadré : pastille d'état, titre, paragraphes, boutons."""
++
++    def __init__(self, state, title, parent=None):
++        super().__init__(parent)
++        self.setObjectName("card")
++        self.setStyleSheet("#card { background:#fbfbf9; border:1px solid #dddcd6; "
++                           f"border-left:4px solid {COLORS[state]}; border-radius:4px; }}")
++        self.grid = QGridLayout(self)
++        self.grid.setContentsMargins(10, 8, 10, 8)
++        self.grid.setHorizontalSpacing(8)
++        self.grid.setVerticalSpacing(3)
++        self.grid.setColumnStretch(1, 1)
++        ic = QLabel()
++        ic.setPixmap(state_icon(state, 18).pixmap(QSize(18, 18)))
++        self.grid.addWidget(ic, 0, 0, Qt.AlignTop)
++        self.grid.addWidget(_label(_esc(title), COLORS[state] if state != A.OK else None, True),
++                            0, 1)
++        self.row = 1
++
++    def text(self, rich):
++        self.grid.addWidget(_label(rich), self.row, 1)
++        self.row += 1
++
++    def button(self, text, fn, primary=False):
++        b = QPushButton(text)
++        b.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
++        if primary:
++            b.setStyleSheet("font-weight:600;")
++        b.clicked.connect(lambda *_: fn())
++        self.grid.addWidget(b, self.row, 1, Qt.AlignLeft)
++        self.row += 1
++        return b
++
++
++# ============================================================================ arbre
++class TreePanel(QWidget):
++    def __init__(self, ctl):
++        super().__init__()
++        self.ctl = ctl
++        lay = QVBoxLayout(self)
++        lay.setContentsMargins(6, 6, 6, 6)
++        lay.setSpacing(6)
++        self.next_card = QFrame()
++        self.next_card.setObjectName("next")
++        self.next_card.setStyleSheet("#next { background:#eef3f9; border:1px solid #c9d6e6; "
++                                     "border-radius:4px; }")
++        nl = QVBoxLayout(self.next_card)
++        nl.setContentsMargins(8, 6, 8, 6)
++        nl.setSpacing(4)
++        nl.addWidget(_label("Prochaine étape", "#1f5fa8", True))
++        self.next_text = _label("")
++        nl.addWidget(self.next_text)
++        self.next_btn = QPushButton("Y aller")
++        self.next_btn.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
++        self.next_btn.clicked.connect(lambda: self.ctl.go(self._next))
++        nl.addWidget(self.next_btn)
++        nl.insertStretch(2, 1)
++        self.next_card.setFixedHeight(136)           # l'arbre ne bouge pas sous la souris
++        lay.addWidget(self.next_card)
++        self.tree = QTreeWidget()
++        self.tree.setColumnCount(2)
++        self.tree.setHeaderLabels(["Modèle", "Réglage"])
++        self.tree.setIndentation(14)
++        self.tree.setIconSize(QSize(16, 16))
++        self.tree.setUniformRowHeights(True)
++        self.tree.setTextElideMode(Qt.ElideRight)
++        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
++        h = self.tree.header()
++        h.setStretchLastSection(True)
++        h.setSectionResizeMode(0, QHeaderView.ResizeToContents)
++        self.tree.itemClicked.connect(lambda it, _c: self.ctl.go(it.data(0, _KEY)))
++        self.tree.currentItemChanged.connect(lambda *_: self._details())
++        lay.addWidget(self.tree, 1)
++        self.details = _label("")
++        self.details.setAlignment(Qt.AlignTop)
++        sc = QScrollArea()
++        sc.setWidgetResizable(True)
++        sc.setWidget(self.details)
++        self.details.setContentsMargins(6, 4, 6, 4)
++        sc.setFixedHeight(168)
++        lay.addWidget(sc)
++        leg = QGridLayout()
++        leg.setSpacing(3)
++        for i, s in enumerate((A.OK, A.TODO, A.ERROR, A.WARN, A.STALE, A.NONE)):
++            ic = QLabel()
++            ic.setPixmap(state_icon(s, 12).pixmap(QSize(12, 12)))
++            leg.addWidget(ic, i // 3, 2 * (i % 3))
++            t = _label(f'<span style="font-size:small;">'
++                       f'{"vide" if s == A.NONE else A.STATE_LABELS[s]}</span>', "#52514e",
++                       wrap=False)
++            leg.addWidget(t, i // 3, 2 * (i % 3) + 1)
++        leg.setColumnStretch(5, 1)
++        lay.addLayout(leg)
++        self.setMinimumWidth(280)
++        self.root = None
++        self._next = "geometrie"
++
++    def show_tree(self, root):
++        self.root = root
++        cur = self.current()
++        closed = set()
++        for i in range(self.tree.topLevelItemCount()):
++            it = self.tree.topLevelItem(i)
++            if it.childCount() and not it.isExpanded():
++                closed.add(it.data(0, _KEY))
++        self.tree.blockSignals(True)
++        self.tree.clear()
++
++        def add(parent, n):
++            it = QTreeWidgetItem([n.label, n.value])
++            it.setIcon(0, state_icon(ACTION if n.key == "maillage.proposition" else n.state))
++            it.setData(0, _KEY, n.key)
++            it.setForeground(1, QColor("#52514e"))
++            tip = f"{n.label}{' — ' + n.value if n.value else ''} ({A.STATE_LABELS[n.state]})"
++            tip = "<br>".join([_esc(tip)] + [f"• {_esc(t)}" for _, t in n.messages])
++            it.setToolTip(0, tip)
++            it.setToolTip(1, tip)
++            (parent.addChild if parent else self.tree.addTopLevelItem)(it)
++            for c in n.children:
++                add(it, c)
++            if n.children:
++                it.setExpanded(n.key not in closed)
++            if n.key == cur:
++                self.tree.setCurrentItem(it)
++        def other(key):
++            it = QTreeWidgetItem(list(EXTRA[key]))
++            it.setIcon(0, state_icon(ACTION))
++            it.setData(0, _KEY, key)
++            it.setForeground(1, QColor("#52514e"))
++            self.tree.addTopLevelItem(it)
++            if key == cur:
++                self.tree.setCurrentItem(it)
++        other("accueil")
++        for n in root.children:
++            add(None, n)
++        other("canal1d")
++        self.tree.blockSignals(False)
++        n, why = A.next_step(root)
++        self._next = n.key
++        why = why if len(why) < 150 else why[:147].rsplit(" ", 1)[0] + " …"
++        self.next_text.setText(f"<b>{_esc(self.path_of(n.key))}</b><br>{_esc(why)}")
++        self._details()
++
++    def path_of(self, key) -> str:
++        for top in self.root.children:
++            if top.key == key:
++                return top.label
++            if top.find(key):
++                return f"{top.label} › {top.find(key).label}"
++        return self.root.label
++
++    def current(self):
++        it = self.tree.currentItem()
++        return it.data(0, _KEY) if it else None
++
++    def select(self, key):
++        def look(it):
++            if it.data(0, _KEY) == key:
++                return it
++            return next((r for r in (look(it.child(i)) for i in range(it.childCount())) if r),
++                        None)
++        for i in range(self.tree.topLevelItemCount()):
++            it = look(self.tree.topLevelItem(i))
++            if it:
++                self.tree.blockSignals(True)
++                self.tree.setCurrentItem(it)
++                self.tree.blockSignals(False)
++                self._details()
++                return
++
++    def _details(self):
++        if self.root is None:
++            return
++        extra = [f'<span style="color:{COLORS[s]};">{_esc(t)}</span>'
++                 for s, t in self.root.messages]
++        n = self.root.find(self.current()) if self.current() else None
++        if n is None:
++            self.details.setText("<br>".join(extra) or "Cliquer une ligne : la page s'ouvre au "
++                                 "bon réglage, les messages s'affichent ici.")
++            return
++        head = f"<b>{_esc(self.path_of(n.key))}</b>"
++        if n.key != "maillage.proposition":
++            head += (f' — <span style="color:{COLORS[n.state]};">{A.STATE_LABELS[n.state]}'
++                     "</span>")
++        if n.value:
++            head += f"<br>{_esc(n.value)}"
++        out = list(n.messages)
++        for c in n.children:                         # parent : ce que disent ses enfants
++            out += [(s, f"{c.label} : {t}") for d in c.walk() for s, t in d.messages]
++        body = [f'<span style="color:{COLORS[s]};">•</span> {_esc(t)}' for s, t in out]
++        self.details.setText("<br>".join([head, *body, *extra]))
++
++
++# ============================================================================ proposition
++class MeshPage(QWidget):
++    def __init__(self, ctl):
++        super().__init__()
++        self.ctl = ctl
++        self.before = None                           # cas avant la dernière application
++        lay = QVBoxLayout(self)
++        lay.addWidget(_label("Maillage réglé par la physique", None, True))
++        lay.addWidget(_label(_esc("Valeurs calculées à partir de Re, de la longueur des corps "
++                                  "et du modèle de turbulence. Rien n'est modifié avant "
++                                  "« Appliquer »."), "#52514e"))
++        row = QGridLayout()
++        self.level = combo([("grossier", "Grossier (mise au point)"), ("normal", "Normal"),
++                            ("fin", "Fin")])
++        set_combo(self.level, "normal")
++        self.domain = combo([("court", "Court"), ("recommandé", "Recommandé"),
++                             ("long", "Long")])
++        set_combo(self.domain, "recommandé")
++        self.yplus = SciEdit(None, True, "auto")
++        self.yplus.setToolTip("Parois résolues : y⁺ maximal au centre de la 1re maille, "
++                              "niveau normal. Lois de paroi : y⁺ moyen.")
++        for i, (t, w) in enumerate((("Finesse", self.level), ("Domaine", self.domain),
++                                    ("y⁺ visé", self.yplus))):
++            row.addWidget(QLabel(t), 0, i)
++            row.addWidget(w, 1, i)
++        lay.addLayout(row)
++        self.level.currentIndexChanged.connect(lambda *_: self.refresh())
++        self.domain.currentIndexChanged.connect(lambda *_: self.refresh())
++        self.yplus.valueChanged.connect(self.refresh)
++        self.head = _label("")
++        self.head.setStyleSheet("background:#eef3f9; border:1px solid #c9d6e6; "
++                                "border-radius:4px; padding:8px;")
++        lay.addWidget(self.head)
++        self.body = QVBoxLayout()
++        self.body.setSpacing(6)
++        lay.addLayout(self.body)
++        row = QHBoxLayout()
++        self.apply_btn = QPushButton("Appliquer au cas")
++        self.apply_btn.setStyleSheet("font-weight:600;")
++        self.apply_btn.clicked.connect(lambda: self.apply())
++        self.mesh_btn = QPushButton("Appliquer et mailler")
++        self.mesh_btn.clicked.connect(lambda: self.apply(mesh=True))
++        self.undo_btn = QPushButton("Annuler l'application")
++        self.undo_btn.clicked.connect(self.undo)
++        for b in (self.apply_btn, self.mesh_btn, self.undo_btn):
++            row.addWidget(b)
++        lay.addLayout(row)
++        self.study_btn = QPushButton("Étude de maillage : calculer les 3 finesses (GCI)")
++        self.study_btn.setToolTip("Trois calculs complets, l'un après l'autre, même domaine ; "
++                                  "l'incertitude de maillage apparaît dans le diagnostic.")
++        self.study_btn.clicked.connect(lambda: self.ctl.start_study())
++        lay.addWidget(self.study_btn)
++        self.info = _label("", "#52514e")
++        lay.addWidget(self.info)
++        lay.addStretch(1)
++        self.proposal = None
++
++    def propose(self, level=None):
++        w = self.ctl.win
++        return A.propose_mesh(w.cfg, level or self.level.currentData(),
++                              self.domain.currentData(), self.yplus.value() or None,
++                              w.base_dir())
++
++    def refresh(self):
++        p = self.proposal = self.propose()
++        _clear(self.body)
++        for b in (self.apply_btn, self.mesh_btn, self.study_btn):
++            b.setEnabled(p.ok)
++        self.undo_btn.setEnabled(self.before is not None)
++        if not p.ok and not p.items:
++            self.head.setText(f"<b>Pas de proposition pour ce cas.</b><br>{_esc(p.why_not)}")
++            self.info.setText("")
++            return
++        ctx = " &nbsp;·&nbsp; ".join(f"{_esc(k)} : <b>{_esc(v)}</b>" for k, v in p.context)
++        txt = f"Régime : <b>{_esc(p.regime)}</b> &nbsp;·&nbsp; {ctx}<br>"
++        txt += f"Résultat attendu : ≈ <b>{A._g(p.cells)} cellules</b>"
++        if p.yplus_mean is not None:
++            txt += (f", y⁺ ≈ <b>{A.g2(p.yplus_mean)}</b> en moyenne et "
++                    f"<b>{A.g2(p.yplus_max)}</b> au "
++                    "maximum")
++        self.head.setText(txt + ".")
++        for i in p.items:
++            same = i.before == i.value
++            c = QFrame()
++            c.setObjectName("it")
++            c.setStyleSheet("#it { background:#fbfbf9; border:1px solid #dddcd6; "
++                            "border-radius:4px; }")
++            g = QGridLayout(c)
++            g.setContentsMargins(10, 6, 10, 6)
++            g.setVerticalSpacing(2)
++            g.setColumnStretch(0, 1)
++            g.addWidget(_label(_esc(i.label), None, True), 0, 0)
++
++            def val(v):
++                return "défaut" if v is None else A._g(v)
++            v = (f"{_esc(val(i.value))} (inchangé)" if same else
++                 f'<span style="color:#6b6a65;">{_esc(val(i.before))}</span> → '
++                 f'<b>{_esc(val(i.value))}</b>')
++            lab = _label(v, wrap=isinstance(i.value, list))
++            lab.setAlignment(Qt.AlignRight | Qt.AlignTop)
++            g.addWidget(lab, 0, 1)
++            g.addWidget(_label(f'<span style="color:#3b3a37;">{_esc(i.why)}</span><br>'
++                               + _source(i.source)), 1, 0, 1, 2)
++            self.body.addWidget(c)
++        for n in p.notes:
++            c = Card(A.WARN if p.ok else A.ERROR, "Remarque")
++            c.text(_esc(n))
++            self.body.addWidget(c)
++        cells = [self.propose(lv).cells for lv in A.LEVELS]
++        self.info.setText("Étude de maillage : ≈ " + " / ".join(A._g(c) for c in cells if c)
++                          + " cellules.")
++
++    def apply(self, mesh=False):
++        if self.proposal is None or not self.proposal.ok:
++            return
++        self.before = copy.deepcopy(self.ctl.win.cfg)
++        self.ctl.set_cfg(A.apply_proposal(self.ctl.win.cfg, self.proposal),
++                         "Maillage proposé appliqué au cas")
++        if mesh:
++            self.ctl.win.generate_mesh()
++
++    def undo(self):
++        if self.before is not None:
++            cfg, self.before = self.before, None
++            self.ctl.set_cfg(cfg, "Réglages précédents rétablis")
++
++
++# ============================================================================ diagnostic
++class DiagnosticPage(QWidget):
++    def __init__(self, ctl):
++        super().__init__()
++        self.ctl = ctl
++        lay = QVBoxLayout(self)
++        lay.addWidget(_label("Diagnostic du calcul", None, True))
++        lay.addWidget(_label(_esc("Règles fixes : chaque constat cite la valeur mesurée, "
++                                  "l'action et sa source. Un calcul « convergé » peut être "
++                                  "faux."), "#52514e"))
++        self.banner = _label("")
++        lay.addWidget(self.banner)
++        self.body = QVBoxLayout()
++        self.body.setSpacing(6)
++        lay.addLayout(self.body)
++        lay.addStretch(1)
++
++    def refresh(self):
++        c = self.ctl
++        _clear(self.body)
++        if c.summary is None:
++            self.banner.setText("Aucun calcul terminé : le diagnostic apparaît à la fin du "
++                                "calcul." + (f"<br><br><b>Dernier échec</b> : {_esc(c.failure)}"
++                                             if c.failure else ""))
++            self.banner.setStyleSheet("")
++            return
++        st, phrase = A.verdict(c.findings)
++        stale = A.changed_keys(c.run_cfg, c.win.cfg)
++        if stale:
++            phrase = ("Ce diagnostic concerne le calcul précédent. Réglages modifiés depuis : "
++                      + " ; ".join(stale[:4]) + (" …" if len(stale) > 4 else "") + ".")
++            st = A.STALE
++        self.banner.setText(f"<b>{_esc(phrase)}</b>")
++        self.banner.setStyleSheet(f"background:#fbfbf9; border:2px solid {COLORS[st]}; "
++                                  "border-radius:4px; padding:8px;")
++        studied = A.propose_mesh(c.run_cfg, base_dir=c.win.base_dir()).ok
++        for f in c.findings:
++            card = Card(f.state, f.title)
++            card.text(f"<b>Mesuré :</b> {_esc(f.measured)}.")
++            if f.why:
++                card.text(f'<span style="color:#3b3a37;">{_esc(f.why)}</span>')
++            if f.action:
++                card.text(f"<b>À faire :</b> {_esc(f.action)}.")
++            if f.source:
++                card.text(_source(f.source))
++            if f.rule == "gci" and f.go:      # moins de 3 maillages
++                if not studied:
++                    card.text(_esc("Ce type de maillage n'est pas réglé par la proposition : "
++                                   "raffiner à la main d'un facteur 2 et recalculer."))
++                    self.body.addWidget(card)
++                    continue
++                card.button("Calculer les 3 finesses", c.start_study, True)
++            elif f.fix and not stale:
++                card.button(f.fix_label or "Appliquer", lambda f=f: c.apply_fix(f), True)
++            elif f.go and f.state not in (A.OK, A.NONE):
++                card.button("Ouvrir le réglage", lambda f=f: c.go(f.go))
++            self.body.addWidget(card)
++
++
++# ============================================================================ contrôleur
++class Assistant(QObject):
++    """Relie la fenêtre principale aux règles. La fenêtre appelle run_started, run_done,
++    run_failed et reset ; tout le reste suit les changements du cas (texte TOML retracé à
++    chaque modification)."""
++
++    def __init__(self, win):
++        super().__init__(win)
++        self.win = win
++        self.guessed = set()
++        self.records, self._queue = [], []
++        self.reset(keep_records=False)
++        self.panel = TreePanel(self)
++        self.mesh_page, self.diag_page = MeshPage(self), DiagnosticPage(self)
++        for w in (self.mesh_page, self.diag_page):
++            sc = QScrollArea()
++            sc.setWidgetResizable(True)
++            sc.setWidget(w)
++            win.pages.addWidget(sc)
++        split = win.centralWidget()
++        split.insertWidget(0, self.panel)
++        self._checks = (None, [])
++        self._timer = debounce(self, 200, self.refresh)
++        win.toml_edit.textChanged.connect(self._timer.start)
++        win.stop_btn.clicked.connect(self._queue.clear)      # arrête aussi l'étude de maillage
++        m = win.menuBar().addMenu("Affi&chage")
++        self.toggle = QAction("Arbre du modèle (prototype)", win, checkable=True, checked=True)
++        self.toggle.toggled.connect(self.show_tree)
++        m.addAction(self.toggle)
++        self.show_tree(True)
++        self.refresh()
++
++    # ------------------------------------------------------------------ affichage
++    def show_tree(self, on: bool):
++        w = self.win
++        self.panel.setVisible(on)
++        w.nav.setVisible(not on)
++        total = max(sum(w.centralWidget().sizes()), 1300)
++        left = 300 if on else 150                    # tracé : même largeur dans les deux cas
++        pages = 490 if on else int(0.47 * total)
++        w.centralWidget().setSizes([left if on else 0, 0 if on else left, pages,
++                                    total - left - pages])
++        if not on and w.pages.currentIndex() >= PAGE["proposition"]:
++            w.nav.setCurrentRow(PAGE["maillage"])
++
++    def _mesh(self):
++        """(maillage affiché, périmé ?)"""
++        w = self.win
++        return w.mesh, w.mesh is not None and w._mesh_of != w._mesh_sig()
++
++    def _mesh_checks(self, mesh):
++        if mesh is None:
++            return []
++        if self._checks[0] is not mesh:              # coûteux à 10⁶ cellules : une fois
++            self._checks = (mesh, mesh.check())
++        return self._checks[1]
++
++    def refresh(self):
++        w = self.win
++        try:
++            mesh, stale = self._mesh()
++            self.panel.show_tree(A.case_tree(
++                w.cfg, w.base_dir(), mesh, stale, self.guessed, self.run_cfg, self.summary,
++                self.findings, self.failure, self._mesh_checks(mesh)))
++            if w.pages.currentIndex() == PAGE["proposition"]:
++                self.mesh_page.refresh()
++            elif w.pages.currentIndex() == PAGE["diagnostic"]:
++                self.diag_page.refresh()
++        except Exception:                            # noqa: BLE001 — l'outil reste utilisable
++            w.log("Assistant (prototype) : erreur interne\n" + traceback.format_exc())
++
++    # ------------------------------------------------------------------ navigation
++    def go(self, key):
++        """Ouvre la page du nœud au bon champ."""
++        root, w = self.panel.root, self.win
++        if key in EXTRA:
++            self.panel.select(key)
++            w.nav.setCurrentRow(PAGE[key])
++            w.pages.setCurrentIndex(PAGE[key])
++            return
++        node = root.find(key) if root else None
++        if node is None:
++            return
++        self.panel.select(key)
++        page = node.page or "maillage"
++        if page == "toml":
++            w.tabs.setCurrentIndex(1)
++            return
++        i = PAGE[page]
++        if i >= PAGE["proposition"]:
++            w.nav.setCurrentRow(-1)                  # un clic ultérieur sur la liste agira
++            w.pages.setCurrentIndex(i)
++            (self.mesh_page if page == "proposition" else self.diag_page).refresh()
++            w.pages.widget(i).verticalScrollBar().setValue(0)
++            return
++        w.nav.setCurrentRow(i)
++        w.pages.setCurrentIndex(i)
++        if key.startswith("cl.") and not isinstance(
++                w.cfg.get("boundary", {}).get(key[3:]), dict):
++            # frontière connue avant le maillage : ligne créée avec la condition supposée,
++            # comme le fait la génération du maillage
++            w.cfg.setdefault("boundary", {})[key[3:]] = w._guess_bc(key[3:], "patch")
++            self.guessed.add(key[3:])
++            w._fill_bc_table()
++            w._refresh_toml()
++            w.statusBar().showMessage(f"« {key[3:]} » : condition supposée d'après son nom, à "
++                                      "vérifier", 8000)
++            self._show_field(("boundary", key[3:], "type"))
++            return
++        if node.path:
++            self._show_field(node.path)
++        if key.startswith("cl.") and key[3:] in self.guessed:
++            self.guessed.discard(key[3:])            # condition supposée : vue
++            self._timer.start()
++
++    def _show_field(self, path):
++        w = self.win
++        if path[0] == "boundary":
++            name = path[1] if len(path) > 1 else None
++            t = w.bc_table
++            for r in range(t.rowCount()):
++                if t.item(r, 0) and t.item(r, 0).text() == name:
++                    col = {"U": 2, "velocity": 2, "p": 4, "p0": 4, "T": 5, "q": 6,
++                           "flow_rate": 7, "scalars": 8, "type": 1}.get(path[-1], 0)
++                    t.setFocus()
++                    t.clearSelection()
++                    for c in range(t.columnCount()):
++                        if t.item(r, c):
++                            t.item(r, c).setSelected(True)
++                    t.setCurrentCell(r, col)
++                    if col == 1 and t.cellWidget(r, 1):
++                        self._flash(t.cellWidget(r, 1))
++            return
++        if path[0] == "bodies":
++            return self._flash(w.body_list)
++        if path == ("physics", "nu") and "reynolds" in w.cfg.get("physics", {}):
++            path = ("physics", "reynolds")
++        found = next((wd for p, wd, *_ in w.binder.items if p == tuple(path)), None)
++        if found is not None:
++            self._flash(found)
++
++    def _flash(self, wdg):
++        """Champ visible, actif, encadré 1.5 s."""
++        area = self.win.pages.currentWidget()
++        area.ensureWidgetVisible(wdg, 20, 80)
++        wdg.setFocus()
++        old = wdg.styleSheet()
++        name = type(wdg).__name__
++        base = {"SciEdit": "QLineEdit", "Vec2": "QLineEdit"}.get(name, name)
++        wdg.setStyleSheet(f"{base} {{ border: 2px solid #eb6834; }}")
++        QTimer.singleShot(1500, wdg, lambda: wdg.setStyleSheet(old))
++
++    # ------------------------------------------------------------------ cas
++    def set_cfg(self, cfg, message):
++        """Remplace le cas (proposition, correction) comme « Appliquer le TOML »."""
++        self.win.load_cfg(cfg)
++        self.win.statusBar().showMessage(message, 6000)
++        self.win.log(f"Assistant : {message}.")
++        self.refresh()
++
++    def apply_fix(self, f):
++        self.mesh_page.before = copy.deepcopy(self.win.cfg)
++        what = ", ".join(f"[{'.'.join(p[:-1])}] {p[-1]} = {A._g(v)}" for p, v in f.fix.items())
++        self.set_cfg(A.apply_values(self.win.cfg, f.fix), f"« {f.title} » : {what}")
++        if f.go:
++            self.go(f.go)
++
++    def reset(self, keep_records=True):
++        """Autre cas ouvert : plus de résultat à diagnostiquer."""
++        self.run_cfg = self._started = None
++        self.summary, self.findings, self.failure = None, [], ""
++        self.guessed.clear()
++        self._queue.clear()
++        if not keep_records:
++            self.records.clear()
++
++    # ------------------------------------------------------------------ calculs
++    def run_started(self, cfg):
++        self._started = cfg
++        self.failure = ""
++
++    def run_done(self, summary, solver):
++        # résultat fourni sans « Lancer » (tests, scripts) : le cas affiché
++        self.run_cfg = self._started or copy.deepcopy(self.win.cfg)
++        self.summary, self.failure = summary, ""
++        self._started = None                         # échec ultérieur (maillage…) : autre tâche
++        self.records.append(A.study_record(self.run_cfg, summary))
++        hist = solver.history if summary.get("mode") == "steady" else None
++        self.findings = A.diagnose(self.run_cfg, summary, hist, self.win.base_dir(),
++                                   self._mesh_checks(solver.mesh), self.records)
++        self.refresh()
++        if self._queue:                              # étude de maillage : niveau suivant
++            QTimer.singleShot(0, self, self._next_level)
++        elif self.toggle.isChecked():
++            self.go("resultats.diagnostic")
++
++    def run_failed(self, msg):
++        self._queue.clear()
++        if self._started is not None:
++            self.failure = msg.split("\n\n")[0].strip()
++            self._started = None
++            self.refresh()
++
++    def start_study(self):
++        """Trois finesses à domaine égal, l'une après l'autre ; résultats dans des
++        sous-dossiers maillage_<niveau>."""
++        if self.win.thread is not None:
++            return
++        w = self.win
++        base = copy.deepcopy(w.cfg)
++        self.mesh_page.before = copy.deepcopy(base)
++        p = A.propose_mesh(base, "normal", self.mesh_page.domain.currentData(),
++                           self.mesh_page.yplus.value() or None, w.base_dir())
++        if not p.ok:
++            w.statusBar().showMessage(p.why_not, 8000)
++            return
++        out = str(base.get("output", {}).get("directory") or "results/cas")
++        for lv in A.LEVELS:
++            q = A.propose_mesh(base, lv, self.mesh_page.domain.currentData(),
++                               self.mesh_page.yplus.value() or None, w.base_dir())
++            c = A.apply_proposal(base, q)
++            c.setdefault("output", {})["directory"] = f"{out}/maillage_{lv}"
++            self._queue.append((lv, c))
++        self._next_level()
++
++    def _next_level(self):
++        if not self._queue or self.win.thread is not None:
++            return
++        lv, c = self._queue.pop(0)
++        self.set_cfg(c, f"Étude de maillage : niveau {lv}")
++        self.win.run_2d()
+diff --git a/tests/test_assistant.py b/tests/test_assistant.py
+new file mode 100644
+index 0000000..ff76bc2
+--- /dev/null
++++ b/tests/test_assistant.py
+@@ -0,0 +1,253 @@
++"""Assistant (prototype) : règles pures, sans Qt — états de l'arbre, maillage réglé par la
++physique, diagnostic. Les valeurs de référence sont celles du README et de docs/depannage.md."""
++import copy
++import re
++from pathlib import Path
++
++import pytest
++
++from microrans import assistant as A
++from microrans.cli import examples_dir
++from microrans.fv2d.case import run_case
++from microrans.mesh2d.builder import build_mesh, load_config
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def example(name):
++    return load_config(examples_dir() / f"{name}.toml")
++
++
++# ------------------------------------------------------------------ arbre
++@pytest.mark.parametrize("name", ["cavite_re100", "cylindre_re20", "plaque_plane_loi_de_paroi",
++                                  "tuyau_turbulent_sst", "canal_turbulent_3d",
++                                  "compressible_rampe_mach2", "sphere_re100_axisym"])
++def test_boundaries_known_before_meshing(name):
++    c = example(name)
++    m = build_mesh(c)
++    per = {p for pair in m.periodic_pairs for p in pair[:2]}
++    assert set(A.expected_boundaries(c)) == {n for n, _, _ in m.all_boundary_patches()
++                                             if n not in per}
++
++
++def test_tree_of_a_complete_case_has_nothing_to_do():
++    root = A.case_tree(example("cylindre_re20"))
++    assert all(n.state in (A.OK, A.NONE) for n in root.walk())
++    assert A.next_step(root)[0].key == "maillage"        # pas encore généré
++
++
++def test_tree_of_an_incomplete_case():
++    c = example("naca0012_sa")
++    del c["physics"]["reynolds"], c["boundary"]["farfield"]
++    c["physics"]["model"] = "ke"
++    c["solver"].update(wall_treatment="wall_function", max_iterr=10)
++    root = A.case_tree(c)
++    st = {n.key: n.state for n in root.walk()}
++    assert st["fluide"] == st["cl.farfield"] == st["cl"] == A.TODO
++    assert st["modele"] == st["physique"] == A.ERROR        # le plus grave remonte
++    assert st["etude.numerique"] == A.WARN and st["cl.airfoil"] == st["geometrie"] == A.OK
++    assert root.find("modele").path == ("solver", "wall_treatment")
++    assert not root.messages                                # aucun message sans étape
++    assert A.next_step(root)[0].key == "modele"
++
++
++@pytest.mark.parametrize("msg, key, path", [
++    ("[boundary.inlet] (inlet) : donner la vitesse U = [ux, uy] ou le débit flow_rate.",
++     "cl.inlet", ("boundary", "inlet", "U")),
++    ("[physics] nu = -1 : doit être > 0.", "fluide", ("physics", "nu")),
++    ("[solver] dt manquant (mode transient : pas de temps).", "etude.type", ("solver", "dt")),
++    ("[mesh.layers] n = 0 : doit être ≥ 1.", "maillage", ("mesh", "layers", "n")),
++    ("[[bodies]] n° 1, type : clé inconnue", "geometrie", ("bodies", "type")),
++    ("Section [porous] : sans effet avec le solveur compressible", "options", None),
++])
++def test_messages_go_to_their_step(msg, key, path):
++    assert A.route(msg) == (key, path)
++
++
++def test_results_become_stale_only_when_physics_changes():
++    c = example("cylindre_re20")
++    s = {"mode": "steady", "converged": True, "cylinder": {"Cd": 2.0, "Cl": 0.0}}
++    d = copy.deepcopy(c)
++    d["solver"]["max_iter"] = 9999                          # sans effet sur le résultat
++    d["output"]["directory"] = "ailleurs"
++    assert A.changed_keys(c, d) == []
++    d["physics"]["reynolds"] = 40
++    assert A.changed_keys(c, d) == ["[physics] reynolds : 20 → 40"]
++    root = A.case_tree(d, run_cfg=c, summary=s, findings=[])
++    assert root.find("calcul").state == root.find("resultats").state == A.STALE
++    assert "reynolds : 20 → 40" in root.find("calcul").messages[0][1]
++
++
++# ------------------------------------------------------------------ maillage
++def values(p):
++    return {i.path[-1]: i.value for i in p.items}
++
++
++def test_three_levels_are_nested():
++    """Rapport 2 dans chaque direction à domaine égal : condition du GCI."""
++    c = example("naca0012_sa")
++    a, b, f = (A.propose_mesh(c, lv) for lv in ("grossier", "normal", "fin"))
++    assert f.cells == 4 * b.cells == 16 * a.cells
++    va, vb, vf = values(a), values(b), values(f)
++    assert va["farfield_radius"] == vb["farfield_radius"] == vf["farfield_radius"] == 100.0
++    assert va["first_height"] == pytest.approx(2.2 * vb["first_height"], rel=0.05)
++    assert vb["first_height"] == pytest.approx((1 + 1.2 ** 0.5) * vf["first_height"], rel=0.05)
++    assert len({A.study_signature(A.apply_proposal(c, p)) for p in (a, b, f)}) == 1
++    assert c == example("naca0012_sa")                      # cas d'origine intact
++
++
++def test_target_depends_on_the_model():
++    c = example("naca0012_sa")
++    p = A.propose_mesh(c)
++    assert p.yplus_max == pytest.approx(1.0, rel=0.05)
++    c["physics"]["model"] = "sst"
++    assert A.propose_mesh(c).yplus_max == pytest.approx(0.25, rel=0.05)
++    c["solver"]["wall_treatment"] = "wall_function"
++    p = A.propose_mesh(c)
++    assert p.yplus_mean == pytest.approx(50.0, rel=0.05)
++    assert not any("trop mince" in n for n in p.notes)
++    c["physics"]["reynolds"] = 5e4                          # δ⁺ trop petit
++    assert any("trop mince" in n for n in A.propose_mesh(c).notes)
++
++
++@pytest.mark.parametrize("name, why", [("sang_carreau_artere", "non newtonien"),
++                                       ("convection_naturelle_ra1e5", "naturelle"),
++                                       ("sphere_re100_axisym", "révolution"),
++                                       ("compressible_plaque_laminaire", "compressible"),
++                                       ("plaque_plane_sa", "blocks"),
++                                       ("eolienne_disque_actuateur", "paroi")])
++def test_no_proposal_outside_of_the_measured_cases(name, why):
++    p = A.propose_mesh(example(name))
++    assert not p.ok and why in p.why_not and not p.items
++
++
++def test_yplus_obtained_is_the_target(tmp_path):
++    """Vrai calcul : canal établi, lois de paroi, u_τ exact (bilan de force)."""
++    c = {"mesh": {"type": "rectangle", "x0": 0.0, "x1": 0.2, "y0": 0.0, "y1": 2.0, "nx": 2,
++                  "ny": 48, "names": {"left": "g", "right": "d", "bottom": "bas",
++                                      "top": "haut"}, "periodic": [["g", "d"]]},
++         "physics": {"nu": 1 / 2000, "model": "sa", "body_force": [1.0, 0.0],
++                     "reference_velocity": 20.0},
++         "initial": {"U": [20.0, 0.0]}, "turbulence": {"viscosity_ratio": 50.0},
++         "boundary": {"bas": {"type": "wall"}, "haut": {"type": "wall"}},
++         "solver": {"wall_treatment": "wall_function", "max_iter": 4000, "tol": 1e-6},
++         "output": {"vtk": False, "checkpoint": False}}
++    p = A.propose_mesh(c)
++    s = run_case(A.apply_proposal(c, p), out_dir=tmp_path, verbose=False, plot=False)
++    assert s["converged"]
++    assert s["bas"]["yplus_mean"] == pytest.approx(p.yplus_mean, rel=0.02)
++    assert 45 < p.yplus_mean < 55
++
++
++# ------------------------------------------------------------------ diagnostic
++def steady(cfg, **kw):
++    return {"mode": "steady", "converged": True, "iterations": 500, "n_cells": 6144,
++            "reference_velocity": 1.0, "nu": 0.01, **kw}
++
++
++def by_rule(findings):
++    return {f.rule: f for f in findings}
++
++
++def test_converged_but_unsteady_flow_is_flagged():
++    """docs/depannage.md § 4 : cylindre Re = 100 stationnaire, « Convergé », C_d 17 % trop
++    bas, sans aucun signal du solveur."""
++    c = example("cylindre_re100_urans")
++    assert "instationnaire" not in by_rule(A.diagnose(c, {**steady(c), "mode": "transient"}))
++    c["solver"]["mode"] = "steady"
++    f = A.diagnose(c, steady(c, cylinder={"Cd": 1.104, "Cl": 0.0}))
++    assert f[0].rule == "instationnaire" and f[0].state == A.ERROR
++    assert f[0].fix[("solver", "mode")] == "transient" and "100" in f[0].measured
++    assert A.verdict(f)[0] == A.ERROR
++    c["physics"]["reynolds"] = 40
++    assert "instationnaire" not in by_rule(A.diagnose(c, steady(c)))
++
++
++def test_yplus_out_of_range():
++    c = example("plaque_plane_loi_de_paroi")
++    wall = {"plate": {"Cd": 0.00144, "Cl": 0.0, "yplus_max": 50.0, "yplus_mean": 40.0}}
++    f = by_rule(A.diagnose(c, steady(c, **wall)))["yplus"]
++    assert f.state == A.OK
++    c["solver"]["wall_treatment"] = "resolved"
++    f = by_rule(A.diagnose(c, steady(c, **wall)))["yplus"]
++    assert f.state == A.ERROR and f.fix == {("solver", "wall_treatment"): "wall_function"}
++    # maillage en O : 1re maille corrigée par la mesure (y⁺ proportionnel à l'épaisseur)
++    c = example("naca0012_sa")
++    wall = {"airfoil": {"Cd": 0.012, "Cl": 0.43, "yplus_max": 8.0, "yplus_mean": 3.0}}
++    f = by_rule(A.diagnose(c, steady(c, **wall)))["yplus"]
++    assert f.fix == {("mesh", "first_height"): 2.5e-6}
++
++
++def history(r):
++    return [{"iteration": i + 1, "Ux": float(v), "p": float(v) / 2, "continuity": 1.0,
++             "probe1_Ux": 5.0} for i, v in enumerate(r)]
++
++
++def test_residual_trend():
++    import numpy as np
++    n = np.arange(600)
++    falling = A.residual_trend(history(10 ** (-n / 200)), 1e-6)     # 0.5 décade / 100 it
++    assert falling.state == "baisse"
++    assert falling.decades_per_100 == pytest.approx(-0.5, rel=1e-3)
++    assert falling.remaining == pytest.approx(601, abs=3)
++    stuck = A.residual_trend(history(1e-3 * (1 + 0.5 * np.sin(n / 7))), 1e-6)
++    assert stuck.state == "plateau" and stuck.remaining == np.inf
++    assert A.residual_trend(history(10 ** (-n / 5000)), 1e-6).state == "lente"
++    c = example("cylindre_re20")
++    s = steady(c, converged=False)
++    f = by_rule(A.diagnose(c, s, history(10 ** (-n / 200))))["convergence"]
++    assert f.state == A.ERROR and "baissent encore" in f.title
++    assert f.fix == {("solver", "max_iter"): 700}
++    assert "ne baissent plus" in by_rule(A.diagnose(
++        c, s, history(1e-3 * (1 + 0.5 * np.sin(n / 7)))))["convergence"].title
++
++
++def test_domain_error_reproduces_the_measured_values():
++    """README § 8 point 6b (NACA : C_d 0.01266 / 0.01238 / 0.01229, extrapolé 0.01225) et § 6
++    (cylindre : 2.0800 / 2.0374 / 2.0194, extrapolé 2.006)."""
++    for R, cd in ((30, 0.01266), (100, 0.01238), (300, 0.01229)):
++        assert A.domain_error("profil", R) == pytest.approx(cd / 0.01225 - 1, abs=1.5e-3)
++    for R, cd in ((20, 2.0800), (40, 2.0374), (80, 2.0194)):
++        assert A.domain_error("non profilé", R) == pytest.approx(cd / 2.006 - 1, abs=1.5e-3)
++    f = by_rule(A.diagnose(example("naca0012_sa"), steady({})))["domaine"]
++    assert f.state == A.WARN and "30" in f.measured and f.go == "maillage.proposition"
++
++
++def test_mesh_study_gives_the_gci_of_the_readme():
++    """Cylindre Re = 20 : 2.0573 / 2.0374 / 2.0327 → ordre 2.08, extrapolé 2.0312, 0.09 %."""
++    c = example("cylindre_re20")
++    rec = []
++    for n, cd in ((48, 2.0573), (96, 2.0374), (192, 2.0327)):
++        d = copy.deepcopy(c)
++        d["mesh"].update(n_around=n, n_radial=2 * n // 3)
++        rec.append(A.study_record(d, steady(d, n_cells=2 * n * n // 3,
++                                            cylinder={"Cd": cd, "Cl": 1e-9})))
++        f = by_rule(A.diagnose(d, steady(d), records=rec))["gci"]
++        assert f.state == (A.OK if n == 192 else A.WARN)
++    assert "GCI 0.089 %" in f.measured and "2.0312" in f.measured
++    c["physics"]["reynolds"] = 40                           # autre physique : rien à reprendre
++    assert "0 maillage" in by_rule(A.diagnose(c, steady(c), records=rec))["gci"].measured
++
++
++def test_mesh_study_order_above_the_scheme_is_not_reported_as_verified():
++    """NACA 0012 SA, 3 finesses proposées (calculs réels, 2026-12-22) : ordre apparent 3.05,
++    au-dessus de l'ordre 2 du schéma. Le GCI brut (0.54 %) est optimiste : borné à p = 2."""
++    c = example("naca0012_sa")
++    rec = []
++    for n, cd, cl in ((2496, 0.015438, 0.42397), (9984, 0.012311, 0.43676),
++                      (39936, 0.011934, 0.43702)):
++        s = steady(c, n_cells=n, airfoil={"Cd": cd, "Cl": cl})
++        rec.append(A.study_record(c, s))
++    f = by_rule(A.diagnose(c, s, records=rec))["gci"]
++    assert f.state == A.WARN and "3.05" in f.measured and "1.3 %" in f.measured
++    assert "0.54 %" not in f.measured
++
++
++def test_every_source_exists():
++    """Une règle cite un passage réel de la documentation (« fichier § n »)."""
++    text = (ROOT / "microrans" / "assistant.py").read_text(encoding="utf-8")
++    found = set(re.findall(r"(README|docs/\w+\.md)(?: § (\d+))?", text))
++    assert len(found) > 6
++    for name, sec in found:
++        doc = (ROOT / ("README.md" if name == "README" else name)).read_text(encoding="utf-8")
++        assert not sec or re.search(rf"^##+ {sec}\.", doc, re.M), (name, sec)
+diff --git a/tests/test_gui_assistant.py b/tests/test_gui_assistant.py
+new file mode 100644
+index 0000000..c9333f2
+--- /dev/null
++++ b/tests/test_gui_assistant.py
+@@ -0,0 +1,108 @@
++"""Assistant (prototype) dans l'interface, hors écran : navigation depuis l'arbre, application
++d'une proposition, diagnostic après calcul, résultat périmé."""
++import os
++import time
++
++import pytest
++
++pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
++os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
++
++
++@pytest.fixture(scope="module")
++def win(tmp_path_factory):
++    from PySide6.QtWidgets import QApplication
++
++    from microrans.gui.app import MainWindow
++    app = QApplication.instance() or QApplication([])
++    old = os.environ.get("MICRORANS_RESULTS")
++    os.environ["MICRORANS_RESULTS"] = str(tmp_path_factory.mktemp("res"))
++    w = MainWindow()
++    w.quiet = True
++    yield w
++    assert "erreur interne" not in w.log_view.toPlainText()
++    w.close()
++    app.processEvents()
++    if old is None:
++        os.environ.pop("MICRORANS_RESULTS")
++    else:
++        os.environ["MICRORANS_RESULTS"] = old
++
++
++def wait(win):
++    from PySide6.QtWidgets import QApplication
++    t0 = time.time()
++    while (win.thread is not None or win.assistant._queue) and time.time() - t0 < 300:
++        QApplication.processEvents()
++        time.sleep(0.01)
++    QApplication.processEvents()
++    assert not win.errors
++
++
++def state(win, key):
++    return win.assistant.panel.root.find(key).state
++
++
++def test_tree_opens_the_right_page(win):
++    from microrans import assistant as A
++    from microrans.cli import examples_dir
++    win.open_case(examples_dir() / "cylindre_re20.toml")
++    win.cfg["boundary"].pop("farfield")
++    win.assistant.refresh()
++    assert state(win, "cl.farfield") == A.TODO
++    for key, page in (("fluide", 3), ("maillage", 2), ("etude.type", 5), ("calcul", 6),
++                      ("maillage.proposition", 8), ("accueil", 0), ("maillage", 2)):
++        win.assistant.go(key)
++        assert win.pages.currentIndex() == page, key
++    # frontière connue avant le maillage : ligne créée, condition supposée signalée
++    win.assistant.go("cl.farfield")
++    assert win.cfg["boundary"]["farfield"]["type"] == "farfield"
++    win.assistant.refresh()
++    assert state(win, "cl.farfield") == A.WARN
++    assert win.bc_table.item(win.bc_table.currentRow(), 0).text() == "farfield"
++    win.assistant.go("cl.farfield")                      # vue : confirmée
++    win.assistant.refresh()
++    assert state(win, "cl.farfield") == A.OK
++    # liste d'origine toujours disponible
++    win.assistant.toggle.setChecked(False)
++    assert not win.nav.isHidden() and win.assistant.panel.isHidden()
++    win.assistant.toggle.setChecked(True)
++    assert win.nav.isHidden() and not win.assistant.panel.isHidden()
++
++
++def test_apply_run_diagnose_then_stale(win):
++    from microrans import assistant as A
++    from microrans.cli import examples_dir
++    from microrans.gui.widgets import set_combo
++    win.open_case(examples_dir() / "cylindre_re20.toml")
++    before = dict(win.cfg["mesh"])
++    a = win.assistant
++    a.go("maillage.proposition")
++    set_combo(a.mesh_page.level, "grossier")
++    a.mesh_page.refresh()
++    a.mesh_page.apply()
++    assert win.cfg["mesh"]["n_around"] == 48 and win.cfg["mesh"]["farfield_radius"] == 80.0
++    a.mesh_page.undo()
++    assert {k: win.cfg["mesh"][k] for k in before} == before
++    a.mesh_page.refresh()
++    a.mesh_page.apply()
++    win.run_2d()
++    wait(win)
++    assert win.pages.currentIndex() == 9                     # diagnostic ouvert
++    f = {x.rule: x for x in a.findings}
++    assert f["convergence"].state == f["domaine"].state == A.OK
++    assert f["gci"].state == A.WARN and state(win, "calcul") == A.OK
++    # écoulement probablement instationnaire : correction appliquée au cas
++    win.cfg["physics"]["reynolds"] = 100
++    win.load_cfg(win.cfg)
++    a.refresh()
++    assert state(win, "calcul") == state(win, "resultats") == A.STALE
++    assert state(win, "etude.type") == A.WARN
++    bad = next(x for x in A.diagnose(win.cfg, win.summary) if x.rule == "instationnaire")
++    a.apply_fix(bad)
++    assert win.cfg["solver"]["mode"] == "transient" and win.cfg["solver"]["dt"] == 0.05
++    assert win.pages.currentIndex() == 5
++    # autre cas ouvert : plus de résultat à diagnostiquer
++    win.open_case(examples_dir() / "cavite_re100.toml")
++    a.refresh()
++    assert a.summary is None and state(win, "resultats") == A.NONE

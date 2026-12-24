@@ -3,6 +3,17 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-24 — C62 commencé, puis pause demandée par l'utilisateur
+
+- Aucun travail de 22:45 UTC le 23 à 16:49 UTC le 24 (session inactive, cause non établie ; 32 relances
+  horaires en attente).
+- C62 (compressible : faibles Mach, champ lointain, corps épais à M ≥ 2) : écrit et mesuré, pas terminé.
+  Relecture des chiffres avant la doc : à M = 0.8 l'écart de C_l avec l'ancien schéma ne diminue pas avec
+  le raffinement, à cause de la réduction bas Mach dans la pression de paroi. Détail, mesures et
+  correctif : `en_cours/c62.md`, `en_cours/c62.patch`.
+- Pause : trois relances désactivées, calculs arrêtés, prototype d'interface sauvegardé
+  (`en_cours/prototype_interface.patch`).
+
 ## 2026-12-23 — Sprint : C61 (instationnaire implicite instable, régression de C55)
 
 - Trouvé en remesurant le cylindre Re = 100 en 192 × 128 : C_d de 45 à 950 sans message. **Cause : C55**
