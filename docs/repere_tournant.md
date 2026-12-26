@@ -100,7 +100,7 @@ En turbulent, garder les deux réglages de l'exemple :
 - `convection_U = "linearUpwind"` : avec le schéma par défaut (`kappa`), le calcul de l'exemple s'arrête sans avoir convergé
   (700 itérations avec `relax_p = 0.7`, 1 500 sans). Sur des mailles 1.5 fois plus fines, les deux schémas convergent et
   donnent la même chaleur à 0.1 % ;
-- `relax_p = 0.7` : avec la valeur par défaut (1), l'algorithme peut tourner en rond quand on raffine. Mesuré sans rotation en
+- `relax_p = 0.7` (0.4 vers 150 000 mailles : § 4, point 9) : avec la valeur par défaut (1), l'algorithme peut tourner en rond quand on raffine. Mesuré sans rotation en
   axisymétrique, 16 224 mailles : pas de convergence en 1 500 itérations avec 1, 468 itérations avec 0.7, et le même
   résultat que le solveur couplé. C'est un défaut de l'algorithme, pas une instabilité de l'écoulement.
 
@@ -378,6 +378,10 @@ d'ordre 1 de k-ω SST à la paroi (README, § 8, point 19).
 |---:|---:|---:|---:|---:|---:|---:|
 | 18 192 (l'exemple) | 228.5 | 409.78 | 9.89 | 28.3 | 37.1 | 15.3 |
 | 57 216 | 227.5 | 409.91 | 10.14 | 29.0 | 37.8 | 16.1 |
+| 145 536 (`relax_p = 0.4` ; résidu de pression à 4e-5, § 4 point 9) | 228.8 | 409.99 | 10.31 | 29.5 | 38.3 | 16.6 |
+
+La perte de charge est stable à 0.6 % près. **La chaleur ne l'est pas** : elle monte encore de 1.7 % entre les deux derniers maillages. Limite
+estimée : 10.5 à 10.8 (extrapolation d'ordre 2 ou 1) ; l'exemple serait donc 6 à 9 % trop bas, f = 2 de 2 à 5 %.
 
 (Nu avec T_paroi − T_entrée = 30 K ; côtés : quarts de tour. Coriolis pousse l'écoulement vers −x.) La rotation, flottabilité comprise, augmente la
 perte de charge de 76 % et rend le refroidissement 2.4 fois plus fort d'un côté que de l'autre : **sens plausible, valeurs pas
@@ -410,8 +414,16 @@ Reproduire : `PYTHONPATH=. python tools/validation/trou_tournant.py repos etabli
    mailles de paroi avec lois de paroi (non validé avec elles).
 7. **Triangles extrudés** : 1.1 à 2.0 fois moins précis que dans le repère fixe (§ 3.4) ; préférer des hexaèdres.
 8. **Vitesse de rotation constante** ; pas d'interface entre une zone fixe et une zone tournante.
-9. **Convergence sur maillage fin** : l'exemple converge à 18 192 et 57 216 mailles avec `relax_p = 0.7`, **pas à 145 536** : les résidus
-   oscillent (pression entre 6e-4 et 1e-3 après 780 itérations, période de 26 itérations environ).
+9. **Le trou tournant ne converge pas complètement** : une oscillation lente reste dans la bulle de décollement, juste après l'entrée
+   (0.7 à 0.85 diamètre), du côté isolé (+x). Sans rotation, elle n'existe pas (résidus à 8e-7 et encore en baisse).
+   - L'exemple s'arrête à 1e-5 en 251 itérations ; prolongé, le résidu de pression descend à 5e-6, puis remonte à 2e-5 en 1 000
+     itérations. Une tolérance plus basse n'est donc pas atteinte.
+   - Effet sur les résultats : perte de charge, température de sortie et chaleur changent de moins de 0.01 %. Avec un réglage qui
+     l'amplifie (`relax_p = 0.3`, 1 500 itérations) : 0.05 % ; mais localement, dans la bulle, la vitesse varie de ± 1 m/s sur 20.
+   - À 145 536 mailles, `relax_p = 0.7` tourne en rond (résidu de pression entre 6e-4 et 1e-3) ; `relax_p = 0.4` descend à 3.5e-5
+     vers 400 itérations, puis remonte. Prendre alors `relax_p = 0.4` et `tol = 5e-5`.
+   - Origine **pas tranchée** : écoulement vraiment instationnaire, ou algorithme. Un calcul en temps de 20 ms (40 diamètres
+     parcourus, pas de 20 µs) lancé depuis l'état perturbé ne l'éteint pas nettement ; lancé depuis l'état convergé, il y reste.
 
 ## 5. Temps et mémoire
 
@@ -423,10 +435,10 @@ varie jusqu'à 1.7 fois.
 |---:|---:|---:|---:|---:|---:|---:|
 | 1 (l'exemple) | 18 192 | 0.59 | 251 | **2 min 32** | 0.28 Go | 6 Mo |
 | 1.5 | 57 216 | 2.10 | 376 | **13 min 18** | 0.57 Go | 17 Mo |
-| 2 | 145 536 | 6.3 | pas convergé (§ 4, point 9) | – | 0.97 Go | 42 Mo |
+| 2 | 145 536 | 6.3 | ≈ 370 (`relax_p = 0.4`, `tol = 5e-5`) | ≈ 30 à 40 min | 0.97 Go | 42 Mo |
 | 3 | 491 184 | 22.7 | non essayé | – | 2.9 Go | 139 Mo |
 
-(f = 2 et 3 : temps mesuré sur 20 itérations. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
+(f = 2 et 3 : temps par itération mesuré sur 20 itérations ; durée de f = 2 : estimée, 370 itérations à 5 à 6.3 s. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
 
 - **La mémoire n'est pas la limite, le temps l'est** : 3 Go suffisent pour 500 000 mailles, mais une itération y prend 23 s.
 - **Sur votre PC** : pas mesuré. Lancer l'exemple tel quel et diviser sa durée par 152 s donne le rapport de vitesse ; l'appliquer aux

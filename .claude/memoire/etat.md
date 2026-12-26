@@ -19,8 +19,9 @@
   sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
   **Turbulent pas validé** ; chaleur sous-estimée d'environ 8 % sur le maillage de l'exemple (docs § 3.17).
   Réglages à garder en 3D turbulent : `convection_U = "linearUpwind"`, `relax_p = 0.7`.
-- **T5 fait (26 décembre)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, **ne converge pas** ;
-  ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites.
+- **T5 fait (26 décembre)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
+  ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. **En rotation, convergence
+  incomplète** (oscillation dans la bulle d'entrée, sans effet > 0.05 % sur les bilans ; docs § 4 point 9).
 - **C66 (ouvert)** : k-ω et SST, frottement et chaleur trop faibles, d'ordre 1 en hauteur de première maille (y⁺ 1.4 : Nu −6 %,
   λ −13 %). README § 8 point 19, `a_faire.md`, `c66_prototype.patch`.
 - Références de T2 : cambridge.org, arxiv.org, kth.se, ansyshelp, altair, openfoam.com refusés par le réseau ;

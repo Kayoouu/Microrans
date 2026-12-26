@@ -1389,8 +1389,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    | 0.35 | +2.6 % | −5 % | −2.3 % |
    | 0.17 | +1.3 % | −3 % | −1.2 % |
 
-   Une correction d'ordre 2 a été essayée (débit à −0.7 % à y⁺ = 0.35), mais elle fait moins bien que la recette actuelle sur
-   les maillages grossiers (y⁺ = 3 : −16 % au lieu de +3.5 %) : pas intégrée. Viser y⁺ ≈ 0.2 à 0.3 avec SST ou k-ω. SA n'est pas
+   Une correction a été essayée : débit à −0.5 % au lieu de +4.3 % à y⁺ = 0.7, mais −5.7 % au lieu de +3.5 % à y⁺ = 3 : pas intégrée. Viser y⁺ ≈ 0.2 à 0.3 avec SST ou k-ω. SA n'est pas
    touché (λ change de 0.2 % quand on divise les mailles par 4). La plaque plane et les profils en SST ou k-ω n'ont pas été
    revérifiés sous cet angle.
 

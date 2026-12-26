@@ -1,8 +1,54 @@
-diff --git a/microrans/fv2d/omega_wall.py b/microrans/fv2d/omega_wall.py
-new file mode 100644
-index 0000000..bbc5f4d
---- /dev/null
-+++ b/microrans/fv2d/omega_wall.py
+diff -ruN a/microrans/fv2d/fit2.py b/microrans/fv2d/fit2.py
+--- a/microrans/fv2d/fit2.py	1970-01-01 00:00:00.000000000 +0000
++++ b/microrans/fv2d/fit2.py	2026-12-26 22:55:46.620308499 +0000
+@@ -0,0 +1,44 @@
++import numpy as np
++GX = np.array([-0.8611363115940526, -0.3399810435848563, 0.3399810435848563, 0.8611363115940526])
++GW = np.array([0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.3478548451374538])
++
++class LocalPower:
++    """φ ∝ y^m entre deux centres, m tiré du champ courant."""
++    def __init__(self, mesh, w, wall):
++        ni = mesh.n_internal; self.P, self.N = P, N = mesh.owner[:ni], mesh.neighbour
++        y = np.maximum(np.asarray(mesh.wall_distance, float), 1e-300); self.y = y
++        self.yP, self.yN = y[P], y[N]; self.yf = w * self.yP + (1 - w) * self.yN
++        self.ok = np.abs(self.yN - self.yP) > 1e-6 * np.minimum(self.yP, self.yN)
++        self.lr = np.where(self.ok, np.log(self.yN / self.yP), 1.0)
++        near = np.where(self.yP < self.yN, P, N); far = np.where(self.yP < self.yN, N, P)
++        self.near, self.far, self.wt = near, far, np.where(self.ok, np.abs(self.yN - self.yP), 0.0)
++        lo, hi = y.copy(), y.copy()
++        for c in (P, N):
++            np.minimum.at(lo, c, self.yf); np.maximum.at(hi, c, self.yf)
++        self.first = np.zeros(len(y), bool); self.first[mesh.owner[ni:][wall]] = True
++        below, above = y - lo, hi - y
++        self.has_in, self.has_out = below > 1e-3 * above, above > 1e-3 * below
++        below = np.where(self.has_in, below, np.minimum(above, y)); above = np.where(self.has_out, above, below)
++        below = np.where(self.first, y, np.minimum(below, 0.99 * y))
++        self.a, self.b = y - below, y + above
++    def power(self, phi, lo, hi):
++        r = np.log(np.maximum(phi[self.N], 1e-300) / np.maximum(phi[self.P], 1e-300)) / self.lr
++        return np.where(self.ok, np.clip(r, lo, hi), 0.0)
++    def face(self, m):
++        """pente exacte de y^m à la face / pente linéaire."""
++        t = self.yN / self.yP; mm = np.where(np.abs(m) < 1e-4, 1e-4, m)
++        f = mm * (self.yf / self.yP) ** mm / self.yf * (self.yN - self.yP) / np.where(self.ok, t ** mm - 1.0, 1.0)
++        return np.where(self.ok, f, 1.0)
++    def sides(self, m):
++        n = len(self.y); bc = np.bincount
++        def avg(c):
++            s = bc(c, self.wt, n); return bc(c, self.wt * m, n) / np.maximum(s, 1e-300), s > 0
++        (mi, hi), (mo, ho) = avg(self.far), avg(self.near)
++        return np.where(hi, mi, mo), np.where(ho, mo, mi)
++    def cell(self, qi, qo):
++        """moyenne de (y/y_c)^q sur la maille, q différent des deux côtés du centre."""
++        y, a, b = self.y, self.a, self.b; out = 0.0
++        for x, w in zip(GX, GW):
++            u = 0.5 * (a + y) + 0.5 * (y - a) * x; v = 0.5 * (y + b) + 0.5 * (b - y) * x
++            out = out + 0.5 * w * ((y - a) * (u / y) ** qi + (b - y) * (v / y) ** qo)
++        return np.where(b - a > 1e-6 * y, out / np.maximum(b - a, 1e-300), 1.0)
+diff -ruN a/microrans/fv2d/omega_wall.py b/microrans/fv2d/omega_wall.py
+--- a/microrans/fv2d/omega_wall.py	1970-01-01 00:00:00.000000000 +0000
++++ b/microrans/fv2d/omega_wall.py	2026-12-26 22:55:46.619288163 +0000
 @@ -0,0 +1,44 @@
 +"""ω près d'une paroi résolue (k-ω, SST) : coefficients ajustés à la sous-couche visqueuse (C66).
 +
@@ -48,11 +94,10 @@ index 0000000..bbc5f4d
 +    a, b, c = (y - below)[ok], (y + above)[ok], y[ok]
 +    sink[ok] = c ** 4 * (1.0 / a ** 3 - 1.0 / b ** 3) / (3.0 * (b - a))
 +    return diff, sink, first
-diff --git a/microrans/fv2d/solver.py b/microrans/fv2d/solver.py
-index 0f14c4e..4da06fc 100644
---- a/microrans/fv2d/solver.py
-+++ b/microrans/fv2d/solver.py
-@@ -191,6 +191,9 @@ class Settings:
+diff -ruN a/microrans/fv2d/solver.py b/microrans/fv2d/solver.py
+--- a/microrans/fv2d/solver.py	2026-12-26 21:38:31.000000000 +0000
++++ b/microrans/fv2d/solver.py	2026-12-26 22:55:46.619174405 +0000
+@@ -191,6 +191,9 @@
      # traitement pariétal : resolved (y⁺ ≲ 1, défaut) | wall_function (loi de Spalding,
      # y⁺ ≈ 1 à 300 ; SA, k-ω, SST — pas le k-ε Launder-Sharma bas-Reynolds)
      wall_treatment: str = "resolved"
@@ -62,17 +107,33 @@ index 0f14c4e..4da06fc 100644
      # matériel : cpu (NumPy/SciPy) | cuda | rocm | intel (expérimental : microrans/backend.py)
      backend: str = "cpu"
      # CPU : noyaux Numba fusionnés (facultatifs, gain mesuré ~10 % : voir fv2d/kernels.py) ;
-@@ -555,6 +558,9 @@ class Step2D:
+@@ -554,7 +557,25 @@
+         phi = s.state[name]
          bc = s.scalar_bc(name)
          gam_i = fvm.interp(gamma)
++        if s.LOG and s.model_name != "laminar":
++            gam_i = s.nu + s.nut_face(gamma - s.nu)
          gam_b = gamma[fvm.Pb]
 +        fit = s.omega_fit if name == "omega" else None
-+        if fit is not None:
++        lp = getattr(s, "_lp", None) if s.FIT2 else None
++        if lp is not None and name in ("k", "omega"):
++            kk, ww = s.state["k"], s.state["omega"]
++            mw = lp.power(ww, -2.0, 0.0)
++            if name == "omega":
++                gam_i = gam_i * lp.face(mw)
++            elif s.FIT2 > 1:
++                mk = lp.power(kk, 0.0, 3.23)
++                gam_i = gam_i * lp.face(mk)
++                (ki, ko), (wi, wo) = lp.sides(mk), lp.sides(mw)
++                first = lp.first
++                sink = sink * lp.cell(np.where(first, 1.23, ki + wi), ko + wo)
++                gam_b = xp.where(s.is_wall, 0.0, gam_b)
++        elif fit is not None:
 +            gam_i = gam_i * fit[0]
          # gradient : correction non orthogonale et/ou convection linearUpwind(Limited)
          # (auparavant ignoré sur maillage orthogonal : linearUpwind y retombait sur upwind)
          scheme = s.settings.convection_turb
-@@ -581,9 +587,9 @@ class Step2D:
+@@ -581,9 +602,9 @@
                  extra = xp.minimum(extra, bound)
              rhs += extra * phi
              diag = diag + extra
@@ -84,7 +145,7 @@ index 0f14c4e..4da06fc 100644
              up = xp.where(mask[fvm.P], 0.0, up)
              lo = xp.where(mask[fvm.N], 0.0, lo)
              rhs = xp.where(mask, diag * val, rhs)
-@@ -762,6 +768,7 @@ class Solver2D:
+@@ -762,6 +783,7 @@
          self.model.wall_nodes = self.backend.asarray(self.model.wall_nodes)
          self.wall_function = self.settings.wall_treatment == "wall_function"
          self._setup_accuracy()
@@ -92,10 +153,25 @@ index 0f14c4e..4da06fc 100644
          if self.settings.wall_treatment not in ("resolved", "wall_function"):
              raise ValueError("wall_treatment : 'resolved' ou 'wall_function'.")
          if self.wall_function and self.model_name == "ke":
-@@ -1564,6 +1571,24 @@ class Solver2D:
+@@ -1564,6 +1586,42 @@
          val = xp.bincount(fvm.Pb, weights=xp.where(w, sw, 0.0), minlength=fvm.nc)
          return cnt > 0, val / xp.maximum(cnt, 1.0)
  
++    LOG = 0
++    FIT2 = 0
++    def nut_face(self, nut=None):
++        nut = self.nut if nut is None else nut
++        f = self.fvm; lin = f.interp(nut)
++        if not self.LOG:
++            return lin
++        if not hasattr(self, "_lg"):
++            y = np.maximum(self.mesh.wall_distance, 1e-300); yP, yN = y[f.P], y[f.N]; yf = f.w * yP + (1 - f.w) * yN
++            r = np.log(yN / yP); ok = np.abs(r) > 1e-3
++            t = np.where(ok, np.log(yf / yP) / np.where(ok, r, 1.0), 1 - f.w)
++            self._lg = (t, np.clip(4.0 * ((yN - yP) / yf) ** 2, 0, 1) if self.LOG == 1 else np.ones(len(t)))
++        t, b = self._lg; a, c = np.maximum(nut[f.P], 1e-30), np.maximum(nut[f.N], 1e-30)
++        return (1 - b) * lin + b * np.exp((1 - t) * np.log(a) + t * np.log(c))
++
 +    def _setup_omega_wall(self):
 +        """omega_wall = "fitted" : (facteur de diffusion, mailles de paroi, ω imposé), et facteur du puits donné au
 +        modèle ; None : ω de Menter imposé à la paroi, ou lois de paroi."""
@@ -113,11 +189,44 @@ index 0f14c4e..4da06fc 100644
 +        value = 6.0 * self.nu / (beta * np.maximum(np.asarray(self.mesh.wall_distance, dtype=float), 1e-300) ** 2)
 +        self.omega_fit = (A(diff), A(first), A(value))
 +        self.model.omega_sink = A(sink)
++        if self.FIT2:
++            from .fit2 import LocalPower
++            self._lp = LocalPower(self.mesh, np.asarray(self.fvm.w, float), wall)
 +
      def _omega_wall_cells(self):
          """ω imposé dans les cellules pariétales (omegaWallFunction d'OpenFOAM) :
          ω = √(ω_vis² + ω_log²), ω_vis = 6ν/(β₁y²), ω_log = u_τ/(√β* κ y)."""
-@@ -3041,6 +3066,9 @@ class Solver2D:
+@@ -1707,7 +1765,7 @@
+         fvm, s, e = self.fvm, self.settings, self.energy
+         alpha = self.nu / float(e["Pr"])
+         a_eff = alpha + self.nut / float(e["Pr_t"])
+-        gam_i = fvm.interp(a_eff)
++        gam_i = fvm.interp(a_eff) if self.model_name == "laminar" else alpha + self.nut_face() / float(e["Pr_t"])
+         gam_b = xp.where(self.is_wall, self._wall_diffusivity(alpha), a_eff[fvm.Pb])
+         bc = self.temperature_bc()
+         Tb = fvm.face_values(self.T, bc[0] * self.T[fvm.Pb] + bc[1], bc[0] != 0.0)
+@@ -1916,8 +1974,8 @@
+         de ν(γ̇) des cellules (avant C55) est trop forte : canal, n = 0.5, 64 mailles, débit
+         −0.14 % ; à la face : −0.03 %."""
+         if self.rheology is None:
+-            return self.fvm.interp(self.nu_lam + self.nut)
+-        return self.nu_face + self.fvm.interp(self.nut)
++            return self.nu_lam + self.nut_face()
++        return self.nu_face + self.nut_face()
+ 
+     def _update_viscosity(self):
+         """ν = ν(γ̇) au champ de vitesse courant (sous-relaxé en stationnaire : relax) ;
+@@ -2281,6 +2339,9 @@
+             return
+         flow = self.flow()
+         step = Step2D(self, a0, hist or {}, relax, flow)
++        if self.FIT2 and hasattr(self, "_lp"):
++            wi, wo = self._lp.sides(self._lp.power(self.state["omega"], -2.0, 0.0))
++            self.model.omega_sink = self._lp.cell(2 * wi, 2 * wo)
+         new = self.model.update(self.state, flow, step)
+         self.state.update(new)
+         self.update_nut()
+@@ -3041,6 +3102,9 @@
              self.T = h(self.T)
          self.model.d = h(self.model.d)
          self.model.wall_nodes = h(self.model.wall_nodes)
@@ -127,11 +236,10 @@ index 0f14c4e..4da06fc 100644
          self.settings.backend = "cpu"
          self.fvm = FVM(self.mesh, "cpu", self.axisymmetric, numba=self.settings.numba,
                         threads=self.settings.threads, gradient=self.settings.gradient)
-diff --git a/microrans/models/base.py b/microrans/models/base.py
-index 452bc1c..64614fc 100644
---- a/microrans/models/base.py
-+++ b/microrans/models/base.py
-@@ -48,6 +48,8 @@ class TurbulenceModel(ABC):
+diff -ruN a/microrans/models/base.py b/microrans/models/base.py
+--- a/microrans/models/base.py	2026-12-26 21:38:31.000000000 +0000
++++ b/microrans/models/base.py	2026-12-26 22:55:46.625658594 +0000
+@@ -48,6 +48,8 @@
      wall_zero_gradient: tuple[str, ...] = ()
      # correction de rotation et de courbure de Spalart et Shur (sa, sst ; 2D plan et 3D)
      rotation_correction = False
@@ -140,11 +248,10 @@ index 452bc1c..64614fc 100644
  
      def __init__(self, grid, nu: float):
          self.grid = grid
-diff --git a/microrans/models/k_omega.py b/microrans/models/k_omega.py
-index b989d9a..aa69204 100644
---- a/microrans/models/k_omega.py
-+++ b/microrans/models/k_omega.py
-@@ -57,8 +57,9 @@ class WilcoxKOmega2006(TurbulenceModel):
+diff -ruN a/microrans/models/k_omega.py b/microrans/models/k_omega.py
+--- a/microrans/models/k_omega.py	2026-12-26 21:38:31.000000000 +0000
++++ b/microrans/models/k_omega.py	2026-12-26 22:55:46.625678110 +0000
+@@ -57,8 +57,9 @@
          cross = self.ops.grad_dot(k_new, w, "k", "omega")
          cross_diff = anp.where(cross > 0.0, self.sigma_do * cross / w, 0.0)
          # α (ω/k) P_k = α (ω/ω̃) S² ; Newton sur −βω² et sur la diffusion croisée (∝ 1/ω).
@@ -156,11 +263,10 @@ index b989d9a..aa69204 100644
          source, sink = linearize_source(w, q, dq)
          w_new = self._solve(step, "omega", nu + self.sigma * k_new / w, source, sink)
          return {"k": k_new, "omega": w_new}
-diff --git a/microrans/models/k_omega_sst.py b/microrans/models/k_omega_sst.py
-index 5c930cc..bec98c9 100644
---- a/microrans/models/k_omega_sst.py
-+++ b/microrans/models/k_omega_sst.py
-@@ -92,7 +92,7 @@ class MenterSST(TurbulenceModel):
+diff -ruN a/microrans/models/k_omega_sst.py b/microrans/models/k_omega_sst.py
+--- a/microrans/models/k_omega_sst.py	2026-12-26 21:38:31.000000000 +0000
++++ b/microrans/models/k_omega_sst.py	2026-12-26 22:55:46.625687585 +0000
+@@ -92,7 +92,7 @@
  
          sigma_k = blend(self.sigma_k1, self.sigma_k2)
          sigma_w = blend(self.sigma_w1, self.sigma_w2)
@@ -169,11 +275,10 @@ index 5c930cc..bec98c9 100644
          gamma = blend(self.gamma1, self.gamma2)
  
          prod_k = fr * anp.minimum(nut * s2, 10.0 * bs * k * w)
-diff --git a/microrans/models/transition_gamma.py b/microrans/models/transition_gamma.py
-index 57dd008..cecfd10 100644
---- a/microrans/models/transition_gamma.py
-+++ b/microrans/models/transition_gamma.py
-@@ -167,7 +167,7 @@ class MenterSSTGamma(MenterSST):
+diff -ruN a/microrans/models/transition_gamma.py b/microrans/models/transition_gamma.py
+--- a/microrans/models/transition_gamma.py	2026-12-26 21:38:31.000000000 +0000
++++ b/microrans/models/transition_gamma.py	2026-12-26 22:55:46.625710315 +0000
+@@ -167,7 +167,7 @@
  
          sigma_k = blend(self.sigma_k1, self.sigma_k2)
          sigma_w = blend(self.sigma_w1, self.sigma_w2)

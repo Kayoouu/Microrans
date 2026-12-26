@@ -10,10 +10,16 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
   Trois calculs à 145 536 mailles ensemble : 5 à 6 s/it chacun.
 - **×2 (145 536) ne converge pas avec relax_p = 0.7** : cycle de 26 it, p entre 6e-4 et 1e-3 vers 740 à 780 it. Vu seulement après une
   heure, le calcul étant muet : arrêté. Règle : un calcul long écrit toujours son historique.
+- Suite : avec relax_p = 0.4, ×2 descend à 3.5e-5 (it 400) puis remonte à 3e-3 (it 1 500) ; Q 10.31e-3, perte 228.8, T 409.99,
+  Nu 29.5 (38.3 / 16.6). **L'exemple publié a le même défaut, caché par sa tolérance** (1e-5) : prolongé à 0.7, plancher 5e-6 puis
+  2.1e-5 à 1 000 it ; à 0.3 et 0.4, remontée à 2.6e-3 et 8e-4. relax_U 0.8 : idem. Sans rotation : 8e-7, sans remontée.
+  Écart type maximal en (0.4, ±0.05, 0.84) d : bulle, côté +x. En temps (BDF2, 20 µs) : état convergé immobile 20 ms ; état
+  perturbé : oscille, écart 0.112 (12 ms) → 0.082 (20 ms) ; à 50 µs (Courant 36), irrégulier dès 3.5 ms, effet du pas : écarté.
 - **C66** : la cause des +1 % de chaleur par doublement (T4) est ω à la paroi (60ν/(β₁y₁²), Menter) : ω calculé décalé de 1.2 y₁, erreur
   d'ordre 1 sur frottement et chaleur en k-ω et SST. Tableau : README § 8 point 19. L'accord publié du tuyau (SST +1.8 %, k-ω −0.1 %)
-  venait en partie de là (+4.4 et +2.4 % sur mailles 4 fois plus fines). Prototype ajusté d'ordre 2 : meilleur sous y⁺ ≈ 1, bien pire
-  au-dessus de 3 : pas intégré (`c66_prototype.patch`, détail dans `a_faire.md`).
+  venait en partie de là (+4.4 et +2.4 % sur mailles 4 fois plus fines). Prototypes A et B (`c66_prototype.patch`, chiffres dans
+  `a_faire.md`) : B divise l'erreur par 2 à 8 sous y⁺ 1.4 et rend la chaleur du trou juste à 2 % dès 1 001 mailles, mais la perte de
+  charge y perd 4 à 5 % : pas intégré.
 
 ## 2026-12-26 — T4 : trou radial tournant en 3D ; U23
 

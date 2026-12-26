@@ -148,6 +148,12 @@ def etabli():
                 + f" ({NOTE[s.ok]}, {s.iterations} it, {s.t:.0f} s)", flush=True)
 
 
+def progress(s, it):
+    """Avancement sur stderr toutes les 50 itérations (un maillage fin prend plus d'une heure)."""
+    if it % 50 == 0:
+        print(f"    it {it} : " + "  ".join(f"{k} {v:.1e}" for k, v in s.residuals_now.items()), file=sys.stderr, flush=True)
+
+
 def example(f=1.0, rotating=True, axi=None, **solver):
     """L'exemple fourni, mailles f fois plus fines ; rotating=False : ni rotation, ni flottabilité ; axi : le même trou
     en axisymétrique, axi mailles dans le rayon du trou."""
@@ -185,7 +191,7 @@ def example(f=1.0, rotating=True, axi=None, **solver):
         for k in ("first_height", "first_dz"):
             m[k] /= f
     s, t0 = build_solver(copy.deepcopy(c), EXAMPLE.parent, verbose=False), time.perf_counter()
-    ok = s.run_steady()
+    ok = s.run_steady(callback=progress)
     ports, loss = s.port_report()
     sl = s.patch_slices["hole"]
     q, A = np.abs(s.wall_heat_flux("hole")[1]), s.fvm.magSb[sl]
