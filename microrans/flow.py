@@ -30,6 +30,8 @@ class FlowField:
         """Ω = |rot U| = |dU/dy|."""
         return np.abs(self.dudy)
 
+    absolute_vorticity = vorticity               # canal 1D : repère fixe
+
     @property
     def second_derivative_sq(self) -> np.ndarray:
         """Σ (∂²Uᵢ/∂xⱼ∂xₖ)² = (d²U/dy²)² (terme E du k-ε de Launder-Sharma)."""

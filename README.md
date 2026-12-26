@@ -13,7 +13,8 @@ Outil de simulation d'écoulements **incompressibles** (laminaires ou turbulents
   fluides non newtoniens (loi puissance, Carreau, Cross, Bingham, Herschel-Bulkley, Casson) ;
   zones poreuses (filtres, échangeurs : Darcy-Forchheimer, anisotropes) ; rotation propre
   (swirl) en axisymétrique et disques actuateurs (hélices, éoliennes, ventilateurs) ;
-  **repère tournant** 2D et 3D, laminaire (centrifuge et Coriolis, `docs/repere_tournant.md`) ;
+  **repère tournant** 2D et 3D, laminaire et turbulent, sans thermique (centrifuge et Coriolis,
+  `docs/repere_tournant.md`) ;
   polaires et balayages de paramètres ; reprise de calcul ; mailleur intégré et
   import/export Gmsh / SU2 / VTK / OpenFOAM ;
 - **compressible, 2D plan** : solveur en densité (flux de Roe ou HLLC, ordre 2 limité,
@@ -256,7 +257,7 @@ nu0 = 5.33e-5
 nu_inf = 3.29e-6
 lambda = 3.313
 n = 0.3568
-[rotation]                 # optionnel : repère tournant (docs/repere_tournant.md), laminaire
+[rotation]                 # optionnel : repère tournant (docs/repere_tournant.md), sans thermique
 omega = 10.0               # rad/s ; 3D : [Ωx, Ωy, Ωz], ou rpm + axis ; center : point de l'axe
 [energy]                   # optionnel : thermique
 Pr = 0.71
@@ -339,13 +340,13 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Domaine | Méthode | Inspiration |
 |---|---|---|
 | Géométrie | objets CSG (union, différence, intersection), NACA 4 chiffres, splines, import `.dat` (Selig/Lednicer), `.csv`, `.svg`, `.dxf` | Gmsh, SolidWorks→DXF |
-| Maillage | multi-blocs avec progression et arêtes courbes ; O-grid ; maillage en C (profils) ; points resserrés selon la courbure du corps et vers le bord de fuite ; triangles (DistMesh) ; hybride couches limites + triangles ; qualité `checkMesh` | blockMesh, Gmsh, « inflation » Fluent |
+| Maillage | multi-blocs avec progression et arêtes courbes ; O-grid ; disque en quadrilatères ; maillage en C (profils) ; points resserrés selon la courbure du corps et vers le bord de fuite ; triangles (DistMesh) ; hybride couches limites + triangles ; qualité `checkMesh` | blockMesh, Gmsh, « inflation » Fluent |
 | Formats | Gmsh `.msh` (2.2, 4.1 et 4.2, texte ou binaire, 2D et 3D, ordre 1), SU2, VTK, OpenFOAM `polyMesh` | — |
 | Discrétisation | volumes finis colocalisés, polygones quelconques, gradient de Green-Gauss, valeurs ramenées au centre des faces quand le maillage est asymétrique (triangles, hybride, tétraèdres, profils : `[solver] gradient`), correction non orthogonale limitée, convection `kappa` (défaut, κ = 1/3), `linearUpwind`, `linearUpwindLimited`, `upwind`, frottement d'ordre 2 aux parois | OpenFOAM |
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE à projection incrémentale rotationnelle (instationnaire ; Guermond & Shen 2004), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
 | Temps | Euler, BDF2 à pas variable, Crank-Nicolson (θ automatique), RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique, message si le calcul oscille d'un pas à l'autre | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
-| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton | NASA TMR |
+| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Smirnov et Menter (2009) |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
 | Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` | buoyantBoussinesq d'OpenFOAM |
@@ -353,9 +354,9 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Non newtonien | ν(γ̇) : loi puissance, Carreau(-Yasuda), Cross, Herschel-Bulkley / Bingham (bi-viscosité), Casson ; ν pariétal au cisaillement de paroi ; itération de Picard, sous-relaxation locale réduite là où ν oscille | `generalisedNewtonian` d'OpenFOAM, « Non-Newtonian » de Fluent |
 | Milieux poreux | Darcy-Forchheimer (vitesse superficielle), tenseurs anisotropes tournés, terme diagonal implicite, résistance incluse dans le gradient de pression imposé aux parois (`fixedFluxPressure`) | `explicitPorositySource` d'OpenFOAM, « Porous zone » de Fluent |
 | Rotation propre | u_θ transportée (axisymétrique) : termes −ν_eff u_θ/r², −(∂ν_eff/∂r) u_θ/r, −u_r u_θ/r, force centrifuge u_θ²/r, parois tournantes (Ω r), couple pariétal avec τ_rθ = ν r ∂(u_θ/r)/∂r | `wedge` + 3e composante d'OpenFOAM, « Axisymmetric swirl » de Fluent |
-| Repère tournant | vitesses relatives, pression réduite p − ½\|Ω×r\|² (centrifuge exacte à masse volumique constante), Coriolis implicite, composantes résolues ensemble | `SRFSimpleFoam` d'OpenFOAM, « Moving reference frame » de Fluent |
+| Repère tournant | vitesses relatives, pression réduite p − ½\|Ω×r\|² (centrifuge exacte à masse volumique constante), Coriolis tiré des débits (exactement équilibré par la pression en 2D), implicite en SIMPLEC, composantes résolues ensemble | `SRFSimpleFoam` d'OpenFOAM, « Moving reference frame » de Fluent |
 | Disques actuateurs | poussée et couple répartis dans une zone mince (uniforme ou Hough-Ordway), C_T ou poussée imposés, vitesse au disque et puissance | `actuationDiskSource` d'OpenFOAM, « fan / virtual blade » de Fluent |
-| Conditions limites | paroi (mobile), entrée (vitesse ou débit, profil uniforme ou parabolique), pression totale, sortie, symétrie, champ lointain (corrigé de la vitesse induite par un corps isolé : `fv2d/farfield.py`, C59), périodicité, axe | SU2 / OpenFOAM (`flowRateInletVelocity`, `totalPressure`) |
+| Conditions limites | paroi (mobile), entrée (vitesse ou débit, profil uniforme ou parabolique), pression totale, sortie (pression uniforme `p` ou moyenne `p_mean`), symétrie, champ lointain (corrigé de la vitesse induite par un corps isolé : `fv2d/farfield.py`, C59), périodicité, axe | SU2 / OpenFOAM (`flowRateInletVelocity`, `totalPressure`) |
 | Axisymétrique | secteur d'un radian (volumes et surfaces pondérés par r), gradient avec faces latérales, contrainte circonférentielle −2ν_eff u_r/r², déformation (u_r/r)², moyenne des diagonales dans H/A | `wedge` d'OpenFOAM, « Axisymmetric » de Fluent |
 | Arrêt | résidus normalisés (OpenFOAM) ou stabilisation des efforts (moniteurs Fluent) | — |
 | Études | reprise exacte / interpolation sur un autre maillage ; démarrage multigrille ; polaire (incidence de l'écoulement, continuation) ; balayage de n'importe quel paramètre | `mapFields`, FMG de Fluent, polaires Fluent / SU2 |
@@ -856,7 +857,10 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Taylor-Couette (R2/R1 = 2) | erreur u_θ (32 cellules) ; couple intérieur / extérieur | 9.5e-5 (avant C55 : 3.1e-4) ; écarts 7.9e-5 / 1.9e-4 (ordre 2) | exact |
 | Taylor-Couette, plan (x, y), cylindre intérieur tournant : newtonien ; loi puissance n = 0.5 et 1.5 | couple du cylindre (1 024 / 4 096 cellules) | +2.7 / +1.5 % ; +2.4 / +1.4 % ; +2.8 / +1.5 % | exact (avant C45 : −36 %) |
 | idem, rotation propre (`swirl`), loi puissance n = 0.5 et 1.5 | couple (32 cellules) | −0.3 % ; +0.004 % | exact |
-| Repère tournant : couche d'Ekman (24 / 48 / 96 mailles sur 6 δ) ; Taylor-Couette (128 × 32) | vitesse ; vitesse et pression | 0.32 / 0.10 / 0.029 % ; 0.11 et 0.43 % (repère fixe : 0.11 et 0.46 %) ; autres : `docs/repere_tournant.md` | exact |
+| Repère tournant : couche d'Ekman (24 / 48 / 96 mailles sur 6 δ) ; Taylor-Couette (128 × 32) | vitesse ; vitesse et pression | 0.32 / 0.10 / 0.029 % ; 0.11 et 0.46 % (repère fixe : 0.11 et 0.46 %) ; autres : `docs/repere_tournant.md` | exact |
+| Conduite ronde tournante, laminaire (K_l = 1e3 et 1e5, 1 280 mailles) | débit à gradient de pression donné | −0.04 % ; +0.33 % | code spectral indépendant |
+| Canal tournant turbulent, SST corrigé, Re_b = 20 000, 2Ωh/U = 0.15 et 0.45 (128 mailles) | u_τ / u_τ sans rotation : paroi stable ; paroi instable | 0.769 et 0.576 ; 1.029 et 0.922 | DNS (extraits) : 0.825 et 0.594 ; – et 0.988 |
+| Conduite ronde tournante, turbulente, SST, Re = 20 000, 2Ωd/U = 0.1 / 0.25 / 0.5 | λ / λ sans rotation | 1.140 / 1.266 / 1.385 | loi d'Ito et Nanbu (de mémoire) : 1.117 / 1.235 / 1.346 |
 | Tuyau tournant (rotation solide) | u_θ ; p(R) − p(0) | Ω r (2e-5, itératif) ; Ω²R²/2 à 1 % | exact |
 | Éolienne en disque actuateur, C_T = 0.5 | vitesse au disque et puissance : 120×60 / 240×120 (Re = 100) ; 240×120 (Re = 500) | +0.08 % / +0.94 % (avant C55 : −0.76 / +0.81 %) ; +0.09 % (non remesuré) | théorie de Froude (a = 0.146, C_P = 0.427) |
 | Disque avec couple Q | flux de moment cinétique en sortie | Q à 2 % | conservation |
@@ -1300,8 +1304,8 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    loin en aval ; pas de sortie « sans contrainte » (essai abandonné : il comptait deux fois
    la contrainte visqueuse normale).
 12. **Axisymétrique** : axe = x, rayon = y ; rotation propre (`swirl`) laminaire validée
-   (Taylor-Couette), avec turbulence non validée (les modèles RANS ne prennent pas en compte
-   la stabilisation par la rotation : pas de correction de courbure / rotation). Terme E du k-ε Launder-Sharma : dérivées
+   (Taylor-Couette), avec turbulence non validée (en axisymétrique, les modèles RANS ne prennent pas
+   en compte la stabilisation par la rotation : pas de correction de courbure / rotation). Terme E du k-ε Launder-Sharma : dérivées
    secondes circonférentielles négligées. La quantité de mouvement axiale n'est conservée qu'à
    l'erreur de discrétisation près : sphère Re = 100, traînée déduite des frontières ouvertes
    +9.3 / +2.4 / +0.6 % (1 024 / 4 096 / 16 384 mailles), alors que l'effort affiché, lu sur la
@@ -1363,10 +1367,11 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      en 2D), le gradient n'y convergeait pas du tout ;
    - LU directe seulement sous 2 000 cellules en 3D (au-delà : AMG ; LU 3D de 32 768
      cellules : 7 s par résolution contre 0.04 s en AMG).
-18. **Repère tournant** (`[rotation]`) : validé en laminaire sans thermique seulement. Les modèles de
-   turbulence ignorent la rotation (avertissement) et la flottabilité centrifuge n'existe pas : ne pas
-   s'en servir pour un canal de refroidissement réel pour l'instant. À rotation forte (Ω L / U > 10),
-   maillage fin nécessaire et convergence lente ; `docs/repere_tournant.md` § 4.
+18. **Repère tournant** (`[rotation]`) : validé sans thermique seulement ; la flottabilité centrifuge
+   n'existe pas : ne pas s'en servir pour les échanges de chaleur d'un canal de refroidissement réel. En
+   turbulent, SST (corrigé) est à 3 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres modèles
+   ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Pas de
+   comparaison directe avec une expérience ; `docs/repere_tournant.md` § 4.
 
 ## 9. Feuille de route
 

@@ -119,6 +119,12 @@ class RotatingFrame:
         """Ω×r : vitesse du repère, à ajouter à U pour la vitesse absolue."""
         return _cross(self.w, np.asarray(X, dtype=float) - self.center, np)
 
+    def spin(self):
+        """[Ω×] : gradient de la vitesse du repère, ∂(Ω×r)_i/∂x_j. gradU + spin() : gradient de la
+        vitesse absolue."""
+        x, y, z = self.w
+        return self._asarray(np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])[:self.dim, :self.dim])
+
     def coriolis(self, U):
         """−2 Ω×U (accélération)."""
         return -2.0 * _cross(self.w, U, self.xp)

@@ -26,10 +26,12 @@ from .geometry import Circle, NACA4, Rectangle, shape_from_dict
 from .io import read_mesh
 from .mesh import Mesh2D
 from .cgrid import c_grid
+from .disk import disk_mesh
 from .ogrid import o_grid
 from .unstructured import hybrid_mesh, surface_refinement, triangulate
 
-MESH_TYPES = ("blocks", "rectangle", "ogrid", "cgrid", "unstructured", "hybrid", "file", "box")
+MESH_TYPES = ("blocks", "rectangle", "ogrid", "cgrid", "unstructured", "hybrid", "file", "box",
+              "disk")
 
 
 def load_config(path) -> dict:
@@ -123,6 +125,10 @@ def _build_mesh(cfg: dict, base_dir=".", verbose: bool = False) -> Mesh2D:
                         m["ny"], m["nz"], tuple(m.get("grading", (1.0, 1.0, 1.0))),
                         m.get("names"), m.get("patch_types"),
                         [tuple(p) for p in m["periodic"]] if m.get("periodic") else None)
+    if kind == "disk":
+        return disk_mesh(m.get("radius", 0.5), m.get("n_side", 12), m.get("n_radial", 12),
+                         m.get("first_height"), m.get("core", 0.6),
+                         center=m.get("center", (0.0, 0.0)), name=m.get("name", "wall"))
     if kind == "rectangle":
         return rectangle_mesh(m["x0"], m["x1"], m["y0"], m["y1"], m["nx"], m["ny"],
                               tuple(m.get("grading", (1.0, 1.0))), m.get("names"),

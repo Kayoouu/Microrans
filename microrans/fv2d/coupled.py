@@ -155,6 +155,29 @@ def _solve(s, A, rhs, x0, r0):
     return x
 
 
+def _coriolis_pressure(s, before):
+    """Suit la rotation sans la mettre dans la matrice. En 2D, Coriolis est le gradient de 2Ωψ (ψ : fonction
+    de courant des débits) : l'écart entre l'itéré précédent, employé au second membre, et le nouveau se
+    reporte sur la pression, φ_N − φ_P = Δf·d, et la vitesse ne le voit pas. Avec −2Ω×U implicite, il
+    fallait 1 198 itérations au lieu de 19 (cavité 64², Ω L / U = 100). before : force aux faces · S."""
+    fvm, st = s.fvm, s.__dict__.setdefault("_coupled_coriolis", {})
+    if "solve" not in st:
+        nc, P, N, Pb = fvm.nc, np.asarray(fvm.P), np.asarray(fvm.N), np.asarray(fvm.Pb)
+        i, g = np.arange(nc), fvm.g
+        fixed, free = np.asarray(s.kindP) == 0, np.zeros(fvm.nb, dtype=bool)
+        for sl, _ in s.mean_p:                  # pression moyenne : son profil suit le potentiel
+            free[sl], fixed[sl] = True, False
+        diag = np.bincount(P, g, nc) + np.bincount(N, g, nc) + np.bincount(
+            Pb, np.where(fixed, fvm.magSb / fvm.dperp, 0.0), nc)
+        st["ref"] = None if fixed.any() else np.asarray(fvm.Pb)[free] if free.any() else [0]
+        if not fixed.any():
+            diag[0] *= 2.0
+        st["solve"] = _factor(_coo([i, P, N], [i, N, P], [diag, -g, -g], (nc, nc)), True)
+    df = np.sum(s._coriolis(True) * fvm.Si, axis=1) - before
+    phi = st["solve"](-(np.bincount(fvm.P, df, fvm.nc) - np.bincount(fvm.N, df, fvm.nc)))
+    return phi if st["ref"] is None else phi - np.mean(phi[st["ref"]])
+
+
 def coupled_step(s, eqs, relax=1.0, a0=0.0):
     """Une itération couplée ; `eqs` = équations de quantité de mouvement (sans gradient
     de pression) déjà relaxées par `relax` (ou avec le terme de pseudo-temps a0·V). Met à
@@ -192,11 +215,11 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
         vals += [diag, up, lo]
         rhs[c::3] = b
 
-    if s.rot is not None:                      # Coriolis : (2Ω×U)_x = −2Ω v, (2Ω×U)_y = 2Ω u
-        z = 2.0 * float(s.rot.w[2]) * V
-        rows += [3 * cells, 3 * cells + 1]
-        cols += [3 * cells + 1, 3 * cells]
-        vals += [-z, z]
+    if s.rot is not None:                      # absent de eqs, où il est implicite
+        cor = s.rot.coriolis(U) * V[:, None]
+        rhs[0::3] += cor[:, 0]
+        rhs[1::3] += cor[:, 1]
+        before = np.sum(s._coriolis(True) * Si, axis=1)
 
     # --- blocs G (gradient de pression × V) : Σ p_f S_f, p_f = w p_P + (1 − w) p_N
     pa, pbeta, pg, pd = s.pressure_bc()
@@ -303,3 +326,5 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
     if nb:
         s.F_b = (Fb_const + np.where(zg, np.sum(s.U[Pb] * Sb, axis=1), 0.0)
                  - rAb * magSb * pg * s.p[Pb])
+    if s.rot is not None:
+        s.p = s.p + _coriolis_pressure(s, before)

@@ -16,8 +16,8 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
       documenté ; cylindre M = 3 sur 64 × 32 : résidus à 1e-5, documenté.
 - [x] T1 Repère tournant en 2D et 3D (centrifuge et Coriolis), vérifié sur la rotation solide et la couche
       d'Ekman : fait le 26 décembre (C63). Reste : conduite carrée à Ω D / U ≈ 35 non convergée en 1 500 it.
-- [ ] T2 Canal ou conduite en rotation, laminaire puis turbulent, avec une correction de rotation du modèle
-      de turbulence.
+- [x] T2 Canal ou conduite en rotation, laminaire puis turbulent, avec une correction de rotation du modèle
+      de turbulence : fait le 26 décembre (C64). Reste : SST à 2Ωh/U ≥ 0.9, références à lire à la source.
 - [ ] T3 Thermique et flottabilité centrifuge.
 - [ ] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface.
 - [ ] T5 Mesure du temps et de la mémoire sur ce cas (objectif : tenir sur le PC de l'utilisateur ;

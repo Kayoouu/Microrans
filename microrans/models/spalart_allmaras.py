@@ -25,14 +25,18 @@ class SpalartAllmaras(TurbulenceModel):
     ct3, ct4 = 1.2, 0.5
     cv2, cv3 = 0.7, 0.9
     cw1 = cb1 / kappa ** 2 + (1.0 + cb2) / sigma
+    cr2 = 12.0                                   # SA-RC (Shur et al., 2000) ; c_r1 = c_r3 = 1
 
-    def __init__(self, grid, nu, ft2: bool = False):
+    def __init__(self, grid, nu, ft2: bool = False, rotation_correction: bool = False):
         super().__init__(grid, nu)
+        self.rotation_correction = bool(rotation_correction)
         self.use_ft2 = ft2
         if ft2:
             self.label = "Spalart-Allmaras (avec f_t2)"
         else:
             self.label = "Spalart-Allmaras (SA-noft2)"
+        if self.rotation_correction:
+            self.label += ", correction de rotation (RC)"
 
     def fv1(self, chi):
         chi3 = chi ** 3
@@ -72,8 +76,8 @@ class SpalartAllmaras(TurbulenceModel):
                 (self.cv3 - 2.0 * self.cv2) * omega - s_bar)
         return anp.where(s_bar >= -self.cv2 * omega, omega + s_bar, s_lim)
 
-    def local_source(self, nt, omega):
-        """Terme source local net Q(ν̃) = production − destruction."""
+    def local_source(self, nt, omega, fr=1.0):
+        """Terme source local net Q(ν̃) = production − destruction ; fr : correction de rotation."""
         k2, d = self.kappa ** 2, self.d
         s_tilde = self.s_tilde(nt, omega)
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -82,17 +86,20 @@ class SpalartAllmaras(TurbulenceModel):
         g = r + self.cw2 * (r ** 6 - r)
         fw = g * ((1.0 + self.cw3 ** 6) / (g ** 6 + self.cw3 ** 6)) ** (1.0 / 6.0)
         ft2 = self.ct3 * anp.exp(-self.ct4 * (nt / self.nu) ** 2) if self.use_ft2 else 0.0
-        production = self.cb1 * (1.0 - ft2) * s_tilde * nt
+        production = fr * self.cb1 * (1.0 - ft2) * s_tilde * nt
         destruction = (self.cw1 * fw - self.cb1 / k2 * ft2) * (nt / d) ** 2
         return production - destruction
 
     def update(self, state, flow, step):
         nt = state["nu_tilde"]
-        omega = flow.vorticity
+        omega = flow.absolute_vorticity
+        fr = 1.0
+        if self.rotation_correction:             # D⁴, D² = (S² + W²)/2
+            fr = self.f_rotation = flow.rotation_factor(lambda s2, w2: (0.5 * (s2 + w2)) ** 2, self.cr2)
         # Jacobienne locale dQ/dν̃ par différence finie (dépendances via S̃, r, f_w, f_t2).
-        q = self.local_source(nt, omega)
+        q = self.local_source(nt, omega, fr)
         dnt = 1e-7 * nt + 1e-30
-        dq = (self.local_source(nt + dnt, omega) - q) / dnt
+        dq = (self.local_source(nt + dnt, omega, fr) - q) / dnt
         source, sink = linearize_source(nt, q, dq)
         # Terme non conservatif c_b2/σ |∇ν̃|² ≥ 0 : explicite.
         source = source + self.cb2 / self.sigma * self.ops.grad_sq(nt, "nu_tilde")

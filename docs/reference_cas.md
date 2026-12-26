@@ -11,7 +11,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 
 | Clé | Signification | S'applique à |
 |---|---|---|
-| `type` | rectangle \| blocks \| ogrid \| cgrid \| unstructured \| hybrid \| file \| box (défaut unstructured ; box : pavé 3D) |  |
+| `type` | rectangle \| blocks \| ogrid \| cgrid \| unstructured \| hybrid \| file \| box \| disk (défaut unstructured ; box : pavé 3D ; disk : section circulaire, à extruder pour une conduite) |  |
 | `preset` | maillage prédéfini (cavity, channel, cylinder-ogrid…) : remplace type |  |
 | `cut_axis` | garde la moitié y > 0 (axisymétrique autour d'un corps) |  |
 | `x0` | x min | maillage rectangle, box |
@@ -28,13 +28,17 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `periodic` | paires de frontières périodiques [["a", "b"], …] | maillage rectangle, blocks, box |
 | `vertices` | sommets [[x, y], …] | maillage blocks |
 | `n_around` | mailles autour du corps (défaut 128) | maillage ogrid, cgrid |
-| `n_radial` | mailles dans la direction radiale (défaut 64) | maillage ogrid, cgrid |
+| `n_radial` | mailles dans la direction radiale (défaut 64 ; disk : couches autour du carré central, défaut 12) | maillage ogrid, cgrid, disk |
+| `radius` | rayon du disque (défaut 0.5) | maillage disk |
+| `n_side` | mailles par côté du carré central (défaut 12) : 4 n_side sur le tour | maillage disk |
+| `core` | taille du carré central / rayon (défaut 0.6) | maillage disk |
+| `name` | nom de la paroi (défaut wall) | maillage disk |
 | `farfield_radius` | rayon du champ lointain (défaut 20 ; en C : demi-cercle centré au bord de fuite) | maillage ogrid, cgrid |
-| `first_height` | hauteur de la 1re maille à la paroi (défaut 1e-3) | maillage ogrid, cgrid |
+| `first_height` | hauteur de la 1re maille à la paroi (défaut 1e-3 ; disk : couches égales) | maillage ogrid, cgrid, disk |
 | `surface_points` | points sur le corps : auto (défaut : resserrés selon la courbure et vers le bord de fuite) \| uniform (pas constant) | maillage ogrid, cgrid |
 | `n_wake` | mailles le long du sillage, de chaque côté de la coupure (défaut 32) | maillage cgrid |
 | `wake_length` | longueur du sillage maillé, depuis le bord de fuite (défaut : farfield_radius) | maillage cgrid |
-| `center` | centre du maillage en O (défaut : centre du corps) | maillage ogrid |
+| `center` | centre du maillage en O (défaut : centre du corps) ou du disque (défaut [0, 0]) | maillage ogrid, disk |
 | `h_max` | taille maximale des triangles (défaut 1) | maillage unstructured, hybrid |
 | `h_surface` | taille des mailles sur les corps (défaut 0.05) | maillage unstructured, hybrid |
 | `surface_angle` | angle maximal (degrés) entre deux mailles voisines d'un corps : mailles plus petites que h_surface là où la courbure l'exige, bord d'attaque et bord de fuite (défaut 6 ; 0 : pas constant) | maillage unstructured, hybrid |
@@ -246,7 +250,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `axisymmetric` | true : axisymétrique (x = axe, y = rayon) |  |
 | `swirl` | true : rotation propre (axisymétrique) | incompressible seulement |
 
-### `[physics.model_options]` — options du modèle (sa : ft2 ; sst_gamma : kato_launder) (incompressible seulement)
+### `[physics.model_options]` — options du modèle (sa : ft2, rotation_correction ; sst : rotation_correction (true d'office avec [rotation]) ; sst_gamma : kato_launder) (incompressible seulement)
 
 Contenu libre, sous la forme `nom = valeur`.
 
@@ -391,6 +395,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `U` | vitesse [ux, uy] (3D : [ux, uy, uz] ; valeurs ou formules en x, y, z) |  |
 | `p` | pression |  |
 | `p0` | pression totale |  |
+| `p_mean` | sortie (outlet) : pression moyenne imposée, profil libre ; à préférer à p pour une conduite tournante qui se prolonge | incompressible seulement |
 | `T` | température (incompressible : avec [energy] ; valeur ou formule en x, y, z) |  |
 | `q` | flux de chaleur pariétal (avec [energy] ; valeur ou formule en x, y, z) | incompressible seulement |
 | `frame` | avec [rotation], repère où U est donnée : relative (défaut : tourne avec le calcul) \| absolute (paroi fixe : U = 0) | incompressible seulement |
@@ -471,8 +476,8 @@ Contenu libre, sous la forme `nom = valeur`.
 | `relax_U` | sous-relaxation de la vitesse (défaut auto) | auto |  | incompressible seulement |
 | `relax_p` | sous-relaxation de la pression (défaut 1) | 1 |  | incompressible seulement |
 | `relax_scalar` | sous-relaxation des scalaires (défaut 1) | 1 |  | incompressible seulement |
-| `relax_turb` | sous-relaxation de la turbulence (défaut 0.8) | 0.8 |  | incompressible seulement |
-| `relax_turb_cfl` | stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C) | 20 |  | incompressible seulement |
+| `relax_turb` | sous-relaxation de la turbulence (défaut 0.8 ; 0.5 avec [rotation]) | auto |  | incompressible seulement |
+| `relax_turb_cfl` | stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 avec [rotation] : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C) | auto |  | incompressible seulement |
 | `rhie_chow` | facteur de la dissipation de Rhie-Chow (couplage pression-vitesse), > 0 et ≤ 1 ; auto (défaut) : 0.25 dans les quadrangles et hexaèdres, 1 ailleurs | `auto` |  | incompressible seulement |
 | `shock_fix` | true (défaut) : flux HLL près des chocs forts (pression plus que triplée entre une maille et ses voisines), contre l'instabilité des chocs alignés avec le maillage ; false : sans |  | true | compressible seulement |
 | `solver_U` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |

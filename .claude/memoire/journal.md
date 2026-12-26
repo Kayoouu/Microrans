@@ -3,6 +3,24 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-26 — T2 : canal et conduite en rotation, laminaires et turbulents ; C64, U22
+
+- Coriolis par les débits, intégré de maille en maille (`solver._coriolis`) : exactement 2Ω(ψ_N − ψ_P) en 2D. Avant
+  (C63) : fausse force de 6.6 % de la force motrice le long d'un canal turbulent. Contrepartie mesurée : sur des triangles
+  extrudés (disque 3D), 1.4 à 2.1 fois moins précis que C63 ; ordre 2 conservé. Pas de remède cherché.
+- Couplé : la pression suit la variation de 2Ωψ (`_coriolis_pressure`) : itérations indépendantes de Ω.
+- SIMPLEC : la correction de pression oublie Coriolis ; au-delà de 2Ω Δt = 1 (Δt pseudo-pas), chaque itération n'avance que
+  de 1 / (1 + (2Ω Δt)²). Essayé d'abord : réponse r / (1 + c (2Ω r)²) perpendiculaire à l'axe, tensorielle (stable en
+  analyse de Fourier pour c = ½) : diverge sur les vrais cas (conduite 3D, cavité). Retenu : pseudo-pas ≤ 1 / 2Ω,
+  avec la correction de Majumdar maille par maille (solution indépendante du pas à 1e-7 près). Facteur 0.5, 1, 2 essayés : 1.
+- Résidu de vitesse en rotation : norme commune aux composantes (sinon bruit / bruit là où Coriolis équilibre ∇p). Première
+  idée (compter la force de Coriolis dans la norme) rejetée : critère de plus en plus lâche quand Ω augmente.
+- Correction de Spalart et Shur (SST, SA) : la turbulence oscille sans fin avec `relax_turb_cfl` (f_r1 saute de 0 à 1.25 au
+  cœur du canal, vorticité absolue ≈ 0) ; relaxation uniforme 0.5 avec la correction. SST pas convergé à 2Ωh/U ≥ 0.9.
+- Résultats : `docs/repere_tournant.md` § 3.5 à 3.8 ; scripts `tools/validation/conduite_tournante.py`, `canal_tournant.py`.
+- Deux affirmations fausses corrigées auprès de l'utilisateur en cours de lot : « 0.2 % » pour la conduite laminaire (0.33 % à
+  forte rotation) ; « tous convergent » en turbulent (SST à forte rotation et SIMPLEC échouaient).
+
 ## 2026-12-26 — T1 : repère tournant laminaire, et C63 (schémas explicites)
 
 - `microrans/fv2d/rotation.py`, clé `[rotation]` (omega ou rpm + axis, center), `frame = "absolute"` par frontière.

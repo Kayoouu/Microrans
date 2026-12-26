@@ -46,6 +46,8 @@ class TurbulenceModel(ABC):
     floors: dict[str, float] = {}
     # variables à gradient nul aux parois (au lieu de la valeur `wall_value` imposée)
     wall_zero_gradient: tuple[str, ...] = ()
+    # correction de rotation et de courbure de Spalart et Shur (sa, sst ; 2D plan et 3D)
+    rotation_correction = False
 
     def __init__(self, grid, nu: float):
         self.grid = grid

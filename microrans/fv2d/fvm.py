@@ -99,6 +99,7 @@ class FVM:
             self.gV = A(m.cell_volumes)
         self.rP = A(m.face_centers[:ni] - C[P])
         self.rN = A(m.face_centers[:ni] - (C[N] - m.shift))
+        self.rb = A(m.d_Pb)
         self.rows, self.cols = A(rows), A(cols)
         self._csr_pos = A(csr_pos.ravel())
         self._csr_indices = A((uk % self.nc).astype(np.int32))
@@ -404,18 +405,24 @@ class FVM:
 
 
 # ----------------------------------------------------------------------- solveurs linéaires
+def residual_parts(A, x, b, scale: float = 0.0):
+    """(Σ|b − A x|, norme) : voir `normalized_residual`."""
+    xp = array_module(x)
+    Ax = A @ x
+    Axbar = A @ (xp.ones_like(x) * x.mean())
+    floor = 1e-8 * scale * float(xp.sum(xp.abs(A.diagonal())))
+    norm = float(xp.sum(xp.abs(Ax - Axbar) + xp.abs(b - Axbar))) + floor + 1e-300
+    return float(xp.sum(xp.abs(b - Ax))), norm
+
+
 def normalized_residual(A, x, b, scale: float = 0.0) -> float:
     """Résidu normalisé à la manière d'OpenFOAM (indépendant de l'échelle de x).
 
     `scale` (ordre de grandeur attendu du champ) ajoute un plancher au dénominateur pour
     qu'un champ identiquement nul (ex. v = 0) ne donne pas « bruit / bruit ≈ 1 ».
     """
-    xp = array_module(x)
-    Ax = A @ x
-    Axbar = A @ (xp.ones_like(x) * x.mean())
-    floor = 1e-8 * scale * float(xp.sum(xp.abs(A.diagonal())))
-    norm = float(xp.sum(xp.abs(Ax - Axbar) + xp.abs(b - Axbar))) + floor + 1e-300
-    return float(xp.sum(xp.abs(b - Ax))) / norm
+    r, norm = residual_parts(A, x, b, scale)
+    return r / norm
 
 
 def solve_linear(A, b, x0=None, method: str = "auto", rtol: float = 1e-6,

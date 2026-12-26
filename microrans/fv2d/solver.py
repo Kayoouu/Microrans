@@ -17,7 +17,9 @@ Conditions aux limites physiques par patch (type, à la manière de SU2) :
             "parabolic" ; par unité de profondeur en plan, total sur 360° en axisymétrique)
   pressure_inlet  pression totale imposée p0 : p = p0 − ½|U|² en entrée (p0 en sortie),
             U à gradient nul (totalPressure + pressureInletOutletVelocity d'OpenFOAM)
-  outlet    pression imposée p (défaut 0), gradient nul pour U et la turbulence
+  outlet    pression imposée p (défaut 0), gradient nul pour U et la turbulence ; ou p_mean : seule
+            la moyenne de p est imposée, son profil prolonge l'écoulement (conduite tournante :
+            Coriolis veut une pression variable en travers, p uniforme déforme la sortie)
   symmetry  glissement (vitesse normale nulle)
   farfield  champ lointain : U∞ imposée en entrée, p∞ en sortie (selon le signe de U∞·n)
   axis      axe de révolution (axisymétrique) : comme symmetry, surface nulle
@@ -55,7 +57,7 @@ import numpy as np
 from ..mesh2d.mesh import Mesh2D
 from ..models import canonical_name, get_model
 from .farfield import FarField, body_center
-from .fvm import FVM, normalized_residual
+from .fvm import FVM, normalized_residual, residual_parts
 from .rotation import RotatingFrame, relative_boundaries
 
 BC_TYPES = ("wall", "inlet", "outlet", "symmetry", "farfield", "axis", "pressure_inlet")
@@ -118,7 +120,7 @@ class Settings:
     relax_U: float | None = None          # None = auto : 0.9 (maillage ~orthogonal) / 0.7 ;
                                           # couplé : 1 (0.9 avec flottabilité)
     relax_p: float = 1.0                  # SIMPLE : ~0.3 ; SIMPLEC : 1
-    relax_turb: float = 0.8
+    relax_turb: float | None = None       # None = 0.8 ; 0.5 avec la correction de rotation
     # relaxation locale de la turbulence (stationnaire, 2026-12-22) : la sous-relaxation
     # implicite ajoute (1 − α)/α·a_P à la diagonale, soit un pas de pseudo-temps ∝ Δy²/ν_t dans
     # les mailles minces ; le long de la coupure de sillage d'un maillage en C (4e-5 corde),
@@ -126,8 +128,11 @@ class Settings:
     # Ajout borné par V·(taux convectif / relax_turb_cfl + |rot U| / 2.5 + 5 β*·ω en k-ω) : la
     # diffusion, linéaire et implicite, n'est plus freinée. Pas en k-ε : sans gain, et une
     # borne trop faible relaminarise le canal (mesuré). 0 : sous-relaxation uniforme partout.
-    # Spalart-Allmaras : s'y ajoute SOURCE_RATE·S/ν̃, S la source explicite (C38)
-    relax_turb_cfl: float = 20.0
+    # Spalart-Allmaras : s'y ajoute SOURCE_RATE·S/ν̃, S la source explicite (C38).
+    # None = 20 ; 0 avec la correction de rotation : au cœur d'un canal tournant, la vorticité absolue
+    # est presque nulle et la production passe de 0 à 1.25 fois sa valeur pour une faible variation de
+    # la vitesse ; avec la borne, la turbulence y oscille sans fin (résidus 1e-3, Re_b = 20 000)
+    relax_turb_cfl: float | None = None
     # stationnaire pseudo-transitoire : pas de pseudo-temps global (remplace relax_U/relax_T ;
     # conseillé sur maillages très fins et étirés, voir README)
     pseudo_dt: float | None = None
@@ -442,6 +447,50 @@ class FlowField2D:
         return self._wall_override(xp.abs(wz))
 
     @property
+    def absolute_vorticity(self):
+        """|rot U| dans le repère fixe : |rot U + 2Ω|. Les modèles doivent voir celle-ci : au repos
+        dans le repère fixe, un fluide a une vorticité relative −2Ω, qui ne produit rien."""
+        rot = self.solver.rot
+        if rot is None:
+            return self.vorticity
+        g = self.gradU + rot.spin()
+        w = g - self.solver.xp.swapaxes(g, 1, 2)
+        return self._wall_override(self.solver.xp.sqrt(0.5 * self.solver.xp.sum(w ** 2, axis=(1, 2))))
+
+    def rotation_factor(self, scale, c_r2, c_r1=1.0, c_r3=1.0):
+        """Fonction f_rotation de Spalart et Shur (1997) : multiplie la production de turbulence, > 1 si
+        la rotation (du repère ou des lignes de courant) la déstabilise, < 1 si elle la stabilise.
+
+        f = (1 + c_r1) · 2r*/(1 + r*) · [1 − c_r3 atan(c_r2 r̃)] − c_r1 ;  r* = S/W ;
+        r̃ = 2 W_ik S_jk (DS_ij/Dt) / `scale(S², W²)`, W_ij et DS_ij/Dt vus du repère fixe :
+        DS/Dt = U·∇S + [Ω×]S − S[Ω×]. Terme ∂S/∂t négligé en instationnaire."""
+        s, xp = self.solver, self.solver.xp
+        g = self.gradU
+        S = 0.5 * (g + xp.swapaxes(g, 1, 2))
+        fvm, n = s.fvm, (s.fvm.nc, -1)
+        flat = S.reshape(n)
+        fi = fvm.interp(flat)
+        E = xp.stack([fvm.sum_faces(s.F_i * fi[:, k], s.F_b * flat[fvm.Pb, k])
+                      for k in range(flat.shape[1])], axis=1)
+        E = E - fvm.sum_faces(s.F_i, s.F_b)[:, None] * flat           # U·∇S, ∇·U = 0 à l'itération près
+        E = (E / fvm.V[:, None]).reshape(S.shape)
+        if s.rot is not None:
+            A = s.rot.spin()
+            g = g + A
+            AS = xp.einsum("ij,njk->nik", A, S)
+            E = E + AS + xp.swapaxes(AS, 1, 2)
+        W = 0.5 * (g - xp.swapaxes(g, 1, 2))
+        S2, W2 = 2.0 * xp.sum(S * S, axis=(1, 2)), 2.0 * xp.sum(W * W, axis=(1, 2))
+        num = 2.0 * xp.sum(xp.einsum("nik,njk->nij", W, S) * E, axis=(1, 2))
+        sm, wm = xp.sqrt(S2), xp.sqrt(W2)
+        r = num / xp.maximum(scale(S2, W2), 1e-300)
+        f = (1.0 + c_r1) * 2.0 * sm / xp.maximum(sm + wm, 1e-300) * (
+            1.0 - c_r3 * xp.arctan(c_r2 * r)) - c_r1
+        if s.wall_function:                       # mailles de paroi : loi de paroi, sans correction
+            f = xp.where(s._wall_cell_shear()[0], 1.0, f)
+        return f
+
+    @property
     def second_derivative_sq(self):
         xp = self.solver.xp
         if self._d2 is None:
@@ -696,7 +745,13 @@ class Solver2D:
         self.U_ref, self.U_ref_source, self.U_ref_warning = choose_reference_velocity(
             reference_velocity, mesh, boundaries, self.axisymmetric)
         self.model_name = canonical_name(model)
-        self.model = get_model(self.model_name, mesh, self.nu, **(model_options or {}))
+        options = dict(model_options or {})
+        if rotation and self.model_name in ("sa", "sst"):
+            options.setdefault("rotation_correction", True)
+        if options.get("rotation_correction") and self.axisymmetric:
+            raise ValueError("[physics.model_options] rotation_correction : pas en axisymétrique (2D plan "
+                             "et 3D seulement).")
+        self.model = get_model(self.model_name, mesh, self.nu, **options)
         self.model.ops = Ops2D(self)
         self.model.d = self.backend.asarray(self.model.d)
         self.model.wall_nodes = self.backend.asarray(self.model.wall_nodes)
@@ -768,6 +823,26 @@ class Solver2D:
         self.series: list[dict] = []
         self.averager = None               # moyennes temporelles (sampling.TimeAverage)
         self.has_fixed_p = bool(np.any(kindP_h == 0))
+        self.p = self.p + self._pressure_level()
+        rc = self.rot is not None and getattr(self.model, "rotation_correction", False)
+        if self.settings.relax_turb is None:
+            self.settings.relax_turb = 0.5 if rc else 0.8
+        if self.settings.relax_turb_cfl is None:
+            self.settings.relax_turb_cfl = 0.0 if rc else 20.0
+
+    def _pressure_level(self):
+        """Pression de départ : celle des sorties, sinon des entrées à pression totale. Parti de 0 (avant
+        C64), le calcul s'arrêtait sur une erreur dès que p = 10 en sortie en SIMPLEC, 1 000 en couplé, pour
+        U = 1 ; en repère tournant, la pression réduite d'une sortie éloignée de l'axe vaut −½|Ω×r|²."""
+        for types in (("outlet", "farfield"), ("pressure_inlet",)):
+            s = [self.patch_slices[p.name] for p in self.mesh.patches
+                 if self.boundaries[p.name]["type"] in types and p.size]
+            f = np.concatenate([np.arange(x.start, x.stop) for x in s]) if s else np.zeros(0, int)
+            f = f[self.backend.to_host(self.kindP)[f] == 0] if len(f) else f
+            if len(f):
+                A = self.mesh.magSf[self.mesh.n_internal:][f]
+                return float(np.sum(self.backend.to_host(self.p_fixed)[f] * A) / np.sum(A))
+        return 0.0
 
     # ------------------------------------------------------------------ conditions limites
     def _far_field_setup(self, porous, disks):
@@ -807,6 +882,7 @@ class Solver2D:
         self.wall_grad_T = np.zeros((nb, dim))       # (∇U)ᵀ·n, paroi à vitesse variable (C45)
         self.p0_mask = np.zeros(nb, dtype=bool)      # pression totale imposée
         self.p0 = np.zeros(nb)
+        self.mean_p = []                             # sorties à pression moyenne imposée
         self.patch_slices = {}
         for p in m.patches:
             spec = self.boundaries[p.name]
@@ -841,7 +917,9 @@ class Solver2D:
                 self.kindT[sl] = 0
             elif kind == "outlet":
                 self.kindP[sl] = 0
-                self.p_fixed[sl] = spec.get("p", 0.0)
+                self.p_fixed[sl] = spec.get("p_mean", spec.get("p", 0.0))
+                if "p_mean" in spec:
+                    self.mean_p.append((sl, float(spec["p_mean"])))
             elif kind in ("symmetry", "axis"):
                 self.kindU[sl] = 2
             elif kind == "farfield":
@@ -908,7 +986,7 @@ class Solver2D:
         self.T_grad = A(self.T_grad)
         self.kindU, self.U_fixed, self.kindP = A(self.kindU), A(self.U_fixed), A(self.kindP)
         self.p_fixed, self.kindT, self.is_wall = A(self.p_fixed), A(self.kindT), A(self.is_wall)
-        self.has_p0 = bool(self.p0_mask.any())
+        self.variable_p = bool(self.p0_mask.any() or self.mean_p)   # p imposée qui suit le calcul
         self.p0_mask, self.p0 = A(self.p0_mask), A(self.p0)
         self.wall_grad_T = A(self.wall_grad_T) if self.wall_grad_T.any() else None
         return host
@@ -1192,10 +1270,21 @@ class Solver2D:
         un = q * w / max(float(np.sum(w * area)), 1e-300)
         return -n * un[:, None]
 
-    def _update_total_pressure(self):
-        """Pression totale : p_b = p0 − ½|U_b|² où le fluide entre, p0 où il sort."""
-        xp = self.xp
-        if not self.has_p0:
+    def _update_open_pressure(self):
+        """Pression totale : p_b = p0 − ½|U_b|² où le fluide entre, p0 où il sort. Pression moyenne :
+        profil de gradient normal f·n (comme une paroi), décalé pour que la moyenne vaille p_mean."""
+        xp, fvm = self.xp, self.fvm
+        if not self.variable_p:
+            return
+        if self.mean_p:
+            G = self._boundary_force_normal() if self._has_force() else xp.zeros(fvm.nb)
+            free = self.p[fvm.Pb] + fvm.dperp * G
+            self.p_fixed = self.p_fixed.copy()
+            for sl, p in self.mean_p:
+                q = free[sl] if self.rot is None else free[sl] + self.rot.phi_b[sl]
+                A = fvm.magSb[sl]
+                self.p_fixed[sl] = free[sl] + p - xp.sum(q * A) / xp.sum(A)
+        if not bool(self.p0_mask.any()):
             return
         Ub = self.U[self.fvm.Pb]
         un = xp.sum(Ub * self.fvm.nb_hat, axis=1)
@@ -1320,7 +1409,7 @@ class Solver2D:
             Tb = self.boundary_T(self.T)
             f = f - float(e["beta"]) * (Tb - float(e["T_ref"]))[:, None] * g[None, :]
         if self.rot is not None:
-            f = f + self.rot.coriolis(self.boundary_U(self.U))
+            f = f + self.rot.coriolis(self._flux_velocity())[self.fvm.Pb]
         if self.porous is not None:
             Kb = self.porous_coefficients()[self.fvm.Pb]
             f = f - xp.einsum("bij,bj->bi", Kb, self.boundary_U(self.U))
@@ -1484,13 +1573,43 @@ class Solver2D:
     def cell_force(self, face=False):
         """Force volumique par unité de masse aux cellules (ou aux faces internes) :
         force imposée + flottabilité de Boussinesq −β(T − T_ref) g + Coriolis."""
-        f = self._force_without_coriolis(face)
-        if self.rot is not None:
-            f = f + self.rot.coriolis(self.fvm.interp(self.U) if face else self.U)
-        return f
+        f = self._external_force(face)
+        return f if self.rot is None else f + self._coriolis(face)
 
-    def _force_without_coriolis(self, face=False):
-        """Forces du second membre de l'équation de U, où Coriolis est implicite."""
+    def _force_without_coriolis(self):
+        """Forces du second membre de l'équation de U, où −2Ω×U est implicite : le reste de Coriolis
+        (`_coriolis`) est repris de l'itération précédente."""
+        return self.cell_force() - self.rot.coriolis(self.U)
+
+    def _coriolis(self, face=False):
+        """Coriolis dans les mailles, ou aux faces internes, de façon que la pression puisse
+        l'équilibrer exactement.
+
+        Vitesse : moyenne de la maille tirée des débits, Σ F_f (x_f − x_P) / V. De P à N, la force est
+        intégrée le long du trajet P → face → N : f_P·(x_f − x_P) + f_N·(x_N − x_f). En 2D, c'est
+        exactement 2Ω(ψ_N − ψ_P) : la pression −2Ωψ l'annule et la vitesse ne dépend plus de Ω. Dans la
+        maille : gradient de Green-Gauss du même potentiel. Avec −2Ω×U_P (première version), l'écart
+        d'ordre 2 entre ∇p et Coriolis créait une vitesse normale aux parois et, par elle, une force
+        le long du canal (6.6 % de la force motrice, Re_b = 20 000, 2Ωh/U = 0.45, 64 mailles)."""
+        xp, fvm = self.xp, self.fvm
+        f = self.rot.coriolis(self._flux_velocity())
+        jump = xp.sum(f[fvm.P] * fvm.rP - f[fvm.N] * fvm.rN, axis=1)
+        if face:
+            fi = fvm.interp(f)
+            d2 = fvm.g / xp.sum(fvm.Si ** 2, axis=1)
+            return fi + (d2 * (jump - xp.sum(fi * (fvm.rP - fvm.rN), axis=1)))[:, None] * fvm.Si
+        a, b, c = (1.0 - fvm.w) * jump, fvm.w * jump, xp.sum(f[fvm.Pb] * fvm.nb_hat, axis=1) * fvm.dperp
+        return xp.stack([fvm._sum(fvm.P, a * fvm.Si[:, k]) + fvm._sum(fvm.N, b * fvm.Si[:, k])
+                         + fvm._sum_b(c * fvm.Sb[:, k]) for k in range(self.dim)], axis=1) / fvm.V[:, None]
+
+    def _flux_velocity(self):
+        """Vitesse moyenne de chaque maille tirée des débits de ses faces : Σ F_f (x_f − x_P) / V."""
+        xp, fvm = self.xp, self.fvm
+        return xp.stack([fvm._sum(fvm.P, self.F_i * fvm.rP[:, k]) - fvm._sum(fvm.N, self.F_i * fvm.rN[:, k])
+                         + fvm._sum_b(self.F_b * fvm.rb[:, k]) for k in range(self.dim)],
+                        axis=1) / fvm.V[:, None]
+
+    def _external_force(self, face=False):
         xp = self.xp
         n = self.fvm.ni if face else self.fvm.nc
         f = xp.zeros((n, self.dim)) + self.body_force_at(self._t_eval)[None, :]
@@ -1808,13 +1927,13 @@ class Solver2D:
 
         theta < 1 (Crank-Nicolson) : opérateur spatial pondéré par θ, plus la partie
         explicite `explicit` (= (1−θ)·R(Uⁿ)·V, tableau (nc, 2)). Repère tournant : le terme de
-        Coriolis n'y est pas (_predictor, _pressure_correction, _residual_of, coupled).
+        Coriolis implicite n'y est pas (_predictor, _pressure_correction, _residual_of, coupled).
         """
         xp = self.xp
         fvm, U = self.fvm, self.U
         force = self.cell_force() if self.rot is None else self._force_without_coriolis()
         self._update_wall_function()
-        self._update_total_pressure()
+        self._update_open_pressure()
         self._update_viscosity()
         nu_eff = self.nu_lam + self.nut
         gam_i = self._nu_faces()
@@ -1828,6 +1947,12 @@ class Solver2D:
         self._slip_diag = []          # part du glissement dans chaque diagonale (3D, voir
         limited = self.settings.convection_U == "linearUpwindLimited"    # _common_diagonal)
         slip = self.kindU == 2
+        # SIMPLE(C) en rotation : pseudo-pas de temps ≤ 1 / 2Ω (à convergence, rien ne change). La
+        # correction de pression oublie Coriolis : au-delà, chaque itération n'avançait que de
+        # 1 / (1 + (2Ω Δt)²) (canal turbulent, 2Ωh/U = 0.45 : jamais convergé)
+        rate = (0.0 if self.rot is None or self.settings.algorithm.upper() == "COUPLED"
+                else 2.0 * self.rot.speed)
+        self._relax_local = []        # sous-relaxation effective de chaque maille, par composante
         for c in range(self.dim):
             bc = self.vector_bc(c, U)
             # gradient limité transmis (avant : linearUpwindLimited = linearUpwind en silence)
@@ -1868,7 +1993,13 @@ class Solver2D:
             if _active(a0):
                 diag = diag + a0 * V
                 rhs -= hist[:, c] * V
-            if relax < 1.0:
+            if rate and relax < 1.0:
+                add = xp.maximum((1.0 - relax) / relax * diag, rate * V)
+                rhs += add * U[:, c]
+                sd = None if sd is None else sd * (1.0 + add / diag)
+                self._relax_local.append(diag / (diag + add))
+                diag = diag + add
+            elif relax < 1.0:
                 rhs += (1.0 - relax) / relax * diag * U[:, c]
                 diag = diag / relax
                 sd = None if sd is None else sd / relax
@@ -1883,9 +2014,11 @@ class Solver2D:
         fvm, V = self.fvm, self.fvm.V[:, None]
         b = self.xp.column_stack([e[3] for e in eqs]) - gp * V
         cor = theta * self.rot.coriolis(self.U) * V
-        for c, (diag, up, lo, _) in enumerate(eqs):
-            self.residuals_now[("Ux", "Uy", "Uz")[c]] = normalized_residual(
-                fvm.matrix(diag, up, lo), self.U[:, c], b[:, c] + cor[:, c], self.u_scale)
+        parts = [residual_parts(fvm.matrix(diag, up, lo), self.U[:, c], b[:, c] + cor[:, c],
+                                self.u_scale) for c, (diag, up, lo, _) in enumerate(eqs)]
+        norm = max(n for _, n in parts)      # commune : sinon bruit / bruit où Coriolis équilibre ∇p
+        for name, (r, _) in zip(("Ux", "Uy", "Uz"), parts):
+            self.residuals_now[name] = r / norm
         if solve:
             self.U = self.rot.solve_momentum(eqs, b, self.U, fvm, theta, rtol)
 
@@ -1972,10 +2105,18 @@ class Solver2D:
             # orthogonale différée n'est pas amplifiée (substitution explicite essayée :
             # résidus du NACA bloqués 30 fois plus haut).
             _, rel, D_i, D_b = steady_ref
-            if rel < 1.0:
+            if self._relax_local:
+                # α propre à chaque maille (rotation) : à convergence, D = D(χ V/a_P) exactement
+                local = sum(self._relax_local) / len(self._relax_local)
+                rel, rel_b = fvm.interp(rAU) / fvm.interp(rAU / local), local[fvm.Pb]
+                r0 = self.chi * rAU / local
+                phiHbyA_i = phiHbyA_i + (1.0 - rel) * D_i + rel * rhie_chow(r0) - rhie_chow(rAU)
+                phiHbyA_b = phiHbyA_b + xp.where(self.kindP == 0, (1.0 - rel_b) * D_b, 0.0) \
+                    + rel_b * rhie_chow_b(r0) - rhie_chow_b(rAU)
+            elif rel < 1.0:
                 phiHbyA_i = phiHbyA_i + (1.0 - rel) * D_i
                 phiHbyA_b = phiHbyA_b + xp.where(self.kindP == 0, (1.0 - rel) * D_b, 0.0)
-            if _active(self.chi - 1.0):
+            if not self._relax_local and _active(self.chi - 1.0):
                 phiHbyA_i = phiHbyA_i + rhie_chow((self.chi - 1.0) * rAU)
                 phiHbyA_b = phiHbyA_b + rhie_chow_b((self.chi - 1.0) * rAU)
         elif steady_ref is not None:
@@ -2756,11 +2897,11 @@ class Solver2D:
         xp = self.xp
         fvm = self.fvm
         L, rhs_bc, solve = self._poisson()
-        if self.has_p0:
-            self._update_total_pressure()
+        if self.variable_p:
+            self._update_open_pressure()
         _, _, g_, d_ = self.pressure_bc()
-        if self.has_p0 or self._has_force():
-            # pression totale, gradient imposé f·n variable (force dépendant du temps, de T
+        if self.variable_p or self._has_force():
+            # pression totale ou moyenne, gradient imposé f·n variable (force dépendant du temps, de T
             # ou de U) : seul le second membre change
             rhs_bc = fvm._sum_b(fvm.magSb * d_)          # comme fvm.assemble (Γ = 1)
         if fvm.skew is None:
@@ -2988,6 +3129,8 @@ class Solver2D:
         if self.model.variables:
             out["nut_over_nu"] = self.nut / self.nu
             out.update(self.state)
+            if getattr(self.model, "f_rotation", None) is not None:
+                out["f_rotation"] = self.model.f_rotation
         if self.energy is not None:
             out["T"] = self.T
         out.update(self.scalars)

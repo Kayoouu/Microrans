@@ -42,7 +42,7 @@ class Table:
 K = Key
 RECT, BLOCKS, OGRID, TRI, HYB, FILE, BOX = ("rectangle", "blocks", "ogrid", "unstructured",
                                             "hybrid", "file", "box")
-CGRID = "cgrid"
+CGRID, DISK = "cgrid", "disk"
 _OC = (OGRID, CGRID)
 _NAMES = Table({"left": K("nom du côté x = x0"), "right": K("nom du côté x = x1"),
                 "bottom": K("nom du côté y = y0"), "top": K("nom du côté y = y1")},
@@ -85,8 +85,9 @@ _TRI_HYB = (TRI, HYB)
 
 SCHEMA = Table({
     "mesh": Table({
-        "type": K("rectangle | blocks | ogrid | cgrid | unstructured | hybrid | file | box "
-                  "(défaut unstructured ; box : pavé 3D)"),
+        "type": K("rectangle | blocks | ogrid | cgrid | unstructured | hybrid | file | box | disk "
+                  "(défaut unstructured ; box : pavé 3D ; disk : section circulaire, à extruder pour "
+                  "une conduite)"),
         "preset": K("maillage prédéfini (cavity, channel, cylinder-ogrid…) : remplace type"),
         "cut_axis": K("garde la moitié y > 0 (axisymétrique autour d'un corps)"),
         "x0": K("x min", types=_RB), "x1": K("x max", types=_RB),
@@ -127,18 +128,25 @@ SCHEMA = Table({
                                       "faces": K("[[i, j], …] : paires de sommets")})},
                          "frontières nommées", types=(BLOCKS,)),
         "n_around": K("mailles autour du corps (défaut 128)", types=_OC),
-        "n_radial": K("mailles dans la direction radiale (défaut 64)", types=_OC),
+        "n_radial": K("mailles dans la direction radiale (défaut 64 ; disk : couches autour du carré "
+                      "central, défaut 12)", types=(*_OC, DISK)),
+        "radius": K("rayon du disque (défaut 0.5)", types=(DISK,)),
+        "n_side": K("mailles par côté du carré central (défaut 12) : 4 n_side sur le tour",
+                    types=(DISK,)),
+        "core": K("taille du carré central / rayon (défaut 0.6)", types=(DISK,)),
+        "name": K("nom de la paroi (défaut wall)", types=(DISK,)),
         "farfield_radius": K("rayon du champ lointain (défaut 20 ; en C : demi-cercle "
                              "centré au bord de fuite)", types=_OC),
-        "first_height": K("hauteur de la 1re maille à la paroi (défaut 1e-3)",
-                          types=_OC),
+        "first_height": K("hauteur de la 1re maille à la paroi (défaut 1e-3 ; disk : couches égales)",
+                          types=(*_OC, DISK)),
         "surface_points": K("points sur le corps : auto (défaut : resserrés selon la courbure et "
                             "vers le bord de fuite) | uniform (pas constant)", types=_OC),
         "n_wake": K("mailles le long du sillage, de chaque côté de la coupure (défaut 32)",
                     types=(CGRID,)),
         "wake_length": K("longueur du sillage maillé, depuis le bord de fuite (défaut : "
                          "farfield_radius)", types=(CGRID,)),
-        "center": K("centre du maillage en O (défaut : centre du corps)", types=(OGRID,)),
+        "center": K("centre du maillage en O (défaut : centre du corps) ou du disque (défaut [0, 0])",
+                    types=(OGRID, DISK)),
         "h_max": K("taille maximale des triangles (défaut 1)", types=_TRI_HYB),
         "h_surface": K("taille des mailles sur les corps (défaut 0.05)", types=_TRI_HYB),
         "surface_angle": K("angle maximal (degrés) entre deux mailles voisines d'un corps : mailles "
@@ -173,7 +181,8 @@ SCHEMA = Table({
         "reference_length": K("longueur de référence L_ref (défaut 1)"),
         "reference_area": K("axisymétrique : aire de référence de Cd (défaut π L²/4)", INC),
         "model": K("laminar | sa | ke | kw | sst | sst_gamma (défaut laminar)", INC),
-        "model_options": Table({}, "options du modèle (sa : ft2 ; sst_gamma : "
+        "model_options": Table({}, "options du modèle (sa : ft2, rotation_correction ; sst : "
+                               "rotation_correction (true d'office avec [rotation]) ; sst_gamma : "
                                "kato_launder)", INC, free=True),
         "body_force": K("force volumique [fx, fy] (3D : [fx, fy, fz] ; conduite périodique)", INC),
         "angle_of_attack": K("incidence (°) : tourne la vitesse amont (inlet, farfield, [flow]) "
@@ -266,6 +275,8 @@ SCHEMA = Table({
                   "supersonic_inlet, supersonic_outlet, slip_wall, symmetry, wall)"),
         "U": K("vitesse [ux, uy] (3D : [ux, uy, uz] ; valeurs ou formules en x, y, z)"),
         "p": K("pression"), "p0": K("pression totale"),
+        "p_mean": K("sortie (outlet) : pression moyenne imposée, profil libre ; à préférer à p pour une "
+                    "conduite tournante qui se prolonge", INC),
         "T": K("température (incompressible : avec [energy] ; valeur ou formule en x, y, z)"),
         "q": K("flux de chaleur pariétal (avec [energy] ; valeur ou formule en x, y, z)", INC),
         "frame": K("avec [rotation], repère où U est donnée : relative (défaut : tourne avec le "
@@ -331,8 +342,8 @@ _SOLVER_DOC = {
     "algorithm": "stationnaire : auto (défaut : couplé en 2D, SIMPLEC en 3D, avec flottabilité ou transition, sur carte graphique, au-delà de 100 000 mailles ou si le couplé diverge) | coupled | SIMPLEC | SIMPLE",
     "relax_U": "sous-relaxation de la vitesse (défaut auto)",
     "relax_p": "sous-relaxation de la pression (défaut 1)",
-    "relax_turb": "sous-relaxation de la turbulence (défaut 0.8)",
-    "relax_turb_cfl": "stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C)",
+    "relax_turb": "sous-relaxation de la turbulence (défaut 0.8 ; 0.5 avec [rotation])",
+    "relax_turb_cfl": "stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 avec [rotation] : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C)",
     "relax_T": "sous-relaxation de la température (défaut : 0.9 avec flottabilité, sinon 1 : "
                "la température n'agit pas sur l'écoulement)",
     "relax_scalar": "sous-relaxation des scalaires (défaut 1)",
@@ -582,7 +593,7 @@ class _Values:
             self.errors.append(f"[{sec}] {key} = {v!r} : nombre entier attendu"
                                + (f" (écrire {int(v)}, sans « .0 »)." if whole else "."))
             return None
-        if not _isnum(v):
+        if not _isnum(v) or v != v:                 # NaN compris
             self.errors.append(f"[{sec}] {key} = {v!r} : nombre attendu.")
             return None
         if gt is not None and not v > gt:
@@ -760,6 +771,17 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             if mesh_type == CGRID:
                 V.num("mesh", m, "n_wake", ge=1, integer=True)
                 V.num("mesh", m, "wake_length", gt=0)
+        elif mesh_type == DISK:
+            V.num("mesh", m, "n_side", ge=2, integer=True)
+            V.num("mesh", m, "n_radial", ge=1, integer=True)
+            for k in ("radius", "first_height"):
+                V.num("mesh", m, k, gt=0)
+            c = V.num("mesh", m, "core", gt=0)
+            if c is not None and c >= 1:
+                errors.append(f"[mesh] core = {c:g} : doit être < 1 (part du rayon).")
+            c = m.get("center")
+            if c is not None and not (isinstance(c, (list, tuple)) and len(c) == 2 and all(map(_isnum, c))):
+                errors.append(f"[mesh] center = {c!r} : deux nombres attendus [x, y].")
         elif mesh_type in _TRI_HYB:
             V.num("mesh", m, "surface_angle", ge=0, le=90)
             for k in ("h_max", "h_surface", "growth"):
@@ -860,6 +882,8 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
                             errors.append(f"[physics.model_options] {k} : option inconnue "
                                           f"pour le modèle {model} (options : "
                                           f"{', '.join(ok) or 'aucune'}).")
+                        else:                       # options : toutes true / false
+                            V.boolean("physics.model_options", opts, k)
         if not newtonian and model not in (None, "laminar"):   # avant : refus au lancement
             errors.append(f"[physics] model = \"{model}\" avec [physics.viscosity] (fluide non "
                           "newtonien) : non newtonien en laminaire uniquement (les modèles "
@@ -1011,6 +1035,8 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             V.num(sec, spec, k)                     # pas de formule pour ces valeurs
         for k in ("T", "q") if kind == INC else ():
             V.formula(sec, spec, k, dim)
+        for k in ("p", "p0", "p_mean") if kind == INC else ():
+            V.num(sec, spec, k)
         v = spec.get("vortex")
         if v is not None and v not in ("none", "auto") and not (
                 isinstance(v, (list, tuple)) and len(v) == 2 and all(_isnum(c) for c in v)):
@@ -1102,6 +1128,9 @@ def _size_warning(m: dict, mesh_type: str, base_dir=".") -> str | None:
         elif mesh_type == CGRID:
             n = (int(m.get("n_around", 128)) + 2 * int(m.get("n_wake", 32))) \
                 * int(m.get("n_radial", 64))
+        elif mesh_type == DISK:
+            k = int(m.get("n_side", 12))
+            n = k * (k + 4 * int(m.get("n_radial", 12)))
         elif mesh_type == BLOCKS:
             n = sum(int(b["cells"][0]) * int(b["cells"][1]) for b in m["blocks"])
         elif mesh_type == BOX:

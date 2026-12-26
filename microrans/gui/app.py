@@ -62,7 +62,8 @@ BC_COLUMNS = [
     ("Type", "Type de condition aux limites"),
     ("Ux", "Vitesse imposée, composante x (nombre ou formule en x, y) ; paroi : paroi mobile"),
     ("Uy", "Vitesse imposée, composante y (nombre ou formule en x, y)"),
-    ("p", "Pression : sortie, champ lointain ; entrée en pression totale : p0"),
+    ("p", "Pression : sortie, champ lointain ; entrée en pression totale : p0 ; sortie d'une conduite "
+          "tournante : moyenne=0 (p_mean, profil libre)"),
     ("T", "Température imposée (thermique) ; compressible : T paroi ou T0 d'entrée"),
     ("flux q", "Paroi : flux de chaleur imposé (si T vide)"),
     ("débit Q", "Entrée : débit (remplace U ; vitesse normale uniforme)"),
@@ -87,7 +88,8 @@ MESH_TYPES = [("rectangle", "Rectangle structuré"), ("ogrid", "Structuré en O 
               ("hybrid", "Hybride : couches de quadrilatères + triangles"),
               ("file", "Importer un fichier (.msh Gmsh 2D ou 3D, .su2)"),
               ("blocks", "Multi-blocs (édition dans l'onglet TOML)"),
-              ("box", "Pavé 3D (hexaèdres)")]
+              ("box", "Pavé 3D (hexaèdres)"),
+              ("disk", "Section circulaire (conduite, trou)")]
 # faces z = z0 / z = z1 d'une extrusion 3D : (valeur, libellé)
 EXTRUDE_ENDS = [("periodic", "Périodiques (écoulement invariant ou périodique en z)"),
                 ("symmetry", "Symétrie (plans de glissement)"),
@@ -461,6 +463,16 @@ class MainWindow(QMainWindow):
         self.wake_row = B.int(("mesh", "n_wake"), 32, 1)
         f.addRow("Cellules le long du sillage (en C)", self.wake_row)
         lay.addWidget(self.box_ogrid)
+        # section circulaire
+        self.box_disk, f = _form("Section circulaire")
+        f.addRow("Rayon", B.sci(("mesh", "radius"), 0.5))
+        f.addRow("Cellules par côté du carré central (tour : 4 fois plus)", B.int(("mesh", "n_side"), 12, 2))
+        f.addRow("Couches autour du carré", B.int(("mesh", "n_radial"), 12, 1))
+        f.addRow("Épaisseur 1re maille (vide = couches égales)",
+                 B.sci(("mesh", "first_height"), None, True, "couches égales"))
+        f.addRow("Nom de la paroi", B.text(("mesh", "name"), "wall"))
+        f.addRow(_note("Pour une conduite : cocher l'extrusion 3D plus bas."))
+        lay.addWidget(self.box_disk)
         # non structuré / hybride
         self.box_unst, f = _form("Tailles (triangles)")
         f.addRow("Taille max (loin)", B.sci(("mesh", "h_max"), 1.0))
@@ -810,7 +822,8 @@ class MainWindow(QMainWindow):
                        "sans gain en convection naturelle. Mémoire : ~1 Go pour 100 000 "
                        "cellules."))
         f.addRow("Sous-relaxation U (vide = auto)", B.sci(("solver", "relax_U"), None, True, "auto"))
-        f.addRow("Sous-relaxation turbulence", B.sci(("solver", "relax_turb"), 0.8))
+        f.addRow("Sous-relaxation turbulence (vide = auto)",
+                 B.sci(("solver", "relax_turb"), None, True, "auto"))
         f.addRow("Itérations max", B.int(("solver", "max_iter"), 3000, 1))
         f.addRow("Tolérance des résidus", B.sci(("solver", "tol"), 1e-5))
         f.addRow("Arrêt sur efforts stabilisés (vide = non)",
@@ -1187,13 +1200,14 @@ class MainWindow(QMainWindow):
                 "hybrid": {"h_max", "h_surface", "surface_angle", "growth", "refinements",
                            "max_iter", "layers"},
                 "file": {"path", "patch_types", "scale"},
+                "disk": {"radius", "n_side", "n_radial", "first_height", "core", "center", "name"},
                 "blocks": set()}.get(kind)              # blocs : onglet TOML seulement
         if keep is None:
             return
         managed = {"x0", "x1", "y0", "y1", "nx", "ny", "grading", "names", "n_around",
                    "n_radial", "farfield_radius", "first_height", "h_max", "h_surface", "growth",
                     "surface_angle", "layers", "path", "z0", "z1", "nz", "n_wake", "wake_length",
-                    "scale", "surface_points"}
+                    "scale", "surface_points", "radius", "n_side", "core", "name"}
         for k in list(m):
             if k in managed and k not in keep:
                 m.pop(k)
@@ -1206,7 +1220,7 @@ class MainWindow(QMainWindow):
             m.pop("extrude", None)
         if kind not in ("unstructured", "hybrid"):
             self.cfg.pop("domain", None)
-        if kind in ("rectangle", "file", "blocks", "box"):
+        if kind in ("rectangle", "file", "blocks", "box", "disk"):
             self.cfg.pop("bodies", None)
 
     def _refresh_toml(self):
@@ -1351,12 +1365,14 @@ class MainWindow(QMainWindow):
         self.box_ogrid.setTitle("Maillage en C (un seul profil)" if kind == "cgrid"
                                 else "Maillage en O (un seul corps)")
         self.wake_row.setEnabled(kind == "cgrid")
+        self.box_disk.setVisible(kind == "disk")
         self.box_unst.setVisible(kind in ("unstructured", "hybrid"))
         self.box_layers.setVisible(kind == "hybrid")
         self.box_domain.setVisible(kind in ("unstructured", "hybrid"))
         self.box_file.setVisible(kind == "file")
         self.box_bodies.setVisible(kind in ("ogrid", "cgrid", "unstructured", "hybrid"))
         for box, on in [(self.box_rect, kind == "rectangle"), (self.box_ogrid, oc),
+                        (self.box_disk, kind == "disk"),
                         (self.box_unst, kind in ("unstructured", "hybrid")),
                         (self.box_layers, kind == "hybrid"),
                         (self.box_domain, kind in ("unstructured", "hybrid")),
@@ -2332,7 +2348,8 @@ class MainWindow(QMainWindow):
             self.bc_table.setItem(r, 2, QTableWidgetItem(str(U[0])))
             self.bc_table.setItem(r, 3, QTableWidgetItem(str(U[1])))
             self.bc_table.setItem(r, BC_UZ, QTableWidgetItem(str(U[2])))
-            self.bc_table.setItem(r, 4, QTableWidgetItem(str(spec.get("p", spec.get("p0", "")))))
+            self.bc_table.setItem(r, 4, QTableWidgetItem(
+                f"moyenne={spec['p_mean']}" if "p_mean" in spec else str(spec.get("p", spec.get("p0", "")))))
             self.bc_table.setItem(r, 5, QTableWidgetItem(str(spec.get("T", spec.get("T0",
                                                                                     "")))))
             self.bc_table.setItem(r, 6, QTableWidgetItem(str(spec.get("q", ""))))
@@ -2375,7 +2392,8 @@ class MainWindow(QMainWindow):
             t = self.bc_table.cellWidget(r, 1).currentData()
             # clés sans colonne (profil de débit, flux de scalaires, champ lointain) conservées
             spec = {k: v for k, v in old.get(name, {}).items()
-                    if k in ("profile", "scalar_flux") or (k == "vortex" and t == "farfield")}
+                    if k in ("profile", "scalar_flux") or (k == "vortex" and t == "farfield")
+                    or (k == "frame" and t in ("wall", "inlet"))}
             spec["type"] = t
             ux = num(self.bc_table.item(r, 2).text() if self.bc_table.item(r, 2) else "")
             uy = num(self.bc_table.item(r, 3).text() if self.bc_table.item(r, 3) else "")
@@ -2388,8 +2406,12 @@ class MainWindow(QMainWindow):
                 spec["U"] = [ux if ux is not None else 0.0, uy if uy is not None else 0.0]
                 if self._dim() == 3:
                     spec["U"].append(uz if uz is not None else 0.0)
-            p = num(self.bc_table.item(r, 4).text() if self.bc_table.item(r, 4) else "")
-            if t in ("outlet", "farfield") and p is not None:
+            p = self.bc_table.item(r, 4).text() if self.bc_table.item(r, 4) else ""
+            mean = re.match(r"\s*(?:moyenne|moy|p_mean)\s*=(.*)", p, re.IGNORECASE)
+            p = num(mean[1] if mean else p)
+            if t == "outlet" and mean and p is not None:
+                spec["p_mean"] = p
+            elif t in ("outlet", "farfield") and p is not None:
                 spec["p"] = p
             elif t == "pressure_inlet":
                 spec["p0"] = p if p is not None else 0.0

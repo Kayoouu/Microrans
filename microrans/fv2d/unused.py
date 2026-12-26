@@ -17,7 +17,7 @@ INC, COMP = "incompressible", "compressible"
 # clés lues par type de frontière (type, scalars et scalar_flux : à part)
 BC_INC = {"wall": ("U", "T", "q", "U_theta", "omega"),
           "inlet": ("U", "flow_rate", "profile", "T", "U_theta"),
-          "pressure_inlet": ("p0", "p", "T", "U_theta"), "outlet": ("p",),
+          "pressure_inlet": ("p0", "p", "T", "U_theta"), "outlet": ("p", "p_mean"),
           "farfield": ("U", "p", "T", "U_theta", "vortex"), "symmetry": (), "axis": ()}
 _STATE = ("mach", "pressure", "p", "temperature", "T", "density", "velocity", "U", "angle")
 BC_COMP = {"farfield": (*_STATE, "vortex"), "supersonic_inlet": _STATE,
@@ -25,7 +25,7 @@ BC_COMP = {"farfield": (*_STATE, "vortex"), "supersonic_inlet": _STATE,
            "outlet": ("p", "pressure"), "supersonic_outlet": (), "slip_wall": (), "symmetry": (),
            "wall": ("T", "temperature", "U")}
 # clé -> clés prioritaires : si l'une est là, la première est ignorée
-PRIORITY_BC = {INC: {"U": ("flow_rate",), "q": ("T",), "p": ("p0",), "U_theta": ("omega",)},
+PRIORITY_BC = {INC: {"U": ("flow_rate",), "q": ("T",), "p": ("p0", "p_mean"), "U_theta": ("omega",)},
                COMP: {"mach": ("velocity", "U"), "angle": ("velocity", "U", "direction"),
                       "p": ("pressure",), "T": ("temperature",), "U": ("velocity",),
                       "total_pressure": ("p0",), "total_temperature": ("T0",)}}
@@ -139,6 +139,28 @@ def _boundaries(cfg, kind, energy, swirl, viscous) -> list[str]:
     return out
 
 
+def _rotation(cfg, ph) -> list[str]:
+    from ..models import canonical_name
+    out = []
+    try:
+        model = canonical_name(str(ph.get("model") or "laminar"))
+    except (ValueError, KeyError):
+        return out                              # modèle inconnu : signalé par validate
+    opts = ph.get("model_options")
+    on = opts.get("rotation_correction", True) if isinstance(opts, dict) else True
+    if model != "laminar" and not (model in ("sa", "sst") and on):
+        out.append("[rotation] : le modèle de turbulence ignore la rotation (turbulence amplifiée d'un côté "
+                   "d'un canal, amortie de l'autre) ; frottement des deux parois égal au lieu de 1.7 pour 1 "
+                   "(canal, 2Ωh/U = 0.45)" + (" ; choisir model = \"sst\", corrigé." if model != "sst" else "."))
+    flat = [n for n, b in _table(cfg, "boundary").items() if isinstance(b, dict)
+            and str(b.get("type", "")).lower() == "outlet" and "p_mean" not in b]
+    if flat:
+        out.append(f"[rotation] : pression uniforme sur la sortie {_names(flat)}. Juste si elle débouche dans "
+                   "un grand volume ; si la conduite continue, Coriolis y veut une pression variable en "
+                   "travers : donner p_mean (pression moyenne) au lieu de p.")
+    return out
+
+
 def _incompressible(cfg, dim) -> list[str]:
     from .rheology import PARAMS
     out = []
@@ -155,9 +177,8 @@ def _incompressible(cfg, dim) -> list[str]:
         out.append("[turbulence] : sans effet, le calcul est laminaire (défaut) ; choisir un "
                    "modèle ([physics] model = \"sst\", \"sa\", \"kw\"…).")
     visc = _table(ph, "viscosity")
-    if _table(cfg, "rotation") and str(ph.get("model") or "laminar").lower() not in ("laminar", "laminaire"):
-        out.append("[rotation] : le modèle de turbulence ignore la rotation (amplification et "
-                   "amortissement selon la paroi) ; vitesses et frottement non validés dans ce cas.")
+    if _table(cfg, "rotation"):
+        out += _rotation(cfg, ph)
     law = str(visc.get("model", "newtonian")).lower()
     if law == "newtonian":
         extra = [k for k in visc if "model" not in visc]

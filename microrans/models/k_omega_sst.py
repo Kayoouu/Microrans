@@ -23,6 +23,27 @@ class MenterSST(TurbulenceModel):
     a1, beta_star = 0.31, 0.09
     sigma_k1, sigma_w1, beta1, gamma1 = 0.85, 0.5, 0.075, 5.0 / 9.0
     sigma_k2, sigma_w2, beta2, gamma2 = 1.0, 0.856, 0.0828, 0.44
+    cr2 = 2.0                                    # SST-RC (Smirnov et Menter, 2009) ; c_r1 = c_r3 = 1
+
+    def __init__(self, grid, nu, rotation_correction: bool = False):
+        super().__init__(grid, nu)
+        self.rotation_correction = bool(rotation_correction)
+        if self.rotation_correction:
+            self.label = self.label + ", correction de rotation (RC)"
+
+    def production_factor(self, flow, w):
+        """f_r1 de SST-RC, borné à [0 ; 1.25] : multiplie P_k et P_ω (1 sans la correction).
+
+        Publié : r̃ ∝ 1/W. Là où la vorticité absolue W s'annule (cœur d'un canal tournant, où le
+        profil prend justement la pente 2Ω), f_r1 saute de 1.25 à 0 selon son signe et le calcul oscille
+        sans converger. W est donc remplacé par √(W² + (0.1 S)²) : converge, frottement changé de 0.4 %
+        au plus (canal, Re_b = 20 000, Ro = 0.45)."""
+        if not self.rotation_correction:
+            return 1.0
+        f = flow.rotation_factor(lambda s2, w2: anp.sqrt(w2 + 0.01 * s2)
+                                 * anp.maximum(s2, 0.09 * w ** 2) ** 1.5, self.cr2)
+        self.f_rotation = anp.clip(f, 0.0, 1.25)
+        return self.f_rotation
 
     def wall_value(self, name, d1):
         d1 = float_array(d1)
@@ -64,6 +85,7 @@ class MenterSST(TurbulenceModel):
         f1, f2 = self.blending(k, w, self.ops.grad_dot(k, w, "k", "omega"))
         nut = self._nut(k, w, f2, flow)
         s2 = flow.strain ** 2
+        fr = self.production_factor(flow, w)
 
         def blend(c1, c2):
             return f1 * c1 + (1.0 - f1) * c2
@@ -73,12 +95,12 @@ class MenterSST(TurbulenceModel):
         beta = blend(self.beta1, self.beta2)
         gamma = blend(self.gamma1, self.gamma2)
 
-        prod_k = anp.minimum(nut * s2, 10.0 * bs * k * w)
+        prod_k = fr * anp.minimum(nut * s2, 10.0 * bs * k * w)
         k_new = self._solve(step, "k", nu + sigma_k * nut, prod_k, bs * w)
 
         # Diffusion croisée (∝ 1/ω) et −βω² linéarisés par Newton.
         cd = 2.0 * (1.0 - f1) * self.sigma_w2 * self.ops.grad_dot(k_new, w, "k", "omega") / w
-        q = gamma * s2 + cd - beta * w ** 2
+        q = gamma * fr * s2 + cd - beta * w ** 2
         dq = -2.0 * beta * w - cd / w
         source, sink = linearize_source(w, q, dq)
         w_new = self._solve(step, "omega", nu + sigma_w * nut, source, sink)

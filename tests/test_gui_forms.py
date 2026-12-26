@@ -753,6 +753,44 @@ def test_cgrid_mesh_type_form(win):
     assert "n_wake" not in win.cfg["mesh"] and not win.wake_row.isEnabled()
 
 
+def test_rotating_pipe_case_survives_the_forms(win):
+    """Conduite tournante ouverte dans l'interface : maillage en disque, p_mean, paroi fixe et relaxation
+    automatique gardés. C63 : `frame` effacé sans message dès que le tableau changeait (paroi immobile
+    prise pour tournante) ; relax_turb = 0.8 écrit d'office, avec quoi SST en rotation oscille."""
+    import copy
+
+    from microrans.fv2d.validate import check_case
+    from microrans.gui.widgets import set_combo
+    from microrans.mesh2d.builder import build_mesh
+    cfg = {"mesh": {"type": "disk", "radius": 0.25, "n_side": 4, "n_radial": 5, "name": "trou",
+                    "extrude": {"z0": 0.0, "z1": 2.0, "nz": 3}},
+           "physics": {"nu": 1e-4, "model": "sst"},
+           "rotation": {"omega": [0.0, 1.0, 0.0], "center": [0.0, 0.0, -5.0]},
+           "boundary": {"trou": {"type": "wall", "frame": "absolute", "U": [0.0, 0.0, 0.5]},
+                        "back": {"type": "inlet", "U": [0.0, 0.0, 1.0]},
+                        "front": {"type": "outlet", "p_mean": 2.0}}}
+    win.load_cfg(copy.deepcopy(cfg))
+    assert win.mesh_type.currentData() == "disk" and win.box_disk.isEnabled()
+    assert win.bc_table.item(2, 4).text() == "moyenne=2.0"
+    win._bc_changed()
+    win._store_forms()
+    for k in ("mesh", "rotation", "boundary"):
+        got = {a: b for a, b in win.cfg[k].items() if a in cfg[k]}
+        assert got == cfg[k], k
+    assert "relax_turb" not in win.cfg["solver"]
+    check_case(win.cfg)
+    assert build_mesh(win.cfg).n_cells == (4 * 4 + 16 * 5) * 3
+    win.bc_table.item(2, 4).setText("1,5")                   # pression uniforme, virgule décimale
+    assert win.cfg["boundary"]["front"] == {"type": "outlet", "p": 1.5}
+    win.bc_table.item(2, 4).setText("moyenne = 0")
+    assert win.cfg["boundary"]["front"] == {"type": "outlet", "p_mean": 0.0}
+    set_combo(win.mesh_type, "rectangle")
+    win._mesh_type_changed()
+    win._store_forms()
+    assert not {"radius", "n_side", "name"} & set(win.cfg["mesh"])
+    win.new_case()
+
+
 def test_gmsh_3d_file_imported_run_and_sliced(win, monkeypatch, tmp_path):
     """Fichier .msh 3D choisi dans un cas 2D : dimension lue dans le fichier (colonne Uz,
     vitesses à 3 composantes, extrusion masquée), frontières d'après les groupes de Gmsh,

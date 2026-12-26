@@ -6,8 +6,11 @@
   le PC de l'utilisateur ; 5 étapes, texte exact en tête de `a_faire.md`. Périmètre élargi autorisé pour ça.
 - **T1 fait (C63, 26 décembre)** : repère tournant `[rotation]` en 2D et 3D, laminaire, validé sur la rotation solide,
   Ekman, Taylor-Couette, cavité, oscillation d'inertie (`docs/repere_tournant.md`, `tools/validation/repere_tournant.py`).
-  Pas validé : turbulence (T2) et thermique (T3) en rotation. **C63** : schémas explicites faux sans message dès
+  **C63** : schémas explicites faux sans message dès
   qu'une force est normale à une paroi (convection naturelle RK3 : vitesse fausse de 31 %, flux +5.6 %), corrigé.
+- **T2 fait (C64, U22, 26 décembre)** : canal et conduite tournants. Laminaire : 0.04 à 0.33 % d'un code spectral ;
+  turbulent : SST corrigé (Spalart-Shur) à 3 à 7 % de la DNS du canal, 2 à 3 % de la loi d'Ito et Nanbu ; SA jusqu'à 35 %
+  trop bas. SST pas convergé à 2Ωh/U ≥ 0.9. **Pas validé : thermique (T3), trou court avec entrée, expérience.**
 - Références de T2 : cambridge.org, arxiv.org, kth.se, ansyshelp, altair, openfoam.com refusés par le réseau ;
   seuls des extraits du moteur de recherche sont lisibles (à dire dans la doc).
 - Pause du 24 au 26 décembre, levée par l'utilisateur (« Go »). Les relances programmées restent
@@ -44,11 +47,11 @@
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **b3eb3df** (C62 compris, sans le repère tournant ni C63) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51947844956 (Windows : artefact 17911928760,
-  Linux : 17911574074 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
+- Exécutables de **392a73d** (repère tournant laminaire, C63 ; sans T2 ni C64) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51955488550 (Windows : artefact 17915236810,
+  Linux : 17915186205 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 802 passés, 3 ignorés, 4.4 min (`--parties 3`, 26 décembre, C63).
+- Suite de tests : 826 passés, 3 ignorés, 6.6 min (`--parties 3`, machine chargée, 26 décembre, C64).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

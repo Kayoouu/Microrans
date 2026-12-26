@@ -146,7 +146,7 @@ class MenterSSTGamma(MenterSST):
         k, w, g = state["k"], state["omega"], state["gamma"]
         f1, f2 = self.blending(k, w, self.ops.grad_dot(k, w, "k", "omega"))
         nut = self._nut(k, w, f2, flow)
-        S, Om = flow.strain, flow.vorticity
+        S, Om = flow.strain, flow.absolute_vorticity
         s2 = S ** 2
 
         # 1) intermittence γ : sources linéarisées par Newton

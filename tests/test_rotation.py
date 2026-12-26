@@ -139,23 +139,75 @@ def test_inertial_oscillation_keeps_the_order_of_each_scheme(scheme, order):
     assert np.log2(err[0] / err[1]) > order
 
 
-@pytest.mark.parametrize("algorithm", ["coupled", "SIMPLEC"])
-def test_closed_2d_flow_does_not_depend_on_the_rotation(algorithm):
+@pytest.mark.parametrize("algorithm, omega", [("coupled", 1.0), ("coupled", 100.0), ("SIMPLEC", 1.0)])
+def test_closed_2d_flow_does_not_depend_on_the_rotation(algorithm, omega):
     """2D fermé, masse volumique constante : Coriolis dérive d'un potentiel (2Ωψ), seule la pression
-    change. L'écart restant est l'erreur de maillage, d'ordre 2."""
-    gap = []
-    for n in (16, 32):
-        U = []
-        for omega in (0.0, 1.0):
-            mesh = _rect(n)
-            s = Solver2D(mesh, 0.01, {p.name: {"type": "wall", "U": [float(p.name == "top"), 0.0]}
-                                      for p in mesh.patches},
-                         rotation={"omega": omega, "center": [0.5, 0.5]} if omega else None,
-                         settings=Settings(algorithm=algorithm, tol=1e-7, max_iter=1000))
-            assert s.run_steady()
-            U.append(s.U)
-        gap.append(np.abs(U[1] - U[0]).max())
-    assert gap[1] < 0.006 and gap[1] < 0.3 * gap[0]
+    change, exactement. Avec −2Ω×U des mailles (C63) : écart de 0.5 % à Ω = 1, 34 % à Ω = 100."""
+    U = []
+    for w in (0.0, omega):
+        mesh = _rect(32)
+        s = Solver2D(mesh, 0.01, {p.name: {"type": "wall", "U": [float(p.name == "top"), 0.0]}
+                                  for p in mesh.patches},
+                     rotation={"omega": w, "center": [0.5, 0.5]} if w else None,
+                     settings=Settings(algorithm=algorithm, tol=1e-8, max_iter=1000))
+        assert s.run_steady()
+        U.append(s.U)
+    assert np.abs(U[1] - U[0]).max() < 1e-6
+    assert algorithm == "SIMPLEC" or s.iterations < 40
+
+
+@pytest.mark.parametrize("dim, omega", [(2, 10.0), (3, 20.0)])
+def test_simplec_converges_with_strong_rotation(dim, omega):
+    """Pseudo-pas de temps borné par 1 / 2Ω : 630 et 403 itérations. Sans la borne, 1 500 ne suffisaient
+    pas. SIMPLEC est le seul algorithme stationnaire en 3D."""
+    box = {"x0": 0.0, "x1": 1.0, "y0": 0.0, "y1": 1.0, "nx": 16, "ny": 16, "type": "rectangle"}
+    walls = {"top": {"type": "wall", "U": [1.0, 0.0]}}
+    walls |= {k: {"type": "wall"} for k in ("left", "right", "bottom")}
+    rot = {"omega": omega, "center": [0.5, 0.5]}
+    if dim == 3:
+        box |= {"type": "box", "x1": 4.0, "ny": 8, "z0": 0.0, "z1": 1.0, "nz": 8}
+        walls = {k: {"type": "wall"} for k in ("bottom", "top", "back", "front")}
+        walls |= {"left": {"type": "inlet", "U": [1.0, 0.0, 0.0]}, "right": {"type": "outlet", "p_mean": 0.0}}
+        rot = {"omega": [0.0, omega, 0.0], "center": [-20.0, 0.5, 0.5]}
+    s = Solver2D(build_mesh({"mesh": box}), 0.01, walls, rotation=rot,
+                 settings=Settings(algorithm="SIMPLEC", tol=1e-6, max_iter=1000))
+    assert s.run_steady()
+
+
+@pytest.mark.parametrize("algorithm", ["coupled", "SIMPLEC"])
+def test_mean_pressure_outlet_does_not_disturb_the_rotating_channel(algorithm):
+    """Canal tournant, entrée et sortie : même vitesse qu'à l'arrêt (2D) si la sortie n'impose que la
+    moyenne de p ; avec p uniforme, la sortie est déformée de 0.6 (Ω D / U = 0.5)."""
+    mesh, U = build_mesh({"mesh": {"type": "rectangle", "x0": 0.0, "x1": 4.0, "y0": 0.0, "y1": 1.0,
+                                   "nx": 32, "ny": 12}}), []
+    for w, p in ((0.0, "p"), (0.5, "p_mean"), (0.5, "p")):
+        s = Solver2D(mesh, 0.05, {"left": {"type": "inlet", "U": [1.0, 0.0]}, "right": {"type": "outlet", p: 7.0},
+                                  "bottom": {"type": "wall"}, "top": {"type": "wall"}},
+                     rotation={"omega": w, "center": [-20.0, 0.5]} if w else None,
+                     settings=Settings(algorithm=algorithm, tol=1e-8, max_iter=1500))
+        assert s.run_steady()
+        U.append(s.U)
+        if p == "p_mean":
+            sl = s.patch_slices["right"]
+            assert np.average(s.static_p_b()[sl], weights=s.fvm.magSb[sl]) == pytest.approx(7.0, abs=1e-6)
+            assert np.ptp(s.static_p_b()[sl]) > 0.5
+    assert np.abs(U[1] - U[0]).max() < 1e-4
+    assert np.abs(U[2] - U[0]).max() > 0.3
+
+
+@pytest.mark.parametrize("algorithm", ["coupled", "SIMPLEC"])
+def test_outlet_pressure_level_changes_nothing(algorithm):
+    """p = 1e5 en sortie (sans rotation) : arrêt sur une erreur avant C64, le champ partait de 0."""
+    U = []
+    for p in (0.0, 1.0e5):
+        mesh = _rect(12, x1=4.0)
+        s = Solver2D(mesh, 0.05, {"left": {"type": "inlet", "U": [1.0, 0.0]}, "right": {"type": "outlet", "p": p},
+                                  "bottom": {"type": "wall"}, "top": {"type": "wall"}},
+                     settings=Settings(algorithm=algorithm, tol=1e-6))
+        assert s.run_steady()
+        U.append((s.iterations, s.U))
+    assert U[0][0] == U[1][0]
+    np.testing.assert_allclose(U[1][1], U[0][1], atol=1e-8)
 
 
 def test_imposed_pressures_are_static_and_relative():
@@ -267,10 +319,133 @@ def test_adaptive_explicit_step_is_stable_next_to_the_axis(scheme):
                                   settings=Settings(**o)), 50.0, scheme)
 
 
-def test_rotation_with_a_turbulence_model_is_flagged():
-    cfg = _case(physics={"nu": 1e-4, "model": "sst"})
-    assert any("ignore la rotation" in w for w in check_case(cfg))
-    assert not any("rotation" in w for w in check_case(_case()))
+def test_models_that_ignore_the_rotation_are_flagged():
+    for physics, flagged in (({"model": "kw"}, True), ({"model": "ke"}, True), ({"model": "sst"}, False),
+                             ({"model": "sst", "model_options": {"rotation_correction": False}}, True),
+                             ({"model": "sa"}, False), ({}, False)):
+        cfg = _case(physics={"nu": 1e-4, **physics})
+        assert any("ignore la rotation" in w for w in check_case(cfg)) == flagged, physics
+
+
+def test_uniform_outlet_pressure_is_flagged_in_rotation():
+    cfg = _case()
+    cfg["boundary"]["right"] = {"type": "outlet", "p": 0.0}
+    assert any("p_mean" in w for w in check_case(cfg))
+    cfg["boundary"]["right"] = {"type": "outlet", "p_mean": 0.0}
+    assert not any("p_mean" in w for w in check_case(cfg))
+
+
+@pytest.mark.parametrize("sec, change, message", [
+    ("mesh", {"radius": -1.0}, "radius"), ("mesh", {"n_side": 1}, "n_side"), ("mesh", {"core": 1.0}, "core"),
+    ("mesh", {"center": [1.0]}, "center"), ("boundary", {"p_mean": "abc"}, "p_mean"),
+    ("boundary", {"p_mean": float("nan")}, "p_mean"), ("boundary", {"p": "abc"}, "p = 'abc'"),
+    ("options", {"rotation_correction": "oui"}, "true ou false")])
+def test_impossible_values_of_the_new_keys_are_refused_before_the_run(sec, change, message):
+    cfg = {"mesh": {"type": "disk", "extrude": {"z0": 0.0, "z1": 2.0, "nz": 4}},
+           "physics": {"nu": 1e-3, "model": "sst"}, "rotation": {"omega": [0.0, 1.0, 0.0]},
+           "boundary": {"wall": {"type": "wall"}, "back": {"type": "inlet", "U": [0.0, 0.0, 1.0]},
+                        "front": {"type": "outlet", "p_mean": 0.0}}}
+    assert check_case(cfg) == []
+    if sec == "mesh":
+        cfg["mesh"].update(change)
+    elif sec == "boundary":
+        cfg["boundary"]["front"] = {"type": "outlet", **change}
+    else:
+        cfg["physics"]["model_options"] = change
+    with pytest.raises(ValueError, match=message):
+        check_case(cfg)
+
+
+def test_disk_mesh_area_quality_and_coarsening():
+    from microrans.fv2d.fmg import coarsen_config
+    cfg = {"mesh": {"type": "disk", "radius": 2.0, "center": [1.0, -3.0], "n_side": 8, "n_radial": 10,
+                    "first_height": 0.01, "name": "trou"}}
+    m = build_mesh(cfg)
+    assert m.n_cells == 8 * 8 + 4 * 8 * 10 and [p.name for p in m.patches] == ["trou"]
+    polygon = 0.5 * 32 * np.sin(2 * np.pi / 32) * 4.0          # 32 points sur le cercle, à peu près réguliers
+    assert m.cell_volumes.sum() == pytest.approx(polygon, rel=2e-3)
+    np.testing.assert_allclose(np.average(m.cell_centers, axis=0, weights=m.cell_volumes), [1.0, -3.0], atol=1e-12)
+    h = np.sort(m.wall_distance)[:32]                           # centres des 32 mailles de paroi
+    np.testing.assert_allclose(h, 0.005, rtol=0.25)
+    cos = np.sum(m.d_PN * m.nf[:m.n_internal], axis=1) / np.linalg.norm(m.d_PN, axis=1)
+    assert np.degrees(np.arccos(cos.min())) < 25.0
+    assert coarsen_config(cfg, 1)["mesh"]["n_side"] == 4
+
+
+# ---------------------------------------------------------------- conduite circulaire (laminaire)
+@pytest.mark.parametrize("kl, re, ratio, tol", [(1e3, 100.0, 1.05115, 0.003), (1e5, 1000.0, 1.98836, 0.025)])
+def test_rotating_pipe_laminar_friction(kl, re, ratio, tol):
+    """Conduite (rayon 1) tournant autour d'un axe perpendiculaire, laminaire établi : frottement rapporté à
+    Poiseuille, `ratio`, calculé par un code spectral indépendant (tools/validation/conduite_tournante.py) ;
+    Ito et Nanbu (1971), mesures : 1.09 et 1.99. K_l = Re Ω d² / ν."""
+    from microrans.mesh2d.disk import disk_mesh
+    from microrans.mesh3d import extrude
+    nu = 2.0 / re
+    mesh = extrude(disk_mesh(1.0, 8, 8, first_height=0.02), 0.0, 0.2, 1, periodic=[("back", "front")])
+    s = Solver2D(mesh, nu, {"wall": {"type": "wall"}}, rotation={"omega": [0.0, kl / re * nu / 4.0, 0.0]},
+                 body_force=(0.0, 0.0, 8.0 * nu * ratio), initial_U=(0.0, 0.0, 1.0), reference_velocity=1.0,
+                 settings=Settings(tol=1e-6, max_iter=1000))
+    assert s.run_steady()
+    V = mesh.cell_volumes
+    assert np.sum(s.U[:, 2] * V) / np.sum(V) == pytest.approx(1.0, abs=tol)
+
+
+# ---------------------------------------------------------------- turbulence : correction de Spalart-Shur
+@pytest.mark.parametrize("omega", [0.0, 0.7])
+def test_rotation_factor_matches_the_formula_in_both_frames(omega):
+    """Écoulement circulaire u_θ = a r + b / r (repère fixe). s = ½(u' − u/r), w = ½(u' + u/r) :
+    S² = 4s², W² = 4w², 2 W_ik S_jk DS_ij/Dt = 8 w s² u/r. Vu d'un repère tournant : même valeur."""
+    c, a, b = np.array([0.3, -0.2]), 1.0, 0.2
+    mesh = build_mesh({"mesh": {"type": "ogrid", "n_around": 96, "n_radial": 24, "farfield_radius": 1.0,
+                                "first_height": 0.02},
+                       "bodies": [{"type": "circle", "center": list(c), "radius": 0.5, "name": "int"}]})
+    r2 = "((x - 0.3)**2 + (y + 0.2)**2)"
+    wall = [f"-(y + 0.2)*({a - omega} + {b}/{r2})", f"(x - 0.3)*({a - omega} + {b}/{r2})"]
+    s = Solver2D(mesh, 0.1, {p.name: {"type": "wall", "U": wall} for p in mesh.patches}, reference_velocity=1.0,
+                 rotation={"omega": omega, "center": list(c)} if omega else None)
+    X = mesh.cell_centers - c
+    r = np.hypot(*X.T)
+    s.U = np.stack([-X[:, 1], X[:, 0]], axis=1) * (a - omega + b / r ** 2)[:, None]
+    s.F_i, s.F_b = s.face_flux(s.U), np.sum(s.U_fixed * s.fvm.Sb, axis=1)
+    f = s.flow().rotation_factor(lambda s2, w2: 0.0 * s2 + 1.0, 2.0)
+    sh, w, q = -b / r ** 2, a, a + b / r ** 2
+    star = np.abs(sh) / np.abs(w)
+    exact = 4.0 * star / (1.0 + star) * (1.0 - np.arctan(2.0 * 8.0 * w * sh ** 2 * q)) - 1.0
+    inside = (r > 0.56) & (r < 0.94)
+    assert np.abs(f - exact)[inside].max() < 0.02 * np.ptp(exact)
+
+
+def _turbulent_channel(model, f, ny=48, **options):
+    """Canal (demi-hauteur 1) à Re_b = 20 000, 2Ωh/U = 0.45, poussé par la force f ; frottement (u_τ) des
+    parois instable (basse) et stable (haute) rapporté à 0.05 (canal fixe : u_τ = 0.0500 U)."""
+    from microrans.mesh2d import channel_mesh
+    nu = 1.0 / 20000.0
+    mesh = channel_mesh(2.0, 2.0, 2, ny, first_height=0.5 * nu / 0.05)
+    s = Solver2D(mesh, nu, {"bottom": {"type": "wall"}, "top": {"type": "wall"}}, model=model,
+                 model_options=options, rotation={"omega": 0.225}, body_force=(f, 0.0), initial_U=(1.0, 0.0),
+                 reference_velocity=1.0, settings=Settings(tol=1e-6))
+    assert s.run_steady()
+    F = s.forces()
+    tau = [abs(F[k]["viscous"][0]) / 2.0 for k in ("bottom", "top")]
+    assert sum(tau) == pytest.approx(2.0 * f, rel=2e-3)     # C64 : 7 % d'écart, Coriolis poussait le fluide
+    V = mesh.cell_volumes
+    return [np.sqrt(t) / 0.05 for t in tau], np.sum(s.U[:, 0] * V) / np.sum(V)
+
+
+def test_sst_in_a_rotating_channel_against_dns():
+    """Simulation directe (Brethouwer 2017) à ce débit : 0.988 et 0.594. Mesuré ici : 0.92 et 0.575 (SST),
+    0.79 et 0.385 (SA). Sans la correction, SST ne voit pas la rotation : deux parois identiques."""
+    (low, high), Ub = _turbulent_channel("sst", 0.00148)
+    assert Ub == pytest.approx(1.0, abs=0.02)
+    assert low == pytest.approx(0.988, rel=0.09) and high == pytest.approx(0.594, rel=0.06)
+    (low, high), _ = _turbulent_channel("sst", 0.0025, rotation_correction=False)
+    assert low == pytest.approx(high, rel=1e-3)
+
+
+def test_sa_correction_has_the_right_sign_in_a_rotating_channel():
+    (low, high), Ub = _turbulent_channel("sa", 0.00097)
+    assert Ub == pytest.approx(1.0, abs=0.03)
+    assert 1.5 < low / high < 2.5
 
 
 def test_rotating_run_restarts_exactly(tmp_path):

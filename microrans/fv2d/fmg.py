@@ -38,6 +38,10 @@ def coarsen_config(cfg: dict, level: int) -> dict | None:
         elif kind == "box":
             m["nx"], m["ny"], m["nz"] = (_half(m["nx"], 2), _half(m["ny"], 2),
                                          _half(m["nz"], 2))
+        elif kind == "disk":
+            m["n_side"], m["n_radial"] = _half(m.get("n_side", 12), 2), _half(m.get("n_radial", 12), 2)
+            if m.get("first_height"):
+                m["first_height"] = 2.0 * m["first_height"]
         elif kind == "blocks":
             for b in m["blocks"]:
                 b["cells"] = [_half(n) for n in b["cells"]]
