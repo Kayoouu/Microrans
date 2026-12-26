@@ -44,7 +44,7 @@ dans `CLAUDE.md` ; cette page dit comment les appliquer avec les outils `tools/d
    arrière-plan (20 cas, HEAD contre l'arbre) **avant** la poussée ; C26 poussé sans lui avait
    rendu le couplé divergent (C38), la suite passait.
    Opérateur changé partout : remesurer d'abord un profil en O et en C (C37).
-   Solveur, gradient ou turbulence touchés : aussi `python tools/dev/banc_instationnaire.py` (18 calculs
+   Solveur, gradient ou turbulence touchés : aussi `python tools/dev/banc_instationnaire.py` (20 calculs
    en temps contre leur calcul stationnaire) ; C55 poussé sans lui avait rendu l'implicite instable
    (C61 : C_d 29.9 au lieu de 2.01), la suite et le banc de turbulence passaient.
    Schéma en temps touché : d'abord `cylindre_re100_urans` jusqu'à t = 25 pour chaque schéma

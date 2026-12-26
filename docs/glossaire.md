@@ -48,6 +48,11 @@ calcule un demi-plan (x = axe, y = rayon ≥ 0). `[physics] axisymmetric = true`
 d'axe `type = "axis"`. **Rotation propre (swirl)** : vitesse azimutale u_θ en plus
 (`swirl = true`).
 
+**Repère tournant** — le calcul se fait vu de la machine qui tourne (aube, rotor) : vitesses relatives, et
+deux forces de plus. **Centrifuge** : pousse vers l'extérieur, fait croître la pression comme ½Ω²r².
+**Coriolis** : dévie le fluide en mouvement, −2 Ω×U. `[rotation]`, [`repere_tournant.md`](repere_tournant.md).
+**Nombre de rotation** : Ω D / U (0.1 à 0.5 dans une aube de turbine).
+
 **Fluide non newtonien** — viscosité qui dépend du cisaillement (sang, peintures, boues).
 Lois disponibles : `[physics.viscosity] model` (loi puissance, Carreau, Cross,
 Herschel-Bulkley, Bingham, Casson) ; laminaire uniquement.

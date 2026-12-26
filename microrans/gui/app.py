@@ -2950,7 +2950,7 @@ class MainWindow(QMainWindow):
             return
         xf, tau, yp = s.wall_shear(name)
         q = 0.5 * s.U_ref ** 2
-        pb = s.boundary_p(s.p)[s.patch_slices[name]]
+        pb = s.static_p_b()[s.patch_slices[name]]
         what = self.wall_q.currentData()
         comp = hasattr(s, "fs")
         if comp:                    # compressible : coefficients rapportés à ½ρ∞U∞²

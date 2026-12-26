@@ -12,10 +12,10 @@ radial tournant (thermique, fluide, force centrifuge, Coriolis). Termine C62 pro
 l'ordre, en validant chaque étape avant la suivante : […] Je t'autorise à élargir le périmètre du projet
 pour ça. Dis-moi clairement ce qui n'est pas validé. »
 
-- [x] T0 C62 : fait le 26 décembre. Reste : NACA M 0.8 en C 384 × 128 à remesurer ; cylindre M = 3 sur 64 × 32
-      dont les résidus plafonnent à 1e-5 (efforts stables).
-- [ ] T1 Repère tournant en 2D et 3D (centrifuge et Coriolis), vérifié sur la rotation solide et la couche
-      d'Ekman.
+- [x] T0 C62 : fait le 26 décembre. NACA M 0.8 en C 384 × 128 : deux solutions convergées (C_l 0.346 et 0.355),
+      documenté ; cylindre M = 3 sur 64 × 32 : résidus à 1e-5, documenté.
+- [x] T1 Repère tournant en 2D et 3D (centrifuge et Coriolis), vérifié sur la rotation solide et la couche
+      d'Ekman : fait le 26 décembre (C63). Reste : conduite carrée à Ω D / U ≈ 35 non convergée en 1 500 it.
 - [ ] T2 Canal ou conduite en rotation, laminaire puis turbulent, avec une correction de rotation du modèle
       de turbulence.
 - [ ] T3 Thermique et flottabilité centrifuge.

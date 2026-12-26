@@ -261,7 +261,8 @@ class Sampler:
             out.update(zip(comps, self.cells.remove_normal(U, self._slip).T))
             out["U_mag"] = np.sqrt(sum(out[k] ** 2 for k in comps))
         if want("p"):
-            out["p"] = self._rec(s.p, fvm.grad(s.p, s.boundary_p(s.p)))
+            p = s.static_p()
+            out["p"] = self._rec(p, fvm.grad(p, s.static_p_b()))
         for k, v in s.state.items():
             if want(k):
                 a, b, _, _ = s.scalar_bc(k)
@@ -377,7 +378,7 @@ class TimeAverage:
     def _values(self):
         s = self.solver
         v = {k: s.U[:, c] for c, k in enumerate(("Ux", "Uy", "Uz")[:s.U.shape[1]])}
-        v["p"] = s.p
+        v["p"] = s.static_p()
         if s.energy is not None:
             v["T"] = s.T
         v.update(s.scalars)

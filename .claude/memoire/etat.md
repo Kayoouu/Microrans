@@ -4,10 +4,16 @@
 
 - **Priorité depuis le 2026-12-26 : trou radial tournant** (thermique, fluide, centrifuge, Coriolis) sur
   le PC de l'utilisateur ; 5 étapes, texte exact en tête de `a_faire.md`. Périmètre élargi autorisé pour ça.
+- **T1 fait (C63, 26 décembre)** : repère tournant `[rotation]` en 2D et 3D, laminaire, validé sur la rotation solide,
+  Ekman, Taylor-Couette, cavité, oscillation d'inertie (`docs/repere_tournant.md`, `tools/validation/repere_tournant.py`).
+  Pas validé : turbulence (T2) et thermique (T3) en rotation. **C63** : schémas explicites faux sans message dès
+  qu'une force est normale à une paroi (convection naturelle RK3 : vitesse fausse de 31 %, flux +5.6 %), corrigé.
+- Références de T2 : cambridge.org, arxiv.org, kth.se, ansyshelp, altair, openfoam.com refusés par le réseau ;
+  seuls des extraits du moteur de recherche sont lisibles (à dire dans la doc).
 - Pause du 24 au 26 décembre, levée par l'utilisateur (« Go »). Les relances programmées restent
   désactivées (horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`, quotidienne
   `trig_01RCTjquBZw82GuKW83rPuSG`) : ne pas les réactiver sans demande.
-- **C62** (26 décembre, dernier lot) : **compressible faux à faible Mach sans message** (profil Re = 1 000, M = 0.05 :
+- **C62** (26 décembre) : **compressible faux à faible Mach sans message** (profil Re = 1 000, M = 0.05 :
   C_l +24 à 26 %), sillage freiné par le champ lointain, corps épais à M ≥ 2 incalculables ; tous corrigés
   (`low_mach`, `shock_fix`, pression imposée en sortie du champ lointain). `docs/compressible.md` § 3.7 à 3.9.
 - `en_cours/prototype_interface.patch` : assistant de mise en données (`microrans/assistant.py`,
@@ -15,10 +21,10 @@
   l'utilisateur** (question posée le 22 décembre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- **C61** (23 décembre, dernier lot) : **instationnaire implicite faux ou divergent depuis C55, souvent sans
+- **C61** (23 décembre) : **instationnaire implicite faux ou divergent depuis C55, souvent sans
   message** (cylindre Re = 20 : C_d 29.9 au lieu de 2.01) ; projection incrémentale rotationnelle, θ de
   Crank-Nicolson automatique (`cn_theta = "auto"`), message si la vitesse change de sens à chaque pas ; banc
-  `tools/dev/banc_instationnaire.py` (18 / 18). **Les exécutables d'avant C61 sont concernés.**
+  `tools/dev/banc_instationnaire.py` (20 cas depuis C63). **Les exécutables d'avant C61 sont concernés.**
 - **C60** (23 décembre) : **profil lu dans un fichier, C_d jusqu'à 2.4 fois trop grand à 10°**
   (une maille au bord d'attaque) ; courbe lisse entre les points du fichier (`[[bodies]] smooth`), points
   resserrés selon la courbure et vers le bord de fuite pour tous les corps (`[mesh] surface_points`),
@@ -38,12 +44,11 @@
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **b677a11** (C61 compris) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51438672883 (Windows : artefact 17706897605,
-  Linux : 17708170326 ; expirent le 2027-03-23) ; tests :
-  https://github.com/Kayoouu/Microrans/actions/runs/51438672935. L'utilisateur a demandé « je peux
+- Exécutables de **b3eb3df** (C62 compris, sans le repère tournant ni C63) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51947844956 (Windows : artefact 17911928760,
+  Linux : 17911574074 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 766 passés, 3 ignorés, 6.8 min (`--parties 2`, 26 décembre, C62).
+- Suite de tests : 802 passés, 3 ignorés, 4.4 min (`--parties 3`, 26 décembre, C63).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de
@@ -66,7 +71,7 @@
 | Calcul complet 10⁶ cellules, 10 it (E2, côte à côte) | 375 s → 195 s (préparation 254 s → 78 s) |
 | Distance à la paroi 2D, 490 000 cellules | 91 s → 2.7 s |
 | NACA 0012 Euler M = 0.8, exemple (venkat_k 0.3), résidus < 1e-8, C62 | 192 × 64 : 451 it, 41 s ; 384 × 128 : 955 it, 538 s (3 calculs à la fois) |
-| Même cas (C62), C_l ; C_d (384 × 128, bord de fuite fermé) | 0.3522 ; 0.02266 (avant C62 : 0.3527 ; 0.02273 ; référence atelier High-Order CFD, lue dans un extrait : 0.3529 ; 0.02275) ; ancien 0.3333 faux |
+| Même cas (C62), C_l ; C_d (O, 384 × 128, bord de fuite fermé) | 0.3522 ; 0.02266 (avant C62 : 0.3527 ; 0.02273 ; référence atelier High-Order CFD, lue dans un extrait : 0.3529 ; 0.02275) ; ancien 0.3333 faux |
 
 Préparation 3D maintenant dominée par la construction du maillage (~35 s à 10⁶) ; un
 calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1.5 h.
@@ -127,7 +132,7 @@ calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1
 - 3D : pas de mailleur général ; import Gmsh (tétraèdres : ×2 par cellule, turbulence non validée).
 - k-ε autour d'un profil : pas convergé avec SIMPLEC (800 it) ni en maillage en C ; plusieurs
   solutions voisines (C_d 0.0126 à 0.0135) : déconseillé (README § 8, limite 5).
-- À refaire par l'utilisateur : `docs/calculs_a_refaire.md` (C36, C37, C39, C55 à C61).
+- À refaire par l'utilisateur : `docs/calculs_a_refaire.md` (C36, C37, C39, C55 à C63).
 
 ## Fichiers clés
 

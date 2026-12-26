@@ -41,6 +41,9 @@ Rotation propre (swirl = True, axisymétrique) : composante u_θ transportée,
 ∂u_θ/∂t + ∇·(U u_θ) = ∇·(ν_eff ∇u_θ) − (ν_eff/r² + (∂ν_eff/∂r)/r + u_r/r) u_θ + f_θ, et force
 centrifuge u_θ²/r dans l'équation radiale. Disques actuateurs (actuator_disks) : force de
 poussée (et couple, avec swirl) répartie dans une zone mince (hélice, éolienne, ventilateur).
+
+Repère tournant (rotation = {omega, center}, 2D plan et 3D) : rotation.py. self.p est alors la pression
+réduite ; la pression statique est static_p().
 """
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ from ..mesh2d.mesh import Mesh2D
 from ..models import canonical_name, get_model
 from .farfield import FarField, body_center
 from .fvm import FVM, normalized_residual
+from .rotation import RotatingFrame, relative_boundaries
 
 BC_TYPES = ("wall", "inlet", "outlet", "symmetry", "farfield", "axis", "pressure_inlet")
 
@@ -568,7 +572,8 @@ class Solver2D:
                  settings: Settings | None = None, reference_velocity: float | None = None,
                  energy: dict | None = None, axisymmetric: bool = False,
                  viscosity: dict | None = None, scalars: dict | None = None,
-                 porous: list | None = None, swirl=False, actuator_disks: list | None = None):
+                 porous: list | None = None, swirl=False, actuator_disks: list | None = None,
+                 rotation: dict | None = None):
         self.mesh = mesh
         self.dim = dim = int(getattr(mesh, "dim", 2))
         self.axisymmetric = bool(axisymmetric)
@@ -652,12 +657,18 @@ class Solver2D:
             if max(radial) > 0.0:
                 raise ValueError("Axisymétrique : la force volumique et la gravité doivent être "
                                  "portées par l'axe x (composante radiale y nulle).")
+        if rotation and self.axisymmetric:
+            raise ValueError("[rotation] : pas en axisymétrique ; pour un écoulement tournant autour de "
+                             "l'axe, utiliser [physics] swirl = true (repère fixe).")
         self.fvm = FVM(mesh, self.settings.backend, self.axisymmetric,
                        numba=self.settings.numba, threads=self.settings.threads,
                        gradient=self.settings.gradient)
         fvm = self.fvm
         self.backend, self.xp = fvm.backend, fvm.xp
         xp = self.xp
+        self.rot = RotatingFrame(rotation, mesh, self.backend) if rotation else None
+        if self.rot is not None:
+            boundaries = self.boundaries = relative_boundaries(rotation, boundaries, dim)
         self.algorithm_choice = None              # choix automatique : raison, repli
         self._it_now = 0
         if self.settings.algorithm.lower() == "auto":
@@ -763,12 +774,21 @@ class Solver2D:
         """Correction du champ lointain (farfield.py), corps isolé dans un écoulement plan."""
         spec = next((b["vortex"] for b in self.boundaries.values()
                      if b["type"] == "farfield" and "vortex" in b), None)
-        forced = callable(self.body_force) or np.any(np.asarray(self.body_force))
+        forced = callable(self.body_force) or np.any(np.asarray(self.body_force)) or self.rot
         if (self.axisymmetric or porous or disks or forced
                 or (self.energy is not None and self.energy.get("beta"))):
             return None
         c = body_center(self.mesh, self.boundaries, spec)
         return None if c is None else FarField(self, c)
+
+    def static_p(self):
+        """Pression statique des mailles (repère tournant : pression réduite + ½|Ω×r|²)."""
+        return self.p if self.rot is None else self.p + self.rot.phi
+
+    def static_p_b(self):
+        """Pression statique aux faces frontières."""
+        pb = self.boundary_p(self.p)
+        return pb if self.rot is None else pb + self.rot.phi_b
 
     def _setup_bc(self):
         """Types et valeurs de conditions aux limites par face (préparés sur CPU, puis
@@ -832,6 +852,9 @@ class Solver2D:
                 self.kindP[sl] = np.where(inflow, 1, 0)
                 self.p_fixed[sl] = spec.get("p", 0.0)
                 self.kindT[sl] = np.where(inflow, 0, 1)
+        if self.rot is not None:                    # pressions imposées : statiques, totales relatives
+            phi_b = self.rot.potential(Cb)
+            self.p_fixed, self.p0 = self.p_fixed - phi_b, self.p0 - phi_b
         # température : 0 valeur imposée, 1 gradient (flux) imposé
         self.kindTemp = np.ones(nb, dtype=int)
         self.T_fixed = np.zeros(nb)
@@ -922,7 +945,8 @@ class Solver2D:
 
     RESERVED = ("U", "Ux", "Uy", "U_mag", "p", "T", "k", "omega", "epsilon", "nu_tilde",
                 "continuity", "iteration", "time", "dt", "Co", "Dn", "vorticity",
-                "viscosity", "shear_rate", "nut_over_nu", "wall_distance", "U_theta")
+                "viscosity", "shear_rate", "nut_over_nu", "wall_distance", "U_theta",
+                "p_reduced", "U_absolute")
 
     def _scalar_specs(self, scalars: dict) -> dict:
         """Paramètres des scalaires passifs, valeurs par défaut complétées."""
@@ -1286,7 +1310,8 @@ class Solver2D:
         """Force volumique aux faces frontières (flottabilité avec la température de paroi ;
         résistance poreuse −K·U_b : sans elle, la pression à gradient normal nul le long
         d'une paroi de symétrie traversant une zone anisotrope tournée crée une vitesse
-        normale parasite dans les cellules pariétales)."""
+        normale parasite dans les cellules pariétales ; paroi courbe qui défile : −(U_b·∇U_b)·n n,
+        accélération centripète de la paroi, tirée de la vitesse imposée)."""
         xp = self.xp
         f = xp.zeros((self.fvm.nb, self.dim)) + self.body_force_at(self._t_eval)[None, :]
         e = self.energy
@@ -1294,6 +1319,8 @@ class Solver2D:
             g = xp.asarray(np.asarray(e["gravity"], dtype=float))
             Tb = self.boundary_T(self.T)
             f = f - float(e["beta"]) * (Tb - float(e["T_ref"]))[:, None] * g[None, :]
+        if self.rot is not None:
+            f = f + self.rot.coriolis(self.boundary_U(self.U))
         if self.porous is not None:
             Kb = self.porous_coefficients()[self.fvm.Pb]
             f = f - xp.einsum("bij,bj->bi", Kb, self.boundary_U(self.U))
@@ -1303,6 +1330,8 @@ class Solver2D:
             Wb = self.boundary_scalar("U_theta")
             fr = xp.where(rb > 0.0, Wb * Wb / xp.where(rb > 0.0, rb, 1.0), 0.0)
             f = f + xp.stack([xp.zeros_like(fr), fr], axis=1)
+        if self.wall_grad_T is not None:
+            f = f - xp.sum(self.U_fixed * self.wall_grad_T, axis=1)[:, None] * self.fvm.nb_hat
         return f
 
     def _boundary_force_normal(self):
@@ -1373,7 +1402,7 @@ class Solver2D:
     def _has_force(self):
         e = self.energy
         if ((e is not None and e["beta"]) or self.porous is not None or self.swirl
-                or self.disks is not None):
+                or self.disks is not None or self.rot is not None or self.wall_grad_T is not None):
             return True
         return callable(self.body_force) or bool(np.any(np.asarray(self.body_force) != 0))
 
@@ -1454,7 +1483,14 @@ class Solver2D:
 
     def cell_force(self, face=False):
         """Force volumique par unité de masse aux cellules (ou aux faces internes) :
-        force imposée + flottabilité de Boussinesq −β(T − T_ref) g."""
+        force imposée + flottabilité de Boussinesq −β(T − T_ref) g + Coriolis."""
+        f = self._force_without_coriolis(face)
+        if self.rot is not None:
+            f = f + self.rot.coriolis(self.fvm.interp(self.U) if face else self.U)
+        return f
+
+    def _force_without_coriolis(self, face=False):
+        """Forces du second membre de l'équation de U, où Coriolis est implicite."""
         xp = self.xp
         n = self.fvm.ni if face else self.fvm.nc
         f = xp.zeros((n, self.dim)) + self.body_force_at(self._t_eval)[None, :]
@@ -1771,11 +1807,12 @@ class Solver2D:
         """Équations de U (composantes x, y[, z]) : (diag, upper, lower, rhs) sans ∇p.
 
         theta < 1 (Crank-Nicolson) : opérateur spatial pondéré par θ, plus la partie
-        explicite `explicit` (= (1−θ)·R(Uⁿ)·V, tableau (nc, 2)).
+        explicite `explicit` (= (1−θ)·R(Uⁿ)·V, tableau (nc, 2)). Repère tournant : le terme de
+        Coriolis n'y est pas (_predictor, _pressure_correction, _residual_of, coupled).
         """
         xp = self.xp
         fvm, U = self.fvm, self.U
-        force = self.cell_force()
+        force = self.cell_force() if self.rot is None else self._force_without_coriolis()
         self._update_wall_function()
         self._update_total_pressure()
         self._update_viscosity()
@@ -1839,6 +1876,19 @@ class Solver2D:
             self._slip_diag.append(sd)
         return eqs
 
+    def _predictor(self, eqs, gp, theta=1.0, rtol=0.1, solve=True):
+        """Repère tournant : résidus et, si `solve`, vitesse prédite, composantes ensemble. Tolérance
+        10 fois plus serrée que sans rotation : la norme est celle des trois composantes, et la plus
+        petite restait bruitée (couche d'Ekman, 48 mailles : plus de 3 000 itérations au lieu de 1 600)."""
+        fvm, V = self.fvm, self.fvm.V[:, None]
+        b = self.xp.column_stack([e[3] for e in eqs]) - gp * V
+        cor = theta * self.rot.coriolis(self.U) * V
+        for c, (diag, up, lo, _) in enumerate(eqs):
+            self.residuals_now[("Ux", "Uy", "Uz")[c]] = normalized_residual(
+                fvm.matrix(diag, up, lo), self.U[:, c], b[:, c] + cor[:, c], self.u_scale)
+        if solve:
+            self.U = self.rot.solve_momentum(eqs, b, self.U, fvm, theta, rtol)
+
     def _common_diagonal(self, eqs):
         """Diagonale commune a_P des composantes de U (moyenne, cmptAv d'OpenFOAM). En 3D,
         sans la diffusion normale des faces de glissement : elle ne porte que sur la
@@ -1862,6 +1912,9 @@ class Solver2D:
         V = fvm.V
         H = xp.column_stack([rhs - self._offdiag_mult(up, lo, self.U[:, c])
                              for c, (diag, up, lo, rhs) in enumerate(eqs)])
+        if self.rot is not None:
+            th = 1.0 if transient is None else transient[1]
+            H = H + self.rot.coriolis(self.U) * (th * V)[:, None]
         aP = self._common_diagonal(eqs)
         rAU = V / aP
         # diagonale commune a_P (moyenne des composantes, cmptAv d'OpenFOAM) ; l'écart propre
@@ -2181,7 +2234,10 @@ class Solver2D:
                 eqs = self._momentum(relax=s.relax_U)
             gp3 = (None if self.fvm.skew is None         # une fois : opérateurs plus coûteux
                    else self.fvm.grad_p(self.p, self.boundary_p(self.p)))
-            for c, (diag, up, lo, rhs) in enumerate(eqs):
+            if self.rot is not None:
+                self._predictor(eqs, gp3 if gp3 is not None else self.fvm.grad(
+                    self.p, self.boundary_p(self.p)), rtol=0.01, solve=not coupled)
+            for c, (diag, up, lo, rhs) in enumerate(eqs if self.rot is None else ()):
                 A = self.fvm.matrix(diag, up, lo)
                 gp = (self.fvm.grad(self.p, self.boundary_p(self.p)) if gp3 is None
                       else gp3)[:, c] * self.fvm.V
@@ -2289,6 +2345,10 @@ class Solver2D:
             # compte les deux pour la stabilité des schémas explicites)
             K = self.porous_coefficients()
             diff = diff + xp.max(xp.diagonal(K, axis1=1, axis2=2), axis=1)
+        if self.axisymmetric:
+            # −ν_eff u_r/r² (diffusion : valeurs propres jusqu'à −2 Dn/Δt, d'où ½) ; oublié avant C63,
+            # adjust_dt faisait diverger les schémas explicites, première maille sur l'axe
+            diff = diff + 0.5 * nu_eff / fvm.radius ** 2
         aF = xp.abs(self.F_i)
         conv = 0.5 * (fvm._sum(fvm.P, aF) + fvm._sum(fvm.N, aF)
                       + fvm._sum(fvm.Pb, xp.abs(self.F_b))) / fvm.V
@@ -2300,14 +2360,21 @@ class Solver2D:
         s = self.settings
         _, _, conv, diff = self.courant(1.0)
         if info["kind"] == "explicit":
-            # combinaison des limites convective et diffusive du schéma
-            rate = xp.max(conv / min(s.max_co, info["co_max"]) + diff / info["dn_max"])
+            # combinaison des limites convective, de Coriolis et diffusive du schéma
+            rate = xp.max((conv + self._coriolis_rate()) / min(s.max_co, info["co_max"])
+                          + diff / info["dn_max"])
         else:
             rate = conv.max() / s.max_co
         dt = 0.9 / rate if rate > 0 else s.max_dt
         if dt_old is not None:
             dt = min(dt, 1.2 * dt_old)                  # croissance lissée (comme OpenFOAM)
         return min(dt, s.max_dt)
+
+    def _coriolis_rate(self) -> float:
+        """Coriolis compté comme un nombre de Courant (schémas explicites) : valeurs propres ± 2iΩ,
+        stables jusqu'à 2ΩΔt = 1.73 en RK3 et 2.83 en RK4 ; 0.7 · 2ΩΔt ≤ co_max donne 1.71 et 2.0
+        (RK2, AB2 : 1.2 et 0.7, faiblement instables sans viscosité)."""
+        return 0.0 if self.rot is None else 1.4 * self.rot.speed
 
     def auto_time_scheme(self, dt: float) -> str:
         """Choix automatique (études `microrans schemes` et cylindre Re = 100, README) :
@@ -2324,6 +2391,7 @@ class Solver2D:
         xp = self.xp
         info = TIME_SCHEMES["rk3"]
         _, _, conv, diff = self.courant(1.0)
+        conv = conv + self._coriolis_rate()
         dt_conv = info["co_max"] / max(conv.max(), 1e-300)
         dt_diff = info["dn_max"] / max(diff.max(), 1e-300)
         explicit_ok = xp.max(conv * dt / info["co_max"] + diff * dt / info["dn_max"]) <= 1.0
@@ -2362,6 +2430,7 @@ class Solver2D:
                 self.dt = min(self.dt, self._stable_dt(info, None))
         if not s.adjust_dt and info["kind"] == "explicit":
             co, dn, _, _ = self.courant(self.dt)
+            co += self._coriolis_rate() * self.dt
             if co / info["co_max"] + dn / info["dn_max"] > 1.0:
                 import warnings
                 warnings.warn(f"Δt = {self.dt:.3g} au-delà de la limite de stabilité de "
@@ -2462,8 +2531,11 @@ class Solver2D:
             self.residuals_now = {}
             final = outer == s.n_outer - 1
             eqs = self._momentum(a0=a0, hist=histU, relax=1.0, theta=theta, explicit=explicit)
-            gp = fvm.grad_p(self.p, self.boundary_p(self.p)) * fvm.V[:, None]
-            for c, (diag, up, lo, rhs) in enumerate(eqs):
+            gp = fvm.grad_p(self.p, self.boundary_p(self.p))
+            if self.rot is not None:
+                self._predictor(eqs, gp, theta=theta, rtol=1e-4)
+            gp = gp * fvm.V[:, None]
+            for c, (diag, up, lo, rhs) in enumerate(eqs if self.rot is None else ()):
                 A = fvm.matrix(diag, up, lo)
                 b = rhs - gp[:, c]
                 self.residuals_now[("Ux", "Uy", "Uz")[c]] = normalized_residual(
@@ -2614,7 +2686,7 @@ class Solver2D:
         R = self.xp.empty_like(self.U)
         for c, (diag, up, lo, rhs) in enumerate(eqs):
             R[:, c] = rhs - diag * self.U[:, c] - self._offdiag_mult(up, lo, self.U[:, c])
-        return R
+        return R if self.rot is None else R + self.rot.coriolis(self.U) * self.fvm.V[:, None]
 
     def _rates(self):
         """Vitesses de variation (sans pression) de X = (U, c), c = F − U_f·S écart des débits aux
@@ -2684,11 +2756,12 @@ class Solver2D:
         xp = self.xp
         fvm = self.fvm
         L, rhs_bc, solve = self._poisson()
+        if self.has_p0:
+            self._update_total_pressure()
+        _, _, g_, d_ = self.pressure_bc()
         if self.has_p0 or self._has_force():
             # pression totale, gradient imposé f·n variable (force dépendant du temps, de T
             # ou de U) : seul le second membre change
-            self._update_total_pressure()
-            _, _, _, d_ = self.pressure_bc()
             rhs_bc = fvm._sum_b(fvm.magSb * d_)          # comme fvm.assemble (Γ = 1)
         if fvm.skew is None:
             Ub, sk = self.boundary_U(Ustar), 0.0
@@ -2697,7 +2770,9 @@ class Solver2D:
             Ub = self.boundary_U(Ustar, Us)
             sk = fvm.skew.flux(Us, self.boundary_U(Us), fvm.Si)
         Fi = fvm.flux(Ustar) + sk + ci
-        Fb = xp.sum(Ub * fvm.Sb, axis=1) + cb
+        # paroi, entrée : le gradient imposé f·n équilibre la force ; sans elle dans φ*, un débit
+        # −τ f·n |S| traversait les parois (C63 : convection naturelle en RK3, vitesse fausse de 31 %)
+        Fb = xp.sum(Ub * fvm.Sb, axis=1) + cb + tau * fvm.magSb * xp.where(self.kindP == 0, 0.0, d_)
         rhs = rhs_bc - fvm.sum_faces(Fi, Fb) / tau
         nf = 0.0
         if not fvm.orthogonal:
@@ -2706,7 +2781,6 @@ class Solver2D:
             nf = fvm.nonorth_flux(xp.ones(fvm.ni), gp, self.p, self.settings.nonorth_limit)
             rhs = rhs + fvm._sum(fvm.P, nf) - fvm._sum(fvm.N, nf)
         p = solve(rhs, self.p)
-        _, _, g_, d_ = self.pressure_bc()
         self.F_i = Fi - tau * (fvm.g * (p[fvm.N] - p[fvm.P]) + nf)
         self.F_b = Fb - tau * fvm.magSb * (g_ * p[fvm.Pb] + d_)
         self.p = p
@@ -2787,6 +2861,9 @@ class Solver2D:
         self.fvm = FVM(self.mesh, "cpu", self.axisymmetric, numba=self.settings.numba,
                        threads=self.settings.threads, gradient=self.settings.gradient)
         self.backend, self.xp = self.fvm.backend, self.fvm.xp
+        if self.rot is not None:
+            self.rot.xp, self.rot._asarray = self.xp, self.backend.asarray
+            self.rot._set(self.mesh)
         self._setup_accuracy()
         self._poisson_cache = None
         return self
@@ -2844,7 +2921,7 @@ class Solver2D:
         fvm = self.fvm
         names = patches or [p.name for p in self.mesh.patches if p.type == "wall"]
         out = {}
-        pb = self.boundary_p(self.p)
+        pb = self.static_p_b()
         for name in names:
             sl = self.patch_slices[name]
             Fp = xp.sum(pb[sl, None] * fvm.Sb[sl], axis=0)
@@ -2861,7 +2938,7 @@ class Solver2D:
         xp = self.xp
         fvm = self.fvm
         sl = self.patch_slices[patch]
-        pb = self.boundary_p(self.p)[sl]
+        pb = self.static_p_b()[sl]
         dF = pb[:, None] * fvm.Sb[sl] + self.wall_traction(sl)
         # 3D : moment autour de l'axe parallèle à z passant par `center` (x, y seuls servent)
         r = self.backend.asarray(self.mesh.face_centers[self.mesh.n_internal:][
@@ -2901,8 +2978,12 @@ class Solver2D:
 
     def fields(self) -> dict:
         xp = self.xp
-        out = {"U": self.U, "p": self.p, "U_mag": xp.linalg.norm(self.U, axis=1),
+        out = {"U": self.U, "p": self.static_p(), "U_mag": xp.linalg.norm(self.U, axis=1),
                "vorticity": self.flow().vorticity}
+        if self.rot is not None:
+            out["p_reduced"] = self.p
+            out["U_absolute"] = self.U + self.backend.asarray(
+                self.rot.frame_velocity(self.mesh.cell_centers))
         out.update(self.mean_fields())
         if self.model.variables:
             out["nut_over_nu"] = self.nut / self.nu

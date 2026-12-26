@@ -27,7 +27,7 @@ def field_values(solver, key):
     elif key == "U_mag":
         v = s.xp.linalg.norm(s.U, axis=1)
     elif key == "p":
-        v = s.p
+        v = s.static_p()
     elif key == "T" and s.energy is not None:
         v = s.T
     elif key in s.scalars:

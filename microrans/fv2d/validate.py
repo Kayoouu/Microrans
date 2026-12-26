@@ -230,6 +230,13 @@ SCHEMA = Table({
         "gravity": K("gravité [gx, gy] (3D : [gx, gy, gz])"), "T0": K("température initiale"),
         "delta_T": K("écart de température de référence (nombre de Nusselt)"),
         "source": K("source de chaleur (valeur ou formule)")}, "thermique", INC),
+    "rotation": Table({
+        "omega": K("vitesse de rotation Ω (rad/s) : un nombre en 2D (autour de z, sens "
+                   "trigonométrique positif), [Ωx, Ωy, Ωz] en 3D"),
+        "rpm": K("au lieu d'omega : tours par minute (grandeurs SI)"),
+        "axis": K("avec rpm, en 3D : direction de l'axe (défaut [0, 0, 1])"),
+        "center": K("un point de l'axe (défaut : l'origine)")},
+        "repère tournant : vitesses relatives, force centrifuge et de Coriolis", INC),
     "scalars": Table({"*": Table({
         "diffusivity": K("diffusivité D"), "schmidt": K("Sc = ν / D (au lieu de "
                                                          "diffusivity)"),
@@ -261,6 +268,8 @@ SCHEMA = Table({
         "p": K("pression"), "p0": K("pression totale"),
         "T": K("température (incompressible : avec [energy] ; valeur ou formule en x, y, z)"),
         "q": K("flux de chaleur pariétal (avec [energy] ; valeur ou formule en x, y, z)", INC),
+        "frame": K("avec [rotation], repère où U est donnée : relative (défaut : tourne avec le "
+                   "calcul) | absolute (paroi fixe : U = 0)", INC),
         "flow_rate": K("débit (au lieu de U)", INC),
         "profile": K("profil du débit (avec flow_rate) : uniform | parabolic", INC),
         "scalars": Table({}, "valeurs des scalaires", INC, free=True),
@@ -866,6 +875,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
                 warns.append("[solver] wall_treatment = \"wall_function\" : loi de paroi "
                              "turbulente, sans objet en laminaire (garder \"resolved\").")
         V.vec2("physics", ph, "body_force", dim)
+        _check_rotation(cfg, dim, errors)
     else:
         fl = cfg.get("flow") if isinstance(cfg.get("flow"), dict) else {}
         V.num("flow", fl, "mach", ge=0)
@@ -1027,6 +1037,30 @@ BIG_MESH = 500_000
 
 
 MAX_LAYER_RATIO = 1.25
+
+
+def _check_rotation(cfg: dict, dim, errors: list):
+    """[rotation] : mêmes règles que rotation.py, avant de construire le maillage."""
+    from .rotation import omega_vector, relative_boundaries
+    ph = cfg.get("physics") if isinstance(cfg.get("physics"), dict) else {}
+    bcs = {k: b for k, b in (cfg.get("boundary") or {}).items()
+           if isinstance(b, dict) and "type" in b} if isinstance(cfg.get("boundary"), dict) else {}
+    spec = cfg.get("rotation")
+    if spec is None or (isinstance(spec, dict) and not spec):
+        for name, b in bcs.items():
+            if "frame" in b:
+                errors.append(f"[boundary.{name}] frame : sans objet sans repère tournant ([rotation]).")
+        return
+    if ph.get("axisymmetric"):
+        errors.append("[rotation] : pas en axisymétrique ; pour un écoulement tournant autour de l'axe, "
+                      "utiliser [physics] swirl = true (repère fixe).")
+        return
+    for d in ((dim,) if dim else (3 if isinstance(spec.get("omega"), (list, tuple)) else 2,)):
+        try:
+            omega_vector(spec, d)
+            relative_boundaries(spec, bcs, d)
+        except (TypeError, ValueError) as e:
+            errors.append(str(e) if str(e).startswith("[") else f"[rotation] : valeurs non lisibles ({e}).")
 
 
 def _layers_warning(cfg: dict, mesh_type: str) -> str | None:

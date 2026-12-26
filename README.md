@@ -13,6 +13,7 @@ Outil de simulation d'écoulements **incompressibles** (laminaires ou turbulents
   fluides non newtoniens (loi puissance, Carreau, Cross, Bingham, Herschel-Bulkley, Casson) ;
   zones poreuses (filtres, échangeurs : Darcy-Forchheimer, anisotropes) ; rotation propre
   (swirl) en axisymétrique et disques actuateurs (hélices, éoliennes, ventilateurs) ;
+  **repère tournant** 2D et 3D, laminaire (centrifuge et Coriolis, `docs/repere_tournant.md`) ;
   polaires et balayages de paramètres ; reprise de calcul ; mailleur intégré et
   import/export Gmsh / SU2 / VTK / OpenFOAM ;
 - **compressible, 2D plan** : solveur en densité (flux de Roe ou HLLC, ordre 2 limité,
@@ -255,6 +256,8 @@ nu0 = 5.33e-5
 nu_inf = 3.29e-6
 lambda = 3.313
 n = 0.3568
+[rotation]                 # optionnel : repère tournant (docs/repere_tournant.md), laminaire
+omega = 10.0               # rad/s ; 3D : [Ωx, Ωy, Ωz], ou rpm + axis ; center : point de l'axe
 [energy]                   # optionnel : thermique
 Pr = 0.71
 beta = 3.4e-3
@@ -350,6 +353,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Non newtonien | ν(γ̇) : loi puissance, Carreau(-Yasuda), Cross, Herschel-Bulkley / Bingham (bi-viscosité), Casson ; ν pariétal au cisaillement de paroi ; itération de Picard, sous-relaxation locale réduite là où ν oscille | `generalisedNewtonian` d'OpenFOAM, « Non-Newtonian » de Fluent |
 | Milieux poreux | Darcy-Forchheimer (vitesse superficielle), tenseurs anisotropes tournés, terme diagonal implicite, résistance incluse dans le gradient de pression imposé aux parois (`fixedFluxPressure`) | `explicitPorositySource` d'OpenFOAM, « Porous zone » de Fluent |
 | Rotation propre | u_θ transportée (axisymétrique) : termes −ν_eff u_θ/r², −(∂ν_eff/∂r) u_θ/r, −u_r u_θ/r, force centrifuge u_θ²/r, parois tournantes (Ω r), couple pariétal avec τ_rθ = ν r ∂(u_θ/r)/∂r | `wedge` + 3e composante d'OpenFOAM, « Axisymmetric swirl » de Fluent |
+| Repère tournant | vitesses relatives, pression réduite p − ½\|Ω×r\|² (centrifuge exacte à masse volumique constante), Coriolis implicite, composantes résolues ensemble | `SRFSimpleFoam` d'OpenFOAM, « Moving reference frame » de Fluent |
 | Disques actuateurs | poussée et couple répartis dans une zone mince (uniforme ou Hough-Ordway), C_T ou poussée imposés, vitesse au disque et puissance | `actuationDiskSource` d'OpenFOAM, « fan / virtual blade » de Fluent |
 | Conditions limites | paroi (mobile), entrée (vitesse ou débit, profil uniforme ou parabolique), pression totale, sortie, symétrie, champ lointain (corrigé de la vitesse induite par un corps isolé : `fv2d/farfield.py`, C59), périodicité, axe | SU2 / OpenFOAM (`flowRateInletVelocity`, `totalPressure`) |
 | Axisymétrique | secteur d'un radian (volumes et surfaces pondérés par r), gradient avec faces latérales, contrainte circonférentielle −2ν_eff u_r/r², déformation (u_r/r)², moyenne des diagonales dans H/A | `wedge` d'OpenFOAM, « Axisymmetric » de Fluent |
@@ -852,6 +856,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Taylor-Couette (R2/R1 = 2) | erreur u_θ (32 cellules) ; couple intérieur / extérieur | 9.5e-5 (avant C55 : 3.1e-4) ; écarts 7.9e-5 / 1.9e-4 (ordre 2) | exact |
 | Taylor-Couette, plan (x, y), cylindre intérieur tournant : newtonien ; loi puissance n = 0.5 et 1.5 | couple du cylindre (1 024 / 4 096 cellules) | +2.7 / +1.5 % ; +2.4 / +1.4 % ; +2.8 / +1.5 % | exact (avant C45 : −36 %) |
 | idem, rotation propre (`swirl`), loi puissance n = 0.5 et 1.5 | couple (32 cellules) | −0.3 % ; +0.004 % | exact |
+| Repère tournant : couche d'Ekman (24 / 48 / 96 mailles sur 6 δ) ; Taylor-Couette (128 × 32) | vitesse ; vitesse et pression | 0.32 / 0.10 / 0.029 % ; 0.11 et 0.43 % (repère fixe : 0.11 et 0.46 %) ; autres : `docs/repere_tournant.md` | exact |
 | Tuyau tournant (rotation solide) | u_θ ; p(R) − p(0) | Ω r (2e-5, itératif) ; Ω²R²/2 à 1 % | exact |
 | Éolienne en disque actuateur, C_T = 0.5 | vitesse au disque et puissance : 120×60 / 240×120 (Re = 100) ; 240×120 (Re = 500) | +0.08 % / +0.94 % (avant C55 : −0.76 / +0.81 %) ; +0.09 % (non remesuré) | théorie de Froude (a = 0.146, C_P = 0.427) |
 | Disque avec couple Q | flux de moment cinétique en sortie | Q à 2 % | conservation |
@@ -1276,8 +1281,9 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    10 % de Δt sur C_l ; le domaine compte pour 0.2 %. À Re = 20, C_d varie de 0.9 % quand le
    rayon du domaine double (R = 20 → 40 ; 2 % avant C59), plus que l'incertitude de maillage (§ 6).
 8. **Schémas explicites 2D** sur maillage colocalisé : erreur O(Δt·h²) de Rhie-Chow (§ 5.1) ;
-   le couplage de flottabilité n'a pas la correction aux faces dans la projection explicite
-   (utiliser un schéma implicite pour la convection naturelle).
+   flottabilité et autres forces normales aux parois : fausses avant C63 (parois traversées par le
+   fluide ; cette ligne conseillait seulement un schéma implicite), exactes depuis (écart avec le
+   calcul stationnaire ≤ 5e-9).
 9. Validation limitée aux cas ci-dessus ; pas de comparaison point à point avec les données
    NASA TMR (non embarquées).
 10. **Polaires** : pas de décrochage prédit jusqu'à 14° pour le NACA 0012 (C_l = 1.35) ; le
@@ -1357,6 +1363,10 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      en 2D), le gradient n'y convergeait pas du tout ;
    - LU directe seulement sous 2 000 cellules en 3D (au-delà : AMG ; LU 3D de 32 768
      cellules : 7 s par résolution contre 0.04 s en AMG).
+18. **Repère tournant** (`[rotation]`) : validé en laminaire sans thermique seulement. Les modèles de
+   turbulence ignorent la rotation (avertissement) et la flottabilité centrifuge n'existe pas : ne pas
+   s'en servir pour un canal de refroidissement réel pour l'instant. À rotation forte (Ω L / U > 10),
+   maillage fin nécessaire et convergence lente ; `docs/repere_tournant.md` § 4.
 
 ## 9. Feuille de route
 

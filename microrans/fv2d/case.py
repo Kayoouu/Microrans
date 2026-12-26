@@ -65,6 +65,7 @@ from ..mesh2d.io import write_vtk
 from .farfield import FAR_TEXT, reference_length_note
 from .report import ALGORITHMS, MODES, quality_text
 from .restart import load_checkpoint, save_checkpoint
+from .rotation import relative_boundaries
 from .sampling import Sampler, TimeAverage, parse_points, write_lines
 from .solver import Settings, Solver2D, choose_reference_velocity
 
@@ -152,6 +153,8 @@ def build_solver(cfg: dict, base_dir=".", verbose=False, mesh=None):
     dim = getattr(mesh, "dim", 2)
     axi = bool(ph.get("axisymmetric", False))
     bcs, U0 = _apply_incidence(cfg, dim)
+    if cfg.get("rotation"):
+        bcs = relative_boundaries(cfg["rotation"], bcs, dim)
     # une seule vitesse de référence pour ν = U L / Re, γ̇_ref et les coefficients (C15)
     uref, uref_src, uref_warn = choose_reference_velocity(ph.get("reference_velocity"), mesh,
                                                           bcs, axi)
@@ -192,7 +195,8 @@ def build_solver(cfg: dict, base_dir=".", verbose=False, mesh=None):
                       reference_velocity=ph.get("reference_velocity"),
                       energy=_energy_from(cfg), axisymmetric=axi, viscosity=visc,
                       scalars=cfg.get("scalars"), porous=cfg.get("porous"),
-                      swirl=ph.get("swirl", False), actuator_disks=cfg.get("actuator_disk"))
+                      swirl=ph.get("swirl", False), actuator_disks=cfg.get("actuator_disk"),
+                      rotation=cfg.get("rotation"))
     given = [n for n, b in bcs.items() if b["type"] == "farfield" and b.get("vortex", "none") != "none"]
     if given and solver.far is None:
         notes.append(f"[boundary.{given[0]}] vortex : sans effet, la correction du champ lointain "
@@ -315,6 +319,8 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                   + (f" ({solver.algorithm_choice})" if solver.algorithm_choice else ""))
         if solver.far is not None:
             print(FAR_TEXT)
+        if solver.rot is not None:
+            print(solver.rot.text())
         print("\n".join(quality_text(solver.mesh)))
     t0 = time.perf_counter()
     summary = {"microrans": VERSION, "mode": mode, "model": solver.model_name,
@@ -323,6 +329,9 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                "nu": solver.nu, "reference_velocity": Uref,
                "reference_velocity_source": solver.U_ref_source, "reference_length": Lref,
                "angle_of_attack": float(ph.get("angle_of_attack", 0.0))}
+    if solver.rot is not None:
+        summary["rotation"] = {"omega": [float(k) for k in solver.rot.w],
+                               "center": [float(c) for c in solver.rot.center]}
     notes = list(getattr(solver, "reference_notes", []))
     if solver.far is not None:
         notes += reference_length_note(ph, solver.mesh, [
@@ -492,7 +501,7 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
         if solver.swirl:
             summary[name]["torque"] = solver.torque(name)
         # distribution pariétale (comme les « XY plots » de Fluent) : Cf, Cp, y+ (, T, q)
-        pb = solver.boundary_p(solver.p)[solver.patch_slices[name]]
+        pb = solver.static_p_b()[solver.patch_slices[name]]
         cols = [xf, tau, tau / (0.5 * Uref ** 2), pb / (0.5 * Uref ** 2), yp]
         # 3D : τ_w = norme du frottement (≥ 0) ; 2D : signé selon la tangente locale
         header = ",".join("xyz"[:dim]) + ",tau_w,Cf,Cp,yplus"

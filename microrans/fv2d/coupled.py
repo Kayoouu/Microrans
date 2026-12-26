@@ -192,6 +192,12 @@ def coupled_step(s, eqs, relax=1.0, a0=0.0):
         vals += [diag, up, lo]
         rhs[c::3] = b
 
+    if s.rot is not None:                      # Coriolis : (2Ω×U)_x = −2Ω v, (2Ω×U)_y = 2Ω u
+        z = 2.0 * float(s.rot.w[2]) * V
+        rows += [3 * cells, 3 * cells + 1]
+        cols += [3 * cells + 1, 3 * cells]
+        vals += [-z, z]
+
     # --- blocs G (gradient de pression × V) : Σ p_f S_f, p_f = w p_P + (1 − w) p_N
     pa, pbeta, pg, pd = s.pressure_bc()
     # axisymétrique : gradient du plan méridien (fvm.gSi, gV), V = r_P × aire

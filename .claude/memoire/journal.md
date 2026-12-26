@@ -3,6 +3,27 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-26 — T1 : repère tournant laminaire, et C63 (schémas explicites)
+
+- `microrans/fv2d/rotation.py`, clé `[rotation]` (omega ou rpm + axis, center), `frame = "absolute"` par frontière.
+  Centrifuge dans la pression réduite (exacte à l'arrondi) ; Coriolis implicite : composantes résolues ensemble
+  (BiCGStab, inverse exact du bloc de maille), et dans la matrice du couplé 2D. Reprise explicitement, elle
+  amplifie les oscillations d'inertie.
+- Validation (`tools/validation/repere_tournant.py`) : Ekman 0.029 % à 96 mailles sur 6 δ, ordre 1.8 ;
+  Taylor-Couette 0.11 % ; cavité invariante à 0.13 % (Ω L / U = 1, 64²) mais 13 % à Ω L / U = 100 : maillage fin à
+  forte rotation ; oscillation d'inertie : ordre de chaque schéma conservé. Coût ×1.6 à 2.2 (disque 3D).
+- **C63 trouvé en faisant rejoindre à chaque schéma en temps son calcul stationnaire** : en explicite, le débit
+  prédit à la paroi oubliait la force f·n, alors que le gradient de pression imposé la contient. Convection
+  naturelle Ra = 1e4 en RK3 : vitesse 31 % fausse, sans message, depuis l'origine des schémas explicites. Le banc
+  instationnaire (C61) n'avait que des cas implicites : 2 cas explicites ajoutés.
+- Première correction de la paroi courbe mise dans `_boundary_force_normal` seul : divergence (gradient et débit
+  incohérents) ; il faut le terme dans la force elle-même.
+- Deux défauts de ce lot vus par la suite avant la poussée : page Résultats de l'interface plantée en compressible
+  (`static_p_b` absent) ; signature de `cell_force` changée alors que 11 tests et 5 campagnes la remplacent
+  (rétablie). L'auto-test de l'interface, au lieu d'échouer, restait bloqué sur une boîte de dialogue : corrigé.
+- Maillage en C 384 × 128 à M = 0.8 (reste de C62) : deux solutions stationnaires des mêmes équations, chacune stable
+  quand on repart d'elle ; ce n'était pas une erreur de C62.
+
 ## 2026-12-26 — C62 terminé (compressible : faibles Mach, champ lointain, corps épais)
 
 - Pression de paroi : réduction z = x (2 − x), x = min(2 M, 1). z = M (version du 24) décalait C_l de −0.4 % à

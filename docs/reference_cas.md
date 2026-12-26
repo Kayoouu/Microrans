@@ -325,6 +325,15 @@ Contenu libre, sous la forme `nom = valeur`.
 | `delta_T` | écart de température de référence (nombre de Nusselt) |  |
 | `source` | source de chaleur (valeur ou formule) |  |
 
+## `[rotation]` — repère tournant : vitesses relatives, force centrifuge et de Coriolis (incompressible seulement)
+
+| Clé | Signification | S'applique à |
+|---|---|---|
+| `omega` | vitesse de rotation Ω (rad/s) : un nombre en 2D (autour de z, sens trigonométrique positif), [Ωx, Ωy, Ωz] en 3D |  |
+| `rpm` | au lieu d'omega : tours par minute (grandeurs SI) |  |
+| `axis` | avec rpm, en 3D : direction de l'axe (défaut [0, 0, 1]) |  |
+| `center` | un point de l'axe (défaut : l'origine) |  |
+
 ## `[scalars]` — scalaires passifs [scalars.<nom>] (incompressible seulement)
 
 ### `[scalars.<nom>]` — une section par nom (frontière, scalaire…)
@@ -384,6 +393,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `p0` | pression totale |  |
 | `T` | température (incompressible : avec [energy] ; valeur ou formule en x, y, z) |  |
 | `q` | flux de chaleur pariétal (avec [energy] ; valeur ou formule en x, y, z) | incompressible seulement |
+| `frame` | avec [rotation], repère où U est donnée : relative (défaut : tourne avec le calcul) \| absolute (paroi fixe : U = 0) | incompressible seulement |
 | `flow_rate` | débit (au lieu de U) | incompressible seulement |
 | `profile` | profil du débit (avec flow_rate) : uniform \| parabolic | incompressible seulement |
 | `U_theta` | vitesse de rotation (avec swirl) | incompressible seulement |

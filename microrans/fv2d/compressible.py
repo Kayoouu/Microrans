@@ -1419,6 +1419,13 @@ class CompressibleSolver2D:
         if not self._last:
             self.residual(self.Q, self.settings.order, None, store=True)
 
+    def static_p(self):
+        """Pression statique (mêmes noms que Solver2D : sondes, profils, interface)."""
+        return self.p
+
+    def static_p_b(self):
+        return self.boundary_p()
+
     def boundary_p(self, p=None):
         """Pression aux faces frontières (nb,) : sur les parois, pression du flux de
         Riemann (quantité de mouvement normale transmise) ; ailleurs moyenne cellule /

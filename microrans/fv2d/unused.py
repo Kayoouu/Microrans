@@ -155,6 +155,9 @@ def _incompressible(cfg, dim) -> list[str]:
         out.append("[turbulence] : sans effet, le calcul est laminaire (défaut) ; choisir un "
                    "modèle ([physics] model = \"sst\", \"sa\", \"kw\"…).")
     visc = _table(ph, "viscosity")
+    if _table(cfg, "rotation") and str(ph.get("model") or "laminar").lower() not in ("laminar", "laminaire"):
+        out.append("[rotation] : le modèle de turbulence ignore la rotation (amplification et "
+                   "amortissement selon la paroi) ; vitesses et frottement non validés dans ce cas.")
     law = str(visc.get("model", "newtonian")).lower()
     if law == "newtonian":
         extra = [k for k in visc if "model" not in visc]

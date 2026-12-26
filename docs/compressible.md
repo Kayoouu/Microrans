@@ -136,7 +136,7 @@ l'intrados vers x = 0.34), remesuré le 26 décembre 2026 (C62) ; entre parenth�
 | **O 384 × 128** | 49 152 | **0.3522** (0.3527) | **0.02266** (0.02273) | 955 (748) |
 | C 96 × 32 | 5 120 | 0.3528 (0.3526) | 0.02304 (0.02330) | 284 (283) |
 | C 192 × 64 | 20 480 | 0.3511 (0.3504) | 0.02263 (0.02266) | 570 (538) |
-| C 384 × 128 | 81 920 | pas remesuré (0.3548) | (0.02282) | (1 147) |
+| C 384 × 128 | 81 920 | 0.3460 **ou** 0.355 (0.3548), voir plus bas | 0.0223 ou 0.0228 (0.02282) | 1 393 (1 147) |
 | référence de l'atelier High-Order CFD (RWTH) | | 0.35291 | 0.022746 | |
 
 Coefficient de moment au quart de corde (cabreur > 0) : −0.0371 (O 96 × 32) et −0.0379 (O 192 × 64).
@@ -144,8 +144,20 @@ Coefficient de moment au quart de corde (cabreur > 0) : −0.0371 (O 96 × 32) e
 ![NACA 0012 M = 0.8](compressible_naca0012_M0.8.png)
 
 **C_l à −0.2 % et C_d à −0.4 % de la référence en O** (384 × 128) : prendre 0.5 % comme
-incertitude. C62 fait gagner sur la traînée du maillage grossier, pas sur ce cas fin, et demande un quart
-d'itérations de plus. Cette référence
+incertitude en O, **2 % en C sur maillage fin**.
+
+**Maillage en C, 384 × 128 : deux solutions stationnaires des mêmes équations** (trouvé le 26 décembre
+2026). Depuis l'écoulement uniforme, le calcul arrive à C_l = 0.3460 (−2.0 %) ; il arrivait à 0.3548
+(+0.5 %) avant C62, et y arrive encore si l'on retire l'une des corrections de C62 (`low_mach` ou la
+pression imposée en sortie), sans effet propre sur ce cas : reparti du champ à 0.355, le code actuel
+y reste (0.3547 après 800 itérations) ; reparti du champ à 0.346, l'ancien réglage y reste (0.3462). Les
+deux champs diffèrent au choc de l'extrados (x ≈ 0.64) et au bord de fuite, où la première perd 0.9 % de
+plus en entropie. En fluide parfait, rien d'autre que la dissipation du schéma ne fixe le décollement au
+bord de fuite : les résidus ne signalent pas ce cas. Le maillage en O donne une suite régulière (0.3474,
+0.3516, 0.3522) : le préférer pour un profil transsonique, et comparer deux maillages.
+
+C62 fait gagner sur la traînée du maillage grossier, pas sur ce cas fin, et demande un quart
+d'itérations de plus. La référence
 (C_l = 0.3529140, C_d = 0.02274636) est citée dans un document du 3e atelier international
 High-Order CFD (2015) ; elle a été **lue dans un extrait de recherche**, le document n'a pas pu
 être ouvert depuis la machine de développement (accès réseau filtré).
@@ -380,6 +392,7 @@ jour), 6 min 50 s pour 49 152 cellules (868 itérations ; ~13 min avant). Depuis
 2. **Transsonique (NACA 0012, M = 0.8)** : C_l à −0.2 % et C_d à −0.4 % (384 × 128) d'une
    référence **lue seulement dans un extrait** (§ 3.5). Chocs vers x = 0.64 (extrados) et 0.34 (intrados),
    comme dans la littérature (≈ 0.6 et ≈ 0.35) ; forme de C_p non comparée point par point.
+   Maillage en C de 384 × 128 : deux solutions possibles, C_l 0.346 ou 0.355 (§ 3.5).
    Le résultat dépend un peu de la définition du bord de fuite (ouvert : +1.3 % sur C_l) ; le
    seuil du limiteur compte pour 0.15 % au plus (§ 3.5).
 3. **`limiter_freeze`** : un gel avant que la solution soit établie donne une solution

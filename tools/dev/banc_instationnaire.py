@@ -43,12 +43,16 @@ CAS = {
     "triangles_cn": ("unstructured", "cyl.Cd", 0.2, 60, "crankNicolson", 1, 2e-3),
     "hybride": ("hybrid", "cyl.Cd", 0.5, 60, "backward", 2, 1e-3),
     "hybride_cn": ("hybrid", "cyl.Cd", 0.2, 60, "crankNicolson", 1, 2e-3),
+    # explicites (Δt adaptatif, valeur de départ ici) : aucun jusqu'à C63, qui y a trouvé des parois
+    # traversées par le fluide dès qu'une force (flottabilité, poreux) leur était normale
+    "convection_rk3": ("convection_naturelle_ra1e5", "chaud.Nu_mean", 1e-4, 0.05, "rk3", 1, 1e-3),
+    "poreux_rk3": ("filtre_poreux_conduite", "wall.Cd", 1e-3, 20, "rk3", 1, 1e-3),
 }
 
 
 # partent du champ stationnaire (qui ne doit pas bouger) : depuis un écoulement uniforme, le régime
-# demanderait plusieurs centaines de temps convectifs (profil : C_d +4 % à t = 30 c/U)
-DEPUIS_LE_STATIONNAIRE = ("plaque_sa", "naca_sa")
+# demanderait plusieurs centaines de temps convectifs (profil : C_d +4 % à t = 30 c/U) ; convection_rk3 : pour la durée
+DEPUIS_LE_STATIONNAIRE = ("plaque_sa", "naca_sa", "convection_rk3")
 
 
 def _cylindre(kind: str) -> dict:
@@ -94,7 +98,7 @@ def _calcul(nom: str) -> tuple:
         ref, _ = un(Path(d))
         try:
             val, avert = un(Path(d), mode="transient", time_scheme=schema, dt=dt, t_end=t_end,
-                            n_outer=n_outer, log_every=10 ** 9)
+                            n_outer=n_outer, log_every=10 ** 9, adjust_dt=schema.startswith("rk"))
         except (FloatingPointError, ValueError) as exc:
             return nom, ref, None, tol, str(exc)[:80], time.perf_counter() - t0
     return nom, ref, val, tol, "oscillations" if avert else "", time.perf_counter() - t0

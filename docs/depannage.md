@@ -42,6 +42,8 @@ calculé tant qu'il en reste une.
 | `[mesh] 1 000 000 cellules : prévoir ~1.2 Go de mémoire et ~15 s par itération` (ATTENTION) | maillage structuré de plus de 500 000 cellules | régler d'abord le cas sur un maillage plus grossier |
 | `3 composantes attendues [x, y, z] (maillage 3D …)` | cas 3D (`type = "box"` ou `[mesh.extrude]`) avec un vecteur à 2 composantes | écrire `U = [ux, uy, uz]`, `body_force = [fx, fy, fz]`… |
 | `Maillage 3D (…) : … disponible(s) en 2D seulement` | option sans version 3D (axisymétrique, swirl, poreux, disques, couplé, animation, compressible) | la retirer, ou calculer en 2D |
+| `[rotation] : pas en axisymétrique`, `farfield : impossible dans un repère tournant` | option sans sens dans un repère tournant | axisymétrique : `[physics] swirl = true` ; sinon entrée / sortie ([`repere_tournant.md`](repere_tournant.md)) |
+| `[rotation] : le modèle de turbulence ignore la rotation` (ATTENTION) | modèle RANS dans un repère tournant | résultat non validé ; laminaire seulement pour l'instant |
 | `reprise d'un calcul 2D sur un maillage 3D impossible` | `restart` d'un calcul d'une autre dimension | repartir d'un calcul de même dimension |
 | `syntaxe TOML incorrecte (ligne …, colonne …)` | guillemets typographiques, virgule décimale (`nu = 0,01`), clé sans valeur | corriger la ligne indiquée |
 | `… n'est pas en UTF-8 : lu comme Latin-1 / Windows-1252` (ATTENTION) | fichier enregistré par un ancien éditeur | l'enregistrer en UTF-8 (le BOM du Bloc-notes est accepté) |

@@ -39,6 +39,9 @@ def _install_crash_log():
     def hook(exc_type, exc, tb):
         text = "".join(traceback.format_exception(exc_type, exc, tb))
         fh.write("ERREUR NON RATTRAPÉE\n" + text)
+        if "--selftest" in sys.argv:                # personne pour fermer la boîte : bloqué sans fin
+            print(text, file=sys.stderr, flush=True)
+            return
         try:
             from PySide6.QtWidgets import QApplication, QMessageBox
             if QApplication.instance() is not None:
