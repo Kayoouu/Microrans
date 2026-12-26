@@ -24,7 +24,7 @@ __version__ = "0.2.0"
 # Dernière correction de docs/audit_utilisateur.md contenue dans ce code (à changer avec elle :
 # tests/test_revision.py le vérifie). Écrite dans chaque summary.json : le tableau de
 # docs/calculs_a_refaire.md dit quels résultats d'une révision antérieure sont à refaire.
-__revision__ = "C64"
+__revision__ = "C65"
 VERSION = f"{__version__} révision {__revision__}"
 
 __all__ = ["Grid", "channel_grid", "tanh_grid", "MODELS", "TURBULENT_MODELS", "get_model",

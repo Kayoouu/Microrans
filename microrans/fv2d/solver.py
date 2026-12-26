@@ -58,7 +58,7 @@ from ..mesh2d.mesh import Mesh2D
 from ..models import canonical_name, get_model
 from .farfield import FarField, body_center
 from .fvm import FVM, normalized_residual, residual_parts
-from .rotation import RotatingFrame, relative_boundaries
+from .rotation import RotatingFrame, check_gravity, relative_boundaries
 
 BC_TYPES = ("wall", "inlet", "outlet", "symmetry", "farfield", "axis", "pressure_inlet")
 
@@ -642,6 +642,8 @@ class Solver2D:
         if self.energy is not None:
             self.energy["gravity"] = tuple(_vector(self.energy["gravity"], dim,
                                                    "[energy] gravity"))
+            if rotation:
+                self.energy["gravity"] = check_gravity(energy, rotation, dim)
         self.nu = float(nu)
         self.nu_lam = self.nu                 # viscosité moléculaire (champ si non newtonien)
         self.nu_relax, self.nu_started = {}, False      # _relax_viscosity, _update_viscosity
@@ -718,6 +720,9 @@ class Solver2D:
         self.rot = RotatingFrame(rotation, mesh, self.backend) if rotation else None
         if self.rot is not None:
             boundaries = self.boundaries = relative_boundaries(rotation, boundaries, dim)
+            self._buoyancy = (self.rot.buoyancy_potential(self.energy["gravity"], fvm.skew is not None)
+                              if self.energy is not None and self.energy["beta"] else None)
+            self._grad_phi = self._coriolis_now = None
         self.algorithm_choice = None              # choix automatique : raison, repli
         self._it_now = 0
         if self.settings.algorithm.lower() == "auto":
@@ -1405,9 +1410,13 @@ class Solver2D:
         f = xp.zeros((self.fvm.nb, self.dim)) + self.body_force_at(self._t_eval)[None, :]
         e = self.energy
         if e is not None and e["beta"]:
-            g = xp.asarray(np.asarray(e["gravity"], dtype=float))
             Tb = self.boundary_T(self.T)
-            f = f - float(e["beta"]) * (Tb - float(e["T_ref"]))[:, None] * g[None, :]
+            if self.rot is None:
+                g = xp.asarray(np.asarray(e["gravity"], dtype=float))
+                f = f - float(e["beta"]) * (Tb - float(e["T_ref"]))[:, None] * g[None, :]
+            else:                                 # −β ∫(T − T_ref) dφ de la maille à la face
+                T = 0.5 * (Tb + self.T[self.fvm.Pb]) - float(e["T_ref"])
+                f = f - (float(e["beta"]) * T * self._buoyancy[1] / self.fvm.dperp)[:, None] * self.fvm.nb_hat
         if self.rot is not None:
             f = f + self.rot.coriolis(self._flux_velocity())[self.fvm.Pb]
         if self.porous is not None:
@@ -1572,9 +1581,24 @@ class Solver2D:
 
     def cell_force(self, face=False):
         """Force volumique par unité de masse aux cellules (ou aux faces internes) :
-        force imposée + flottabilité de Boussinesq −β(T − T_ref) g + Coriolis."""
+        force imposée + flottabilité de Boussinesq −β(T − T_ref) g (repère tournant : −β(T − T_ref)∇φ,
+        centrifuge comprise) + Coriolis."""
         f = self._external_force(face)
-        return f if self.rot is None else f + self._coriolis(face)
+        if self.rot is None:
+            return f
+        if self._buoyancy is not None:
+            f = f + self._centrifugal_buoyancy(face)
+        return f + self._coriolis(face)
+
+    def _centrifugal_buoyancy(self, face=False):
+        """−β(T − T_ref)∇φ : entre deux mailles, −β(T_f − T_ref)(φ_N − φ_P), φ exact ; dans une maille,
+        gradient discret de φ. À température uniforme, la pression l'équilibre exactement."""
+        e, (dphi, dphi_b), fvm = self.energy, self._buoyancy, self.fvm
+        b, T0 = float(e["beta"]), float(e["T_ref"])
+        if self._grad_phi is None:
+            self._grad_phi = self._from_steps(dphi, dphi_b)
+        f = -b * (self.T - T0)[:, None] * self._grad_phi[0 if face else 1]
+        return self._face_force(f, -b * (fvm.interp(self.T) - T0) * dphi) if face else f
 
     def _force_without_coriolis(self):
         """Forces du second membre de l'équation de U, où −2Ω×U est implicite : le reste de Coriolis
@@ -1588,19 +1612,36 @@ class Solver2D:
         Vitesse : moyenne de la maille tirée des débits, Σ F_f (x_f − x_P) / V. De P à N, la force est
         intégrée le long du trajet P → face → N : f_P·(x_f − x_P) + f_N·(x_N − x_f). En 2D, c'est
         exactement 2Ω(ψ_N − ψ_P) : la pression −2Ωψ l'annule et la vitesse ne dépend plus de Ω. Dans la
-        maille : gradient de Green-Gauss du même potentiel. Avec −2Ω×U_P (première version), l'écart
+        maille : gradient du même potentiel (`_from_steps`). Avec −2Ω×U_P (première version), l'écart
         d'ordre 2 entre ∇p et Coriolis créait une vitesse normale aux parois et, par elle, une force
         le long du canal (6.6 % de la force motrice, Re_b = 20 000, 2Ωh/U = 0.45, 64 mailles)."""
         xp, fvm = self.xp, self.fvm
-        f = self.rot.coriolis(self._flux_velocity())
-        jump = xp.sum(f[fvm.P] * fvm.rP - f[fvm.N] * fvm.rN, axis=1)
-        if face:
-            fi = fvm.interp(f)
-            d2 = fvm.g / xp.sum(fvm.Si ** 2, axis=1)
-            return fi + (d2 * (jump - xp.sum(fi * (fvm.rP - fvm.rN), axis=1)))[:, None] * fvm.Si
-        a, b, c = (1.0 - fvm.w) * jump, fvm.w * jump, xp.sum(f[fvm.Pb] * fvm.nb_hat, axis=1) * fvm.dperp
-        return xp.stack([fvm._sum(fvm.P, a * fvm.Si[:, k]) + fvm._sum(fvm.N, b * fvm.Si[:, k])
-                         + fvm._sum_b(c * fvm.Sb[:, k]) for k in range(self.dim)], axis=1) / fvm.V[:, None]
+        old = self._coriolis_now                 # débits inchangés : déjà calculé
+        if old is None or old[0] is not self.F_i or old[1] is not self.F_b:
+            f = self.rot.coriolis(self._flux_velocity())
+            jump = xp.sum(f[fvm.P] * fvm.rP - f[fvm.N] * fvm.rN, axis=1)
+            g, gp = self._from_steps(jump, xp.sum(f[fvm.Pb] * fvm.nb_hat, axis=1) * fvm.dperp)
+            old = self._coriolis_now = (self.F_i, self.F_b, gp, self._face_force(g, jump))
+        return old[3 if face else 2]
+
+    def _from_steps(self, jump, edge):
+        """Gradient (tel que fvm.grad, puis tel que fvm.grad_p) d'un potentiel connu par ses écarts : `jump`
+        d'une maille à l'autre, `edge` de la maille au pied de la perpendiculaire à la frontière. Mêmes
+        opérateurs que pour la pression, qui peut donc l'équilibrer exactement, sur tout maillage."""
+        fvm = self.fvm
+        a, b = (1.0 - fvm.w) * jump, fvm.w * jump
+        if fvm.skew is not None:
+            return fvm.skew.grad_from_steps(a, b, edge, fvm)
+        g = self.xp.stack([fvm._sum(fvm.P, a * fvm.Si[:, k]) + fvm._sum(fvm.N, b * fvm.Si[:, k])
+                           + fvm._sum_b(edge * fvm.Sb[:, k]) for k in range(self.dim)], axis=1) / fvm.V[:, None]
+        return g, g
+
+    def _face_force(self, g, jump):
+        """Force aux faces internes : g interpolé, sauf d'une maille à l'autre, où elle vaut `jump`."""
+        xp, fvm = self.xp, self.fvm
+        fi = fvm.interp(g)
+        d2 = fvm.g / xp.sum(fvm.Si ** 2, axis=1)
+        return fi + (d2 * (jump - xp.sum(fi * (fvm.rP - fvm.rN), axis=1)))[:, None] * fvm.Si
 
     def _flux_velocity(self):
         """Vitesse moyenne de chaque maille tirée des débits de ses faces : Σ F_f (x_f − x_P) / V."""
@@ -1614,7 +1655,7 @@ class Solver2D:
         n = self.fvm.ni if face else self.fvm.nc
         f = xp.zeros((n, self.dim)) + self.body_force_at(self._t_eval)[None, :]
         e = self.energy
-        if e is not None and e["beta"]:
+        if e is not None and e["beta"] and self.rot is None:
             T = self.fvm.interp(self.T) if face else self.T
             g = xp.asarray(np.asarray(e["gravity"], dtype=float))
             f = f - float(e["beta"]) * (T - float(e["T_ref"]))[:, None] * g[None, :]
@@ -1679,6 +1720,8 @@ class Solver2D:
                                          grad_conv=gconv, tangent=True)
         if e.get("source"):
             rhs = rhs + float(e["source"]) * fvm.V
+        if self.rot is not None and e.get("cp"):      # c_p T − ½|Ω×r|² se conserve (rothalpie)
+            rhs = rhs + self.rot.compression(self.F_i, self.F_b, fvm) / float(e["cp"])
         if _active(a0):
             diag = diag + a0 * fvm.V
             rhs = rhs - hist * fvm.V

@@ -175,6 +175,24 @@ class SkewCorrection:
     def grad(self, phi, phi_b):
         return self.correct(self.gauss(phi, phi_b))
 
+    def grad_from_steps(self, a, b, edge, fvm):
+        """fvm.grad et fvm.grad_p d'un potentiel connu par ses écarts : de la maille P à la face interne (a), de la
+        face à la maille N (b), de la maille au pied de la perpendiculaire à la frontière (edge)."""
+        xp, S, Sb, V = self.be.xp, fvm.Si, fvm.Sb, fvm.V[:, None]
+
+        def total(fP, fN, f_b):
+            return xp.stack([fvm._sum(fvm.P, fP * S[:, k]) + fvm._sum(fvm.N, fN * S[:, k])
+                             + fvm._sum_b(f_b * Sb[:, k]) for k in range(self.dim)], axis=1) / V
+        x = g0 = self.M @ total(a, b, edge).ravel()              # frontière : comme at_centers
+        h = xp.sum(x.reshape(self.nc, self.dim)[self.Pb] * self.tb, axis=1)
+        for _ in range(self.passes):
+            x = g0 + self.MB @ h + self.R @ x
+            h = xp.sum(x.reshape(self.nc, self.dim)[self.Pb] * self.tb, axis=1)
+        g = total(a, b, edge + h)
+        G = self.correct(g)
+        s = self.shift(G)
+        return G, g + total(s, -s, 0.0 * h)
+
     def shift(self, g):
         """Correction g_f·r d'une valeur interpolée linéairement, du point de la droite des
         centres au centre de chaque face interne (g : gradient des cellules)."""

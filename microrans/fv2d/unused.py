@@ -171,6 +171,8 @@ def _incompressible(cfg, dim) -> list[str]:
     if energy and "gravity" in en and "beta" not in en:
         out.append("[energy] gravity : sans effet sans la dilatation thermique beta (1/K, défaut "
                    "0) : pas de flottabilité.")
+    if energy and "cp" in en and not _table(cfg, "rotation"):
+        out.append("[energy] cp : sans effet sans repère tournant ([rotation]).")
     if not energy and oc.get("nusselt"):
         out.append("[output] nusselt : sans effet, la température n'est pas calculée ([energy]).")
     if not ph.get("model") and _table(cfg, "turbulence"):

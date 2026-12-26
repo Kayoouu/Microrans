@@ -463,3 +463,128 @@ def test_rotating_run_restarts_exactly(tmp_path):
     assert (end.time_steps, whole.time_steps) == (10, 20)
     np.testing.assert_allclose(end.U, whole.U, atol=1e-13)
     np.testing.assert_allclose(end.static_p(), whole.static_p(), atol=1e-12)
+
+
+# ---------------------------------------------------------------- thermique et flottabilité centrifuge
+def _triangles(h, **domain):
+    return build_mesh({"mesh": {"type": "unstructured", "h_max": h, "h_surface": h}, "domain": {
+        "type": "rectangle", "x0": 0.0, "x1": 1.0, "y0": 0.0, "y1": 1.0, **domain}})
+
+
+@pytest.mark.parametrize("omega", [10.0, 100.0])
+def test_closed_flow_on_triangles_does_not_depend_on_the_rotation(omega):
+    """C65 : sur maillage asymétrique, Coriolis et le gradient de pression n'avaient pas le même opérateur ;
+    vitesse fausse de 5 % à Ω = 10, de 50 % à Ω = 100, sans message."""
+    U, mesh = [], _triangles(0.1)
+    for w in (0.0, omega):
+        s = Solver2D(mesh, 0.01, {p.name: {"type": "wall", "U": ["4*x*(1-x)*(y > 0.999)", 0.0]} for p in mesh.patches},
+                     rotation={"omega": w, "center": [0.5, 0.5]} if w else None, reference_velocity=1.0,
+                     settings=Settings(algorithm="coupled", tol=1e-9, max_iter=200))
+        assert s.run_steady()
+        U.append(s.U)
+    assert np.abs(U[1] - U[0]).max() < 1e-7
+
+
+@pytest.mark.parametrize("dim, triangles", [(2, False), (2, True), (3, False)])
+def test_uniform_temperature_in_rotation_only_changes_the_pressure(dim, triangles):
+    """T uniforme ≠ T_ref : la flottabilité centrifuge dérive d'un potentiel, le fluide reste au repos ;
+    p = (1 − β(T − T_ref)) ½|Ω×r|² + cte."""
+    mesh = _triangles(0.2) if triangles else _rect(6) if dim == 2 else _box((4, 4, 4), [])
+    omega = 30.0 if dim == 2 else [1.0, -2.0, 2.0]
+    s = Solver2D(mesh, 0.01 if dim == 2 else 0.03, {p.name: {"type": "wall", "T": 2.0} for p in mesh.patches},
+                 body_force=(0.0,) * dim, initial_U=(0.0,) * dim, rotation={"omega": omega}, reference_velocity=1.0,
+                 energy={"beta": 0.1, "T0": 2.0}, settings=Settings(
+                     algorithm="coupled" if dim == 2 else "SIMPLEC", max_iter=150, tol=1e-30))
+    s.run_steady()
+    assert np.abs(s.U).max() < 1e-8
+    p = s.static_p() - 0.8 * s.rot.potential(mesh.cell_centers)
+    assert np.ptp(p) < 1e-6 * np.ptp(s.static_p())
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_far_from_the_axis_centrifugal_buoyancy_is_gravity(dim):
+    """Cavité chauffée latéralement à R = 1000 L de l'axe, Ω²R = g : même Nusselt qu'avec la pesanteur."""
+    bdt, Nu = 0.025, []                       # Ω²R = 40 : bien distinct de la pesanteur par défaut (9.81)
+    mesh = _rect(16) if dim == 2 else _box((16, 16, 2), [["back", "front"]])
+    for rot in (False, True):
+        c = [0.5, 1000.5] if dim == 2 else [0.5, 1000.5, 0.5]
+        w = np.sqrt(40.0 / 1000.0)
+        g = {} if rot else {"gravity": (0.0, -40.0, 0.0)[:dim]}
+        s = Solver2D(mesh, np.sqrt(0.71e-4), {"left": {"type": "wall", "T": 1.0}, "right": {"type": "wall", "T": 0.0},
+                                              "bottom": {"type": "wall"}, "top": {"type": "wall"}},
+                     body_force=(0.0,) * dim, initial_U=(0.0,) * dim,
+                     energy={"Pr": 0.71, "beta": bdt, "T_ref": 0.5, **g}, reference_velocity=1.0,
+                     rotation={"omega": w if dim == 2 else [0.0, 0.0, w], "center": c} if rot else None,
+                     settings=Settings(tol=1e-7, max_iter=2000))
+        assert s.run_steady()
+        Nu.append(s.wall_heat_flux("left")[1].mean() / (s.nu / 0.71))
+    assert abs(Nu[0]) == pytest.approx(2.24, rel=0.03)
+    assert Nu[1] == pytest.approx(Nu[0], rel=2e-3)
+
+
+@pytest.mark.parametrize("scheme", ["backward", "rk3"])
+def test_time_schemes_settle_on_steady_centrifugal_convection(scheme):
+    mesh = _rect(12)
+    b = {"left": {"type": "wall", "T": 0.5}, "right": {"type": "wall", "T": -0.5}, "top": {"type": "wall"},
+         "bottom": {"type": "wall"}}
+    _settles(lambda **o: Solver2D(mesh, 0.05, b, reference_velocity=1.0, energy={"Pr": 0.71, "beta": 0.1},
+                                  rotation={"omega": 3.0, "center": [0.5, 3.0]}, settings=Settings(**o)), 15.0, scheme)
+
+
+def test_centrifugal_compression_heats_the_fluid():
+    """Canal radial adiabatique de r = 1 à 2 : c_p T − ½|Ω×r|² se conserve, ΔT = Ω²(r2² − r1²) / 2 c_p."""
+    mesh = _rect(10, x0=1.0, x1=2.0, y0=-0.1, y1=0.1)
+    s = Solver2D(mesh, 1e-3, {"left": {"type": "inlet", "U": [1.0, 0.0], "T": 5.0},
+                              "right": {"type": "outlet", "p_mean": 0.0}, "bottom": {"type": "wall"},
+                              "top": {"type": "wall"}}, rotation={"omega": 10.0},
+                 energy={"Pr": 1000.0, "cp": 50.0}, reference_velocity=1.0, settings=Settings(tol=1e-7))
+    assert s.run_steady()
+    F = s.F_b[s.patch_slices["right"]]
+    assert F @ s.boundary_T(s.T)[s.patch_slices["right"]] / F.sum() - 5.0 == pytest.approx(2.9988, abs=5e-4)
+
+
+@pytest.mark.parametrize("source, flow, temp", [(-0.1, 1.16603, -0.82299), (0.1, 0.36499, None)])
+def test_heated_rotating_pipe_against_a_spectral_code(source, flow, temp):
+    """Conduite radiale (Re ≈ 200, 2Ωd/U ≈ 0.5, R = 25 d), chaleur uniforme, paroi à T = 0 : débit et
+    température de mélange d'un code spectral indépendant (tools/validation/thermique_tournante.py).
+    Sans flottabilité, le débit serait 0.844 dans les deux cas."""
+    from microrans.mesh2d.disk import disk_mesh
+    from microrans.mesh3d import extrude
+    nu = 0.01
+    m = extrude(disk_mesh(1.0, 8, 8, first_height=0.04), 0.0, 0.2, 1, periodic=[("back", "front")])
+    z0 = 0.1 - 0.5 * float(m.shift[np.abs(m.shift[:, 2]) > 0][0, 2])    # accélération moyenne à R = 50
+    s = Solver2D(m, nu, {"wall": {"type": "wall", "T": 0.0}}, body_force=(0.0, 0.0, 0.104),
+                 rotation={"omega": [0.0, 0.25, 0.0], "center": [0.0, 0.0, z0 - 50.0]}, initial_U=(0.0, 0.0, 1.0),
+                 reference_velocity=1.0, energy={"Pr": 0.7, "beta": 0.02, "source": source},
+                 settings=Settings(tol=1e-6, max_iter=2000))
+    assert s.run_steady()
+    V = m.cell_volumes / m.cell_volumes.sum()
+    d = V @ s.U[:, 2]
+    assert d == pytest.approx(flow, rel=0.025)
+    assert temp is None or (V @ (s.U[:, 2] * s.T)) / d == pytest.approx(temp, rel=0.01)
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"energy": {"beta": 0.01, "gravity": [0.0, -9.81]}}, "parallèle à l'axe"),
+    ({"energy": {"cp": 0.0}}, "cp"), ({"energy": {"cp": "air"}}, "cp")])
+def test_impossible_thermal_keys_in_rotation_are_refused(change, message):
+    with pytest.raises(ValueError, match=message):
+        check_case(_case(**change))
+    check_case(_case(energy={"beta": 0.01, "cp": 1005.0}))
+    check_case(_case(energy={"gravity": [0.0, -9.81]}))                 # sans β : pas de flottabilité
+
+
+def test_what_the_rotating_thermal_model_neglects_is_said(tmp_path):
+    from microrans.fv2d.case import run_case
+    from microrans.fv2d.unused import unused
+    hot = {"energy": {"beta": 0.003, "T_ref": 300.0, "T0": 300.0}, "rotation": {"omega": 1000.0, "center": [0.5, -0.5]},
+           "solver": {"max_iter": 2}}
+    cfg = _case(**hot)
+    cfg["boundary"]["top"]["T"] = 400.0
+    text = " ".join(run_case(cfg, out_dir=tmp_path, verbose=False, plot=False)["warnings"])
+    assert "cp absent" in text and "Boussinesq" in text
+    cfg["energy"]["cp"] = 1005.0
+    text = " ".join(run_case(cfg, out_dir=tmp_path, verbose=False, plot=False)["warnings"])
+    assert "cp absent" not in text and "masse volumique supposée constante" in text
+    cfg.pop("rotation")
+    assert any("[energy] cp" in w for w in unused(cfg, "incompressible", 2))

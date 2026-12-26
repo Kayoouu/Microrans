@@ -43,7 +43,8 @@ et trouvés plus tard (à remplir rétroactivement).
 | 2026-12-23 | Sprint : C61 (instationnaire implicite instable, régression de C55) | non estimé | 23/12 ≈ 18:20 → ≈ 21:15 (≈ 3 h ; 2 suites, 2 bancs, ≈ 200 calculs) | 1 (C61, dû à C55, non vu par la suite ni par le banc) | — |
 | 2026-12-26 | C62 (compressible : faibles Mach, champ lointain, corps épais) | non estimé | 23/12 ≈ 21:15 → 22:45, puis 24/12 16:49 → 17:08 et 26/12 (≈ 4 h de travail, 1 suite) | 17 | — | correctif figé trop tôt deux fois (z = M, détecteur par face) : tableaux refaits 3 fois → mesurer les réglages « secondaires » de la doc (sans limiteur, K = 0.05) avant de figer |
 | 2026-12-26 | T1 : repère tournant laminaire, C63 (schémas explicites) | non estimé | 26/12 ≈ 12:30 → ≈ 13:40 (4 suites dont 2 arrêtées et 1 avec 11 échecs, 2 bancs) | 36 | — | nom de fonction ou signature interne changés sans `grep` dans tests/, tools/ et gui/ : 2 suites perdues → chercher d'abord tous les usages, tests et campagnes compris. Ce qui a servi : exiger de chaque schéma en temps qu'il rejoigne le stationnaire (a trouvé C63) |
-| 2026-12-26 | T2 : canal et conduite tournants, laminaires et turbulents ; C64, U22 | non estimé | 26/12 ≈ 13:45 → 16:35 (2 suites, 4 bancs) | 11 nouveaux ou élargis | — | SIMPLEC (3D) essayé en dernier ; deux chiffres annoncés trop tôt à l'utilisateur, corrigés |
+| 2026-12-26 | T2 : canal et conduite tournants, laminaires et turbulents ; C64, U22 | non estimé | 26/12 ≈ 13:45 → 16:07 (2 suites, 4 bancs) | 11 nouveaux ou élargis | — | SIMPLEC (3D) essayé en dernier ; deux chiffres annoncés trop tôt à l'utilisateur, corrigés |
+| 2026-12-26 | T3 : thermique et flottabilité centrifuge ; C65 | non estimé | 26/12 ≈ 16:10 → ≈ 17:35 (1 suite, 2 bancs) | 16 | — | un essai de croissance d'instabilité jugé « non convergé » pendant une heure : la perturbation était sous la tolérance du solveur → vérifier l'amplitude et la tolérance avant d'accuser le schéma. « Convergé » affiché par un script alors que le débit visé n'était pas atteint : un script de réglage doit contrôler sa cible |
 
 ## Indicateur du jalon A : résultats faux silencieux trouvés par audit
 
@@ -80,6 +81,7 @@ par continuation annoncé « convergé » avec C_d jusqu'à 1.9 % d'erreur d'it�
 réelle : le critère sur les résidus (même erreur au départ du repos), pas la continuation.
 2026-12-26 (T1) : C63, schémas explicites faux près des parois dès qu'une force leur est normale (présent depuis
 l'origine ; aucun des quatre audits ne l'avait vu : aucun cas explicite n'était comparé à son stationnaire).
+2026-12-26 (T3) : C65, repère tournant sur triangles : vitesse fausse de 0.5 à 50 % sans message (publié le jour même).
 
 ## Campagnes de non-régression (tools/audit) : dernier relevé
 

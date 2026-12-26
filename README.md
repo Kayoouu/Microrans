@@ -13,8 +13,8 @@ Outil de simulation d'écoulements **incompressibles** (laminaires ou turbulents
   fluides non newtoniens (loi puissance, Carreau, Cross, Bingham, Herschel-Bulkley, Casson) ;
   zones poreuses (filtres, échangeurs : Darcy-Forchheimer, anisotropes) ; rotation propre
   (swirl) en axisymétrique et disques actuateurs (hélices, éoliennes, ventilateurs) ;
-  **repère tournant** 2D et 3D, laminaire et turbulent, sans thermique (centrifuge et Coriolis,
-  `docs/repere_tournant.md`) ;
+  **repère tournant** 2D et 3D, laminaire et turbulent, avec flottabilité centrifuge (échange de chaleur
+  turbulent en rotation pas validé, `docs/repere_tournant.md`) ;
   polaires et balayages de paramètres ; reprise de calcul ; mailleur intégré et
   import/export Gmsh / SU2 / VTK / OpenFOAM ;
 - **compressible, 2D plan** : solveur en densité (flux de Roe ou HLLC, ordre 2 limité,
@@ -257,7 +257,7 @@ nu0 = 5.33e-5
 nu_inf = 3.29e-6
 lambda = 3.313
 n = 0.3568
-[rotation]                 # optionnel : repère tournant (docs/repere_tournant.md), sans thermique
+[rotation]                 # optionnel : repère tournant (docs/repere_tournant.md)
 omega = 10.0               # rad/s ; 3D : [Ωx, Ωy, Ωz], ou rpm + axis ; center : point de l'axe
 [energy]                   # optionnel : thermique
 Pr = 0.71
@@ -858,9 +858,12 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Taylor-Couette, plan (x, y), cylindre intérieur tournant : newtonien ; loi puissance n = 0.5 et 1.5 | couple du cylindre (1 024 / 4 096 cellules) | +2.7 / +1.5 % ; +2.4 / +1.4 % ; +2.8 / +1.5 % | exact (avant C45 : −36 %) |
 | idem, rotation propre (`swirl`), loi puissance n = 0.5 et 1.5 | couple (32 cellules) | −0.3 % ; +0.004 % | exact |
 | Repère tournant : couche d'Ekman (24 / 48 / 96 mailles sur 6 δ) ; Taylor-Couette (128 × 32) | vitesse ; vitesse et pression | 0.32 / 0.10 / 0.029 % ; 0.11 et 0.46 % (repère fixe : 0.11 et 0.46 %) ; autres : `docs/repere_tournant.md` | exact |
-| Conduite ronde tournante, laminaire (K_l = 1e3 et 1e5, 1 280 mailles) | débit à gradient de pression donné | −0.04 % ; +0.33 % | code spectral indépendant |
+| Conduite ronde tournante, laminaire (K_l = 1e3 et 1e5, 1 280 mailles) | débit à gradient de pression donné | −0.03 % ; +0.25 % | code spectral indépendant |
 | Canal tournant turbulent, SST corrigé, Re_b = 20 000, 2Ωh/U = 0.15 et 0.45 (128 mailles) | u_τ / u_τ sans rotation : paroi stable ; paroi instable | 0.769 et 0.576 ; 1.029 et 0.922 | DNS (extraits) : 0.825 et 0.594 ; – et 0.988 |
-| Conduite ronde tournante, turbulente, SST, Re = 20 000, 2Ωd/U = 0.1 / 0.25 / 0.5 | λ / λ sans rotation | 1.140 / 1.266 / 1.385 | loi d'Ito et Nanbu (de mémoire) : 1.117 / 1.235 / 1.346 |
+| Conduite ronde tournante, turbulente, SST, Re = 20 000, 2Ωd/U = 0.1 / 0.25 / 0.5 | λ / λ sans rotation | 1.141 / 1.265 / 1.387 | loi d'Ito et Nanbu (de mémoire) : 1.117 / 1.235 / 1.346 |
+| Conduite radiale tournante chauffée, laminaire, paroi chaude / froide (1 280 mailles) | débit ; température de mélange | +0.16 / +0.26 % ; 0.00 / −0.16 % | code spectral indépendant |
+| Convection centrifuge dans un anneau (384 × 64) | Ra critique | +0.47 % | stabilité linéaire (spectral) : 1 777 |
+| Canal radial adiabatique tournant | échauffement par compression | 5e-5 sur 3 | exact |
 | Tuyau tournant (rotation solide) | u_θ ; p(R) − p(0) | Ω r (2e-5, itératif) ; Ω²R²/2 à 1 % | exact |
 | Éolienne en disque actuateur, C_T = 0.5 | vitesse au disque et puissance : 120×60 / 240×120 (Re = 100) ; 240×120 (Re = 500) | +0.08 % / +0.94 % (avant C55 : −0.76 / +0.81 %) ; +0.09 % (non remesuré) | théorie de Froude (a = 0.146, C_P = 0.427) |
 | Disque avec couple Q | flux de moment cinétique en sortie | Q à 2 % | conservation |
@@ -1367,9 +1370,9 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      en 2D), le gradient n'y convergeait pas du tout ;
    - LU directe seulement sous 2 000 cellules en 3D (au-delà : AMG ; LU 3D de 32 768
      cellules : 7 s par résolution contre 0.04 s en AMG).
-18. **Repère tournant** (`[rotation]`) : validé sans thermique seulement ; la flottabilité centrifuge
-   n'existe pas : ne pas s'en servir pour les échanges de chaleur d'un canal de refroidissement réel. En
-   turbulent, SST (corrigé) est à 3 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres modèles
+18. **Repère tournant** (`[rotation]`) : laminaire validé, thermique comprise. **L'échange de chaleur
+   turbulent en rotation est calculé, pas validé** : ne pas dimensionner un canal de refroidissement
+   réel avec. Frottement turbulent : SST (corrigé) est à 3 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres modèles
    ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Pas de
    comparaison directe avec une expérience ; `docs/repere_tournant.md` § 4.
 

@@ -3,6 +3,21 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-26 — T3 : thermique et flottabilité centrifuge ; C65
+
+- Force −β(T − T_ref)∇φ, φ = ½|Ω×r|² + g·r, intégrée de maille en maille (`_centrifugal_buoyancy`) ; clé `[energy] cp` :
+  U·∇φ / c_p (rothalpie). `gravity` : 0 par défaut avec `[rotation]`, refusée si elle n'est pas parallèle à l'axe.
+- **C65** : sur triangles, Coriolis (Green-Gauss simple) et ∇p (corrigé de l'asymétrie) n'avaient pas le même opérateur :
+  vitesse d'une cavité 2D fermée fausse de 5 à 50 %. Vu parce que le fluide stratifié au repos donnait 0.38 au lieu de 0 à
+  Ω = 100 sur 8 triangles. Remède : `SkewCorrection.grad_from_steps` = fvm.grad et fvm.grad_p d'un potentiel connu par ses
+  écarts (`_from_steps`), et force aux faces tirée du même gradient (`_face_force`). La première moitié du remède (mailles sans
+  les faces) ne divisait l'écart que par 5 à 20 : les deux sont nécessaires.
+- Faux problème : le taux de croissance de la convection centrifuge « ne convergeait pas » (384 × 64 : +74 %). Perturbation de
+  1e-4 noyée dans la tolérance du solveur ; 1e-2 : déjà saturée (−34 %). Avec 1e-3 : Ra_c +2.1 / +0.66 / +0.47 %.
+- Turbulent : Nu immobile +6 % sur Gnielinski ; en rotation, paroi stable × 0.33 à 0.42, instable × 1.7 à 2.2 : **pas validé**,
+  aucun chiffre lisible (NASA CR-4396, Wagner, Johnson et Hajek ; seuls des extraits de recherche vus).
+- Scripts : `tools/validation/thermique_tournante.py` ; résultats : `docs/repere_tournant.md` § 3.9 à 3.14.
+
 ## 2026-12-26 — T2 : canal et conduite en rotation, laminaires et turbulents ; C64, U22
 
 - Coriolis par les débits, intégré de maille en maille (`solver._coriolis`) : exactement 2Ω(ψ_N − ψ_P) en 2D. Avant

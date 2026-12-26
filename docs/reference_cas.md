@@ -324,7 +324,8 @@ Contenu libre, sous la forme `nom = valeur`.
 | `Pr_t` | Prandtl turbulent (défaut 0.85) |  |
 | `beta` | dilatation thermique (Boussinesq) |  |
 | `T_ref` | température de référence |  |
-| `gravity` | gravité [gx, gy] (3D : [gx, gy, gz]) |  |
+| `gravity` | gravité [gx, gy] (3D : [gx, gy, gz] ; défaut [0, -9.81], et 0 avec [rotation], où elle doit être parallèle à l'axe) |  |
+| `cp` | avec [rotation] : capacité thermique massique, J/(kg K) ; ajoute l'échauffement du fluide comprimé par la force centrifuge (absent : négligé) |  |
 | `T0` | température initiale |  |
 | `delta_T` | écart de température de référence (nombre de Nusselt) |  |
 | `source` | source de chaleur (valeur ou formule) |  |

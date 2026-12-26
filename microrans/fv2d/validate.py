@@ -236,7 +236,10 @@ SCHEMA = Table({
         "Pr_t": K("Prandtl turbulent (défaut 0.85)"),
         "beta": K("dilatation thermique (Boussinesq)"), "T_ref": K("température de "
                                                                    "référence"),
-        "gravity": K("gravité [gx, gy] (3D : [gx, gy, gz])"), "T0": K("température initiale"),
+        "gravity": K("gravité [gx, gy] (3D : [gx, gy, gz] ; défaut [0, -9.81], et 0 avec [rotation], où elle doit "
+                     "être parallèle à l'axe)"),
+        "cp": K("avec [rotation] : capacité thermique massique, J/(kg K) ; ajoute l'échauffement du fluide "
+                "comprimé par la force centrifuge (absent : négligé)"), "T0": K("température initiale"),
         "delta_T": K("écart de température de référence (nombre de Nusselt)"),
         "source": K("source de chaleur (valeur ou formule)")}, "thermique", INC),
     "rotation": Table({
@@ -1055,6 +1058,7 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         V.num("energy", en, "Pr", gt=0)
         V.num("energy", en, "Pr_t", gt=0)
         V.vec2("energy", en, "gravity", dim)
+        V.num("energy", en, "cp", gt=0)
 
 
 # ordres de grandeur mesurés (cavité, SIMPLEC, solveur de pression AMG, un cœur) : mémoire
@@ -1067,7 +1071,7 @@ MAX_LAYER_RATIO = 1.25
 
 def _check_rotation(cfg: dict, dim, errors: list):
     """[rotation] : mêmes règles que rotation.py, avant de construire le maillage."""
-    from .rotation import omega_vector, relative_boundaries
+    from .rotation import check_gravity, omega_vector, relative_boundaries
     ph = cfg.get("physics") if isinstance(cfg.get("physics"), dict) else {}
     bcs = {k: b for k, b in (cfg.get("boundary") or {}).items()
            if isinstance(b, dict) and "type" in b} if isinstance(cfg.get("boundary"), dict) else {}
@@ -1085,6 +1089,9 @@ def _check_rotation(cfg: dict, dim, errors: list):
         try:
             omega_vector(spec, d)
             relative_boundaries(spec, bcs, d)
+            en = cfg.get("energy")
+            if isinstance(en, dict) and en.get("enabled", True) is not False:
+                check_gravity(en, spec, d)
         except (TypeError, ValueError) as e:
             errors.append(str(e) if str(e).startswith("[") else f"[rotation] : valeurs non lisibles ({e}).")
 

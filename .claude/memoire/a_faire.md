@@ -18,7 +18,8 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
       d'Ekman : fait le 26 décembre (C63). Reste : conduite carrée à Ω D / U ≈ 35 non convergée en 1 500 it.
 - [x] T2 Canal ou conduite en rotation, laminaire puis turbulent, avec une correction de rotation du modèle
       de turbulence : fait le 26 décembre (C64). Reste : SST à 2Ωh/U ≥ 0.9, références à lire à la source.
-- [ ] T3 Thermique et flottabilité centrifuge.
+- [x] T3 Thermique et flottabilité centrifuge : fait le 26 décembre (C65). Laminaire validé. Reste : échange de
+      chaleur turbulent en rotation sans référence lisible (NASA CR-4396) ; champs `cp`, `gravity` de l'interface (avec T4).
 - [ ] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface.
 - [ ] T5 Mesure du temps et de la mémoire sur ce cas (objectif : tenir sur le PC de l'utilisateur ;
       ses caractéristiques ne sont pas connues).

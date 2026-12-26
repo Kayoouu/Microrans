@@ -4,10 +4,11 @@ Pour un écoulement vu d'une machine qui tourne (canal de refroidissement d'une 
 un rotor) : le maillage tourne avec la machine, le calcul se fait dans son repère. Incompressible, 2D plan et
 3D, vitesse de rotation constante, stationnaire ou en temps.
 
-**Où en est le projet « trou radial tournant »** (26 décembre 2026) : étapes 1 (repère tournant) et 2 (canal et
-conduite en rotation, laminaires puis turbulents) sur 5. **La thermique en rotation (étape 3) n'est ni programmée ni
-validée** : avec `[energy]`, l'air chaud n'est pas poussé vers l'axe. En turbulent, les écarts avec les références
-sont de 3 à 7 % sur le frottement avec SST (§ 3.6) ; ces références n'ont été lues que dans des extraits (§ 4).
+**Où en est le projet « trou radial tournant »** (26 décembre 2026) : étapes 1 (repère tournant), 2 (canal et
+conduite en rotation) et 3 (thermique et flottabilité centrifuge) sur 5. **Laminaire : validé**, frottement, débit et
+température à moins de 0.5 % de références exactes ou indépendantes. **Turbulent : frottement à 3 à 7 % avec SST (§ 3.6),
+références lues seulement dans des extraits ; échange de chaleur turbulent en rotation PAS VALIDÉ (§ 3.14), aucune
+mesure accessible.** Pas encore fait : trou court avec son entrée (étape 4), temps et mémoire (étape 5).
 
 ## 1. Écrire un cas
 
@@ -49,6 +50,22 @@ rotation de Spalart et Shur (`[physics.model_options] rotation_correction = fals
 renforce la turbulence près d'une paroi du canal et l'amortit près de l'autre. Le champ `f_rotation` (VTK) montre où
 elle agit : 1, sans effet. Les autres modèles (k-ε, k-ω, transition) ignorent la rotation ; un avertissement le dit.
 
+**Chaleur** : `[energy]` avec `beta` (1/K ; gaz : 1 / T en kelvins) ajoute la flottabilité centrifuge.
+
+```toml
+[energy]
+Pr = 0.71
+beta = 0.0014                 # air à 700 K
+T_ref = 700.0                 # température moyenne attendue
+cp = 1005.0                   # J/(kg K) : échauffement du fluide comprimé par la force centrifuge
+```
+
+- `gravity` vaut 0 par défaut en rotation : vue de la machine, la pesanteur tourne ; seule une pesanteur parallèle
+  à l'axe est acceptée avec `beta`.
+- Sans `cp`, l'échauffement Δ(½Ω²r²) / c_p est négligé ; un message donne sa valeur pour de l'air quand elle dépasse 1 K.
+- Un message prévient si β|T − T_ref| dépasse 0.1, ou si la pression centrifuge ferait varier la masse volumique
+  de plus de 10 % (les deux sont supposés petits).
+
 Refusés, avec un message : axisymétrique (utiliser `swirl`, repère fixe), champ lointain `farfield` (un
 écoulement uniforme n'est pas une solution dans un repère tournant), compressible.
 
@@ -63,6 +80,14 @@ Refusés, avec un message : axisymétrique (utiliser `swirl`, repère fixe), cha
   exactement la différence de 2Ωψ (ψ, fonction de courant) : la pression l'équilibre sans erreur, et la vitesse
   d'un écoulement 2D fermé ne dépend plus de Ω, comme elle le doit. La première version (−2Ω×U au centre des
   mailles, C63, publiée quelques heures) laissait une fausse force le long d'un canal : 6.6 % de la force motrice.
+- **Triangles, maillages asymétriques** (C65) : ces forces sont calculées avec le même opérateur que le gradient de
+  pression, qui les équilibre donc exactement ; avant, la vitesse d'une cavité fermée changeait de 5 % à Ω L / U = 10 et de 50 %
+  à 100.
+- **Flottabilité centrifuge** : −β(T − T_ref)∇φ, φ = ½|Ω×r|² (+ pesanteur) : le fluide froid est poussé vers l'extérieur, le
+  chaud vers l'axe. Approximation de Boussinesq : β(T − T_ref) est négligé devant 1 partout ailleurs, y compris dans
+  Coriolis. À température uniforme, la pression l'équilibre exactement (vitesse ≤ 1e-12).
+- **Énergie** : avec `cp`, terme U·∇(½|Ω×r|²) / c_p : c_p T − ½Ω²r² se conserve le long d'un trou adiabatique. L'énergie
+  cinétique relative et l'échauffement visqueux sont négligés.
 - **Solveur couplé (2D)** : la pression suit la variation de 2Ωψ à chaque itération ; le nombre d'itérations ne
   dépend pas de Ω.
 - **SIMPLEC (3D)** : Coriolis implicite, les trois composantes résolues ensemble (BiCGStab, préconditionné par l'inverse
@@ -75,7 +100,7 @@ Refusés, avec un message : axisymétrique (utiliser `swirl`, repère fixe), cha
 ## 3. Validation
 
 Tous les chiffres : 26 décembre 2026, `python tools/validation/repere_tournant.py` (§ 3.1 à 3.4),
-`conduite_tournante.py` (§ 3.5, 3.7) et `canal_tournant.py` (§ 3.6, 3.8).
+`conduite_tournante.py` (§ 3.5, 3.7), `canal_tournant.py` (§ 3.6, 3.8) et `thermique_tournante.py` (§ 3.9 à 3.14).
 
 ### 3.1 Solutions exactes
 
@@ -110,6 +135,8 @@ maille divisée par le rayon (défaut connu, sans rapport avec la rotation ; né
 
 Cavité entraînée, Re = 100, 16² à 64², Ω L / U = 1, 10 et 100 : écart maximal de vitesse avec Ω = 0 inférieur à 1e-9,
 en 17 à 21 itérations (solveur couplé). Première version (C63) : 0.13 à 2.2 % à Ω L / U = 1, 13 à 56 % à 100.
+Triangles (h = 0.1 et 0.05) : écart ≤ 2e-10 de Ω L / U = 1 à 100 (0.5 à 50 % et 0.3 à 31 % avant C65) ; à 300, le maillage
+h = 0.1 ne converge pas.
 
 ### 3.3 Oscillation d'inertie : ordre en temps
 
@@ -122,10 +149,10 @@ R = H, Re = 100, 3D contre le calcul axisymétrique 64² ; écart quadratique mo
 
 | Maillage 3D | Repère | u_z | u_r | u_θ |
 |---|---|---:|---:|---:|
-| 4 908 prismes | tournant / fixe | 0.41 / 0.25 % | 0.55 / 0.23 % | 1.0 / 0.75 % |
-| 17 928 prismes | tournant / fixe | 0.16 / 0.12 % | 0.21 / 0.09 % | 0.41 / 0.33 % |
+| 4 908 prismes | tournant / fixe | 0.40 / 0.25 % | 0.47 / 0.23 % | 0.85 / 0.75 % |
+| 17 928 prismes | tournant / fixe | 0.16 / 0.12 % | 0.17 / 0.09 % | 0.37 / 0.33 % |
 
-Sur des triangles extrudés, le repère tournant est donc 1.2 à 2.4 fois moins précis que le repère fixe (la première
+Sur des triangles extrudés, le repère tournant est donc 1.1 à 2.0 fois moins précis que le repère fixe (la première
 version, C63, faisait jeu égal) : c'est le prix du calcul de Coriolis par les débits. L'écart décroît à l'ordre 2 environ.
 Référence calculée par le même code (axisymétrique) : c'est une vérification croisée, pas une référence
 extérieure. Coût : 1.4 à 1.6 fois plus d'itérations et 1.9 à 2.3 fois plus de temps que dans le repère fixe.
@@ -141,8 +168,8 @@ dans `conduite_tournante.py`), indépendant de sa propre grille et exact sur Poi
 
 | K_l | Re | λ/λ₀ spectral | loi d'Ito et Nanbu | débit, microrans − spectral : 320 / 720 / 1 280 mailles | vitesse secondaire (rms) |
 |---:|---:|---:|---:|---:|---:|
-| 1e3 | 100 | 1.051 | 1.086 | −0.15 / −0.07 / −0.04 % | −0.86 / −0.50 / −0.30 % |
-| 1e5 | 1 000 | 1.988 | 1.987 | +2.11 / +0.68 / +0.33 % | −0.11 / −0.66 / −0.48 % |
+| 1e3 | 100 | 1.051 | 1.086 | −0.10 / −0.05 / −0.03 % | −1.72 / −0.79 / −0.45 % |
+| 1e5 | 1 000 | 1.988 | 1.987 | +1.72 / +0.52 / +0.25 % | +0.93 / 0.00 / −0.06 % |
 
 Le frottement n'est pas uniforme sur le tour : de 0.83 à 1.18 fois sa moyenne à K_l = 1e3, de 0.41 à 1.47 fois à K_l = 1e5.
 Les coefficients de la loi d'Ito et Nanbu (1971) sont cités de mémoire.
@@ -171,14 +198,14 @@ valeurs relevées dans des extraits de l'article, pas dans l'article.
 
 | 2Ωd/U | loi | SST | SST sans correction | SA |
 |---:|---:|---:|---:|---:|
-| 0.1 | 1.117 | 1.140 | 1.128 | 1.080 |
-| 0.25 | 1.235 | 1.266 | 1.231 | 1.171 |
-| 0.5 | 1.346 | 1.385 | 1.350 | 1.276 |
+| 0.1 | 1.117 | 1.141 | 1.127 | 1.082 |
+| 0.25 | 1.235 | 1.265 | 1.231 | 1.172 |
+| 0.5 | 1.346 | 1.387 | 1.347 | 1.279 |
 
 Dans une conduite, l'écoulement secondaire créé par Coriolis domine : la correction de rotation n'améliore pas le
-frottement moyen (SST : 2 à 3 % au-dessus de la loi avec, 0.3 à 1 % sans). Un seul maillage : l'erreur de
+frottement moyen (SST : 2 à 3 % au-dessus de la loi avec, moins de 1 % sans). Un seul maillage : l'erreur de
 maillage n'est pas chiffrée.
-1 630 à 2 138 itérations, 29 à 71 s par point (machine virtuelle, quatre calculs en parallèle).
+1 534 à 2 236 itérations, 33 à 88 s par point (machine virtuelle, trois à quatre calculs en parallèle).
 
 ### 3.8 Le même écoulement turbulent dans deux repères
 
@@ -194,10 +221,76 @@ puis dans le repère tournant ; l'écart doit être nul :
 L'écart vient du maillage et s'annule quand on le raffine : **il faut au moins 64 mailles sur un tour** quand toute la
 vitesse vient de la rotation. Spalart-Allmaras n'a pas convergé sur ce cas en 4 000 itérations.
 
+### 3.9 Fluide stratifié au repos
+
+Anneau 1 < r < 2, intérieur chaud (stable) : le fluide doit rester immobile. Vitesse parasite maximale, rapportée à la vitesse
+de chute libre Ω√(βΔT r L), identique à Ω = 1 et à Ω = 100 :
+
+| Mailles sur la largeur | 8 | 16 | 32 |
+|---|---:|---:|---:|
+| quadrilatères | 1.3e-3 | 1.6e-4 | – |
+| triangles | 3.6e-4 | 1.3e-4 | 3.1e-5 |
+
+### 3.10 Loin de l'axe, la force centrifuge est une pesanteur
+
+Cavité chauffée latéralement, à la distance R de l'axe, Ω²R = g. Nombre de Nusselt : 2.2396 (Ra = 1e4, 40²) et 4.5154 (Ra = 1e5,
+60²) avec la pesanteur (publié : 2.243 et 4.519) ; en rotation, écart de 0.011 % au plus à R = 10 L, 0.000 % à 100 et 1 000 L.
+
+### 3.11 Seuil de la convection centrifuge
+
+Anneau 1 < r < 2 chauffé à l'extérieur : le fluide se met en mouvement au-dessus d'un nombre de Rayleigh critique, calculé ici par un
+code spectral séparé (Ra_c = 1 777, cinq paires de rouleaux). Taux de croissance d'une petite perturbation :
+
+| Maillage | à 0.8 Ra_c | à 1.5 Ra_c | Ra_c déduit |
+|---|---:|---:|---:|
+| 96 × 16 | +7.0 % | −6.4 % | +2.1 % |
+| 192 × 32 | +1.2 % | −3.0 % | +0.66 % |
+| 384 × 64 | +0.3 % | −2.7 % | +0.47 % |
+
+Le reste d'écart à 1.5 Ra_c ne vient pas surtout du maillage : à 192 × 32, un pas de temps 4 fois plus petit, ou 6
+itérations par pas au lieu de 2, le ramène à −2.0 %, et une perturbation 3 fois plus petite à −2.6 %.
+
+### 3.12 Conduite radiale chauffée, laminaire, établie
+
+Re ≈ 200, Pr = 0.7, 2Ωd/U ≈ 0.5, R = 25 d, chaleur uniforme, même gradient de pression. Référence : code spectral indépendant. La
+flottabilité change le débit du simple au triple. Écarts à 320 / 720 / 1 280 mailles :
+
+| Cas | débit spectral | débit | température de mélange | vitesse secondaire |
+|---|---:|---:|---:|---:|
+| sans chaleur | 0.844 | +0.84 / +0.24 / +0.11 % | – | −0.27 / −0.39 / −0.27 % |
+| paroi chaude | 1.166 | +1.18 / +0.35 / +0.16 % | +0.16 / +0.03 / 0.00 % | −0.30 / −0.44 / −0.30 % |
+| paroi froide | 0.365 | +1.22 / +0.49 / +0.26 % | −0.60 / −0.29 / −0.16 % | +1.45 / +0.50 / +0.23 % |
+
+### 3.13 Échauffement par compression
+
+Canal radial adiabatique, r = 1 à 2 : température de mélange en sortie, exacte à 5e-5 près sur 3 ; sur l'axe du canal, écart maximal
+2.9e-2, 2.2e-3 et 2.2e-4 (10², 20² et 40² mailles).
+
+### 3.14 Conduite turbulente chauffée : PAS VALIDÉ en rotation
+
+Re = 20 000, Pr = 0.71, SST, R = 49 d, 832 mailles. Immobile : Nu = 55.1, soit 6 % au-dessus de la corrélation de Gnielinski (51.8,
+précise à 10 % environ). En rotation, rien à quoi comparer : les mesures existent (Wagner, Johnson et Hajek, NASA CR-4396), mais
+aucun chiffre n'a pu être lu. Nu rapporté au cas immobile :
+
+| 2Ωd/U | β ΔT (paroi − mélange) | moyenne | quart de tour stable | quart de tour instable | frottement |
+|---:|---:|---:|---:|---:|---:|
+| 0.24 | 0 | 1.17 | 0.42 | 1.74 | 1.26 |
+| 0.48 | 0 | 1.24 | 0.33 | 1.99 | 1.38 |
+| 0.24 | 0.107 | 1.14 | 0.39 | 1.81 | 1.31 |
+| 0.48 | 0.055 | 1.20 | 0.37 | 2.18 | 1.61 |
+
+Avec une flottabilité double (2Ωd/U = 0.48, β ΔT ≈ 0.13), **aucune solution établie au débit voulu n'a été trouvée** : le fluide chaud
+près de la paroi est poussé contre l'écoulement, et l'écoulement établi bascule. Un trou réel, court, est à calculer avec
+son entrée et son débit imposé.
+
+Le sens est le bon (la paroi vers laquelle Coriolis pousse le fluide est mieux refroidie), les valeurs ne sont pas
+vérifiées. L'effet de la flottabilité sur la production de turbulence n'est pas modélisé.
+
 ## 4. Pas validé, ou limites
 
-1. **Thermique** : la flottabilité centrifuge (air chaud poussé vers l'axe) n'existe pas encore : avec `[energy]`,
-   seule la pesanteur imposée agit. Étape 3.
+1. **Échange de chaleur turbulent en rotation** : calculé, pas validé (§ 3.14). **Ne pas dimensionner une pièce avec.**
+   La thermique suppose β|T − T_ref| petit et la masse volumique indépendante de la pression centrifuge ; dans une aube
+   réelle, l'un et l'autre peuvent dépasser 10 % (un message le dit).
 2. **Références non lues à la source** : DNS de Brethouwer, coefficients d'Ito et Nanbu et constantes de la correction
    de rotation viennent d'extraits de moteur de recherche ou de mémoire (articles inaccessibles depuis la machine
    de développement). La forme de D⁴ utilisée dans Spalart-Allmaras, (½(S² + W²))², n'a pas pu être vérifiée.
@@ -205,10 +298,11 @@ vitesse vient de la rotation. Spalart-Allmaras n'a pas convergé sur ce cas en 4
 3. **Conduite turbulente avec entrée** (trou court) : pas validée ; seul l'écoulement établi l'est.
 4. **Rotation très forte** : SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. SIMPLEC (3D) converge jusqu'à Ω D / U = 20 dans
    un conduit carré laminaire (364 itérations) ; il ralentit quand Ω augmente (cavité 2D à Ω L / U = 100 : pas
-   convergée en 1 500 itérations ; le solveur couplé y met 17 à 21). Une aube est vers 0.1 à 0.5.
+   convergée en 1 500 itérations ; le solveur couplé y met 17 à 21). Une aube est vers 0.1 à 0.5. Avec un fluide
+   presque immobile, SIMPLEC amortit lentement les vitesses parasites (cavité, Ω L² / ν = 3 000 : pas fini en 400 itérations).
 5. **Canal turbulent périodique en SIMPLEC** : 3 400 (SST) et 4 800 itérations (SA) à 2Ωh/U = 0.45 sur 48 mailles ;
    le solveur couplé en met 800 à 900 sur 64 mailles.
 6. **Correction de rotation** : pas en axisymétrique ; terme ∂S/∂t négligé en instationnaire ; inactive dans les
    mailles de paroi avec lois de paroi (non validé avec elles).
-7. **Triangles extrudés** : 1.2 à 2.4 fois moins précis que dans le repère fixe (§ 3.4) ; préférer des hexaèdres.
+7. **Triangles extrudés** : 1.1 à 2.0 fois moins précis que dans le repère fixe (§ 3.4) ; préférer des hexaèdres.
 8. **Vitesse de rotation constante** ; pas d'interface entre une zone fixe et une zone tournante.

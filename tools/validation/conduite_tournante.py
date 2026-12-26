@@ -138,20 +138,25 @@ def laminaire():
 
 
 # ---------------------------------------------------------------- turbulent
-def turbulent_case(model, re, N, n_side, n_radial, before=None, correction=True):
-    """d = U = 1, N = 2Ωd/U ; force motrice ajustée au débit. Renvoie (solveur, λ, itérations, convergé)."""
+def turbulent_case(model, re, N, n_side, n_radial, before=None, correction=True, energy=None, R=0.0):
+    """d = U = 1, N = 2Ωd/U ; force motrice ajustée au débit. Renvoie (solveur, λ, itérations, convergé).
+    energy : avec la température (paroi à T = 0), à la distance R de l'axe."""
     nu, lam = 1.0 / re, 0.3164 * re ** -0.25
     f = lam / 2.0 if before is None else before[1] / 2.0
     m = extrude(disk_mesh(0.5, n_side, n_radial, first_height=1.4 * nu / np.sqrt(lam / 8.0)), 0.0, 0.1, 1,
                 periodic=[("back", "front")])
     s, V, it, h = None if before is None else before[0], m.cell_volumes / m.cell_volumes.sum(), 0, []
     for _ in range(12):
-        n = Solver2D(m, nu, {"wall": {"type": "wall"}}, model=model, reference_velocity=1.0,
+        c = [0.0, 0.0, 0.05 - 0.5 * float(m.shift[np.abs(m.shift[:, 2]) > 0][0, 2]) - R]
+        n = Solver2D(m, nu, {"wall": {"type": "wall", **({"T": 0.0} if energy else {})}}, model=model,
+                     reference_velocity=1.0, energy=energy,
                      model_options={"rotation_correction": correction}, body_force=(0.0, 0.0, f),
-                     rotation={"omega": [0.0, N / 2.0, 0.0]} if N else None, initial_U=(0.0, 0.0, 1.0))
+                     rotation={"omega": [0.0, N / 2.0, 0.0], "center": c} if N else None, initial_U=(0.0, 0.0, 1.0))
         if s is not None:
             n.U, n.p, n.nut = s.U.copy(), s.p.copy(), s.nut.copy()
             n.state = {k: v.copy() for k, v in s.state.items()}
+            if energy:
+                n.T = s.T.copy()
         ok, s = n.run_steady(), n
         U = float(V @ s.U[:, 2])
         it, h = it + s.iterations, [*h, (np.log(f), np.log(U))]
@@ -159,7 +164,7 @@ def turbulent_case(model, re, N, n_side, n_radial, before=None, correction=True)
             break
         steep = len(h) > 1 and abs(h[-1][1] - h[-2][1]) > 1e-4
         f *= U ** -(np.clip((h[-1][0] - h[-2][0]) / (h[-1][1] - h[-2][1]), 1.0, 3.0) if steep else 1.8)
-    return s, 2.0 * f / U ** 1.8, it, ok
+    return s, 2.0 * f / U ** 1.8, it, ok and abs(U - 1.0) < 1e-2          # débit imposé pas atteint : à rejeter
 
 
 def turbulent(n_side=8, n_radial=24):

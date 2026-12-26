@@ -333,6 +333,8 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
         summary["rotation"] = {"omega": [float(k) for k in solver.rot.w],
                                "center": [float(c) for c in solver.rot.center]}
     notes = list(getattr(solver, "reference_notes", []))
+    if solver.rot is not None and solver.energy is not None:
+        notes += solver.rot.thermal_notes(solver.energy)
     if solver.far is not None:
         notes += reference_length_note(ph, solver.mesh, [
             p.name for p in solver.mesh.patches if p.type == "wall"])
@@ -471,6 +473,11 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
                     if solver.model_name == "sa" else
                     " ; sinon, repartir d'une turbulence plus forte ([turbulence] intensity et "
                     "viscosity_ratio, par exemple 0.01 et 50)."))
+    if solver.rot is not None and solver.energy is not None:
+        for w in solver.rot.thermal_notes(solver.energy, solver.T):
+            summary.setdefault("warnings", []).append(w)
+            if verbose:
+                print(f"  ATTENTION : {w}")
     if mode != "steady" and solver.oscillates():
         from .solver import OSCILLATIONS
         summary.setdefault("warnings", []).append(OSCILLATIONS + ".")
