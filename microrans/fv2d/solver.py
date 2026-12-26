@@ -3198,6 +3198,38 @@ class Solver2D:
             out[i] = np.sum(w[sel] * T[sel]) / np.sum(w[sel]) if np.any(sel) else np.nan
         return xp.asarray(out) if self.backend.is_gpu else out
 
+    def port_report(self):
+        """Entrées et sorties d'un écoulement interne (rien avec un champ lointain) : débit sortant (volume par
+        seconde ; 2D : par unité de profondeur ; axisymétrique : sur 360°), pression statique moyenne (surface),
+        pression totale et température moyennes (débit). Repère tournant : vitesses relatives ; p_total_reduced =
+        p_total − ½|Ω×r|², conservée sans perte. Renvoie (table par frontière, perte de charge de l'entrée à la
+        sortie), ou None."""
+        kinds = {n: b["type"] for n, b in self.boundaries.items()}
+        if "farfield" in kinds.values():
+            return None
+        fvm, host = self.fvm, self.backend.to_host
+        A, F, p, U = (np.asarray(host(a), dtype=float) for a in (
+            fvm.magSb, self.F_b, self.static_p_b(), self.boundary_U(self.U)))
+        H = p + 0.5 * np.sum(U ** 2, axis=1)
+        if self.swirl:
+            H = H + 0.5 * np.asarray(host(self.boundary_scalar("U_theta")), dtype=float) ** 2
+        T = None if self.energy is None else np.asarray(host(self.boundary_T(self.T)), dtype=float)
+        cols = {"p_total": H, "p_total_reduced": None if self.rot is None else H - np.asarray(host(self.rot.phi_b)),
+                "T": T}
+        out, power = {}, 0.0
+        for name, sl in self.patch_slices.items():
+            Q = float(F[sl].sum()) if kinds.get(name) in ("inlet", "outlet", "pressure_inlet") else 0.0
+            if abs(Q) <= 1e-9 * self.u_scale * A[sl].sum():
+                continue
+            out[name] = {"flow_rate": Q * (2.0 * np.pi if self.axisymmetric else 1.0),
+                         "p": float(p[sl] @ A[sl] / A[sl].sum()),
+                         **{k: float(F[sl] @ v[sl]) / Q for k, v in cols.items() if v is not None}}
+            power -= Q * out[name].get("p_total_reduced", out[name]["p_total"])
+        q_in = -sum(d["flow_rate"] for d in out.values() if d["flow_rate"] < 0.0)
+        if not q_in or all(d["flow_rate"] < 0.0 for d in out.values()):
+            return None
+        return out, power * (2.0 * np.pi if self.axisymmetric else 1.0) / q_in
+
     def wall_heat_flux(self, patch):
         """(T_paroi, flux q entrant dans le fluide, en unités cinématiques q/(ρ c_p))."""
         fvm = self.fvm

@@ -9,6 +9,8 @@ préréglage. Le type de maillage se choisit avec `mesh.type` :
   hybrid        couches de quadrilatères aux parois + triangles
   file          lecture d'un fichier .msh (Gmsh, 2D ou 3D : msh.py) ou .su2 (2D)
   box           pavé 3D d'hexaèdres (x0…z1, nx, ny, nz, grading, names, periodic)
+  disk          section circulaire (à extruder)
+  hole          trou rond d'axe z et sa chambre d'alimentation, hexaèdres (mesh3d/hole.py)
 
 3D : [mesh.extrude] z0, z1, nz (, grading, names = {back, front}, patch_types, periodic)
 extrude n'importe quel maillage 2D ci-dessus selon z (quadrilatères → hexaèdres,
@@ -31,7 +33,9 @@ from .ogrid import o_grid
 from .unstructured import hybrid_mesh, surface_refinement, triangulate
 
 MESH_TYPES = ("blocks", "rectangle", "ogrid", "cgrid", "unstructured", "hybrid", "file", "box",
-              "disk")
+              "disk", "hole")
+HOLE_KEYS = ("diameter", "length", "chamber_diameter", "chamber_length", "n_side", "n_radial", "nz", "n_chamber",
+             "nz_chamber", "first_height", "first_dz", "core")
 
 
 def load_config(path) -> dict:
@@ -125,6 +129,9 @@ def _build_mesh(cfg: dict, base_dir=".", verbose: bool = False) -> Mesh2D:
                         m["ny"], m["nz"], tuple(m.get("grading", (1.0, 1.0, 1.0))),
                         m.get("names"), m.get("patch_types"),
                         [tuple(p) for p in m["periodic"]] if m.get("periodic") else None)
+    if kind == "hole":
+        from ..mesh3d import hole_mesh
+        return hole_mesh(**{k: m[k] for k in HOLE_KEYS if k in m})
     if kind == "disk":
         return disk_mesh(m.get("radius", 0.5), m.get("n_side", 12), m.get("n_radial", 12),
                          m.get("first_height"), m.get("core", 0.6),

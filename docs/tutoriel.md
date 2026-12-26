@@ -118,7 +118,7 @@ Fichiers écrits dans `results/cavite_re100` :
 
 | Fichier | Contenu |
 |---|---|
-| `U.png`, `p.png`, `vorticity.png`, `mesh.png` | figures des champs et du maillage |
+| `U.png`, `p.png`, `vorticity.png`, `mesh.png`, `T.png` (thermique) | figures des champs et du maillage |
 | `convergence.png`, `history.csv` | résidus au fil des itérations |
 | `summary.json` | toutes les valeurs du résumé |
 | `wall_lid.csv`, `wall_walls.csv` | le long de chaque paroi : Cp, Cf, y⁺ |
@@ -322,5 +322,6 @@ d'attaque : le compléter si possible.
   30 à 300 avec lois de paroi.
 - **Un calcul qui diverge ou ne converge pas** : voir [`depannage.md`](depannage.md).
 - **3D** : section 7 ; autres exemples `canal_turbulent_3d`, `cavite_cubique_re100_3d`,
-  `tube_gmsh_3d` (maillage de Gmsh).
+  `tube_gmsh_3d` (maillage de Gmsh), `trou_radial_tournant_3d` (repère tournant, chaleur :
+  [`repere_tournant.md`](repere_tournant.md)).
   Ce qui n'existe pas en 3D : README, § 8, limite 17.

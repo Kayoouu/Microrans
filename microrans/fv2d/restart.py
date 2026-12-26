@@ -256,4 +256,5 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
         if not same:
             solver.time = float(d["time"])
     solver.update_nut()
+    solver._update_open_pressure()          # sortie p_mean, entrée p0 : profil de pression du calcul relu
     return info

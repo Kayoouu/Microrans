@@ -11,7 +11,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 
 | Clé | Signification | S'applique à |
 |---|---|---|
-| `type` | rectangle \| blocks \| ogrid \| cgrid \| unstructured \| hybrid \| file \| box \| disk (défaut unstructured ; box : pavé 3D ; disk : section circulaire, à extruder pour une conduite) |  |
+| `type` | rectangle \| blocks \| ogrid \| cgrid \| unstructured \| hybrid \| file \| box \| disk \| hole (défaut unstructured ; box : pavé 3D ; disk : section circulaire, à extruder pour une conduite ; hole : trou rond d'axe z et sa chambre d'entrée, 3D) |  |
 | `preset` | maillage prédéfini (cavity, channel, cylinder-ogrid…) : remplace type |  |
 | `cut_axis` | garde la moitié y > 0 (axisymétrique autour d'un corps) |  |
 | `x0` | x min | maillage rectangle, box |
@@ -22,19 +22,26 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `z1` | z max | maillage box |
 | `nx` | nombre de mailles selon x | maillage rectangle, box |
 | `ny` | nombre de mailles selon y | maillage rectangle, box |
-| `nz` | nombre de mailles selon z | maillage box |
+| `nz` | nombre de mailles selon z (hole : le long du trou, défaut 40) | maillage box, hole |
 | `grading` | resserrement [gx, gy] (box : [gx, gy, gz] ; rapport dernière / première maille) | maillage rectangle, box |
 | `patch_types` | types des frontières {nom = "wall" \| "patch" \| …} | maillage rectangle, file, box |
 | `periodic` | paires de frontières périodiques [["a", "b"], …] | maillage rectangle, blocks, box |
 | `vertices` | sommets [[x, y], …] | maillage blocks |
 | `n_around` | mailles autour du corps (défaut 128) | maillage ogrid, cgrid |
-| `n_radial` | mailles dans la direction radiale (défaut 64 ; disk : couches autour du carré central, défaut 12) | maillage ogrid, cgrid, disk |
+| `n_radial` | mailles dans la direction radiale (défaut 64 ; disk : couches autour du carré central, défaut 12) | maillage ogrid, cgrid, disk, hole |
 | `radius` | rayon du disque (défaut 0.5) | maillage disk |
-| `n_side` | mailles par côté du carré central (défaut 12) : 4 n_side sur le tour | maillage disk |
-| `core` | taille du carré central / rayon (défaut 0.6) | maillage disk |
+| `n_side` | mailles par côté du carré central (défaut 12 ; hole : 8) : 4 n_side sur le tour | maillage disk, hole |
+| `core` | taille du carré central / rayon (défaut 0.6) | maillage disk, hole |
+| `diameter` | diamètre du trou (défaut 1) ; frontières : inlet, chamber, plate, hole, outlet | maillage hole |
+| `length` | longueur du trou, de z = 0 (entrée à arête vive) à z = length (défaut 10) | maillage hole |
+| `chamber_diameter` | diamètre de la chambre (défaut 4 diamètres du trou) | maillage hole |
+| `chamber_length` | longueur de la chambre, en z < 0 (défaut 2 diamètres du trou) | maillage hole |
+| `n_chamber` | couronnes de mailles entre le trou et la paroi de la chambre (défaut 12) | maillage hole |
+| `nz_chamber` | mailles selon z dans la chambre (défaut 16) | maillage hole |
+| `first_dz` | hauteur selon z des mailles qui touchent la face percée (défaut : first_height) | maillage hole |
 | `name` | nom de la paroi (défaut wall) | maillage disk |
 | `farfield_radius` | rayon du champ lointain (défaut 20 ; en C : demi-cercle centré au bord de fuite) | maillage ogrid, cgrid |
-| `first_height` | hauteur de la 1re maille à la paroi (défaut 1e-3 ; disk : couches égales) | maillage ogrid, cgrid, disk |
+| `first_height` | hauteur de la 1re maille à la paroi (défaut 1e-3 ; disk : couches égales ; hole : diameter / 50) | maillage ogrid, cgrid, disk, hole |
 | `surface_points` | points sur le corps : auto (défaut : resserrés selon la courbure et vers le bord de fuite) \| uniform (pas constant) | maillage ogrid, cgrid |
 | `n_wake` | mailles le long du sillage, de chaque côté de la coupure (défaut 32) | maillage cgrid |
 | `wake_length` | longueur du sillage maillé, depuis le bord de fuite (défaut : farfield_radius) | maillage cgrid |

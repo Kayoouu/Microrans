@@ -42,7 +42,7 @@ class Table:
 K = Key
 RECT, BLOCKS, OGRID, TRI, HYB, FILE, BOX = ("rectangle", "blocks", "ogrid", "unstructured",
                                             "hybrid", "file", "box")
-CGRID, DISK = "cgrid", "disk"
+CGRID, DISK, HOLE = "cgrid", "disk", "hole"
 _OC = (OGRID, CGRID)
 _NAMES = Table({"left": K("nom du côté x = x0"), "right": K("nom du côté x = x1"),
                 "bottom": K("nom du côté y = y0"), "top": K("nom du côté y = y1")},
@@ -85,9 +85,9 @@ _TRI_HYB = (TRI, HYB)
 
 SCHEMA = Table({
     "mesh": Table({
-        "type": K("rectangle | blocks | ogrid | cgrid | unstructured | hybrid | file | box | disk "
+        "type": K("rectangle | blocks | ogrid | cgrid | unstructured | hybrid | file | box | disk | hole "
                   "(défaut unstructured ; box : pavé 3D ; disk : section circulaire, à extruder pour "
-                  "une conduite)"),
+                  "une conduite ; hole : trou rond d'axe z et sa chambre d'entrée, 3D)"),
         "preset": K("maillage prédéfini (cavity, channel, cylinder-ogrid…) : remplace type"),
         "cut_axis": K("garde la moitié y > 0 (axisymétrique autour d'un corps)"),
         "x0": K("x min", types=_RB), "x1": K("x max", types=_RB),
@@ -95,7 +95,7 @@ SCHEMA = Table({
         "z0": K("z min", types=(BOX,)), "z1": K("z max", types=(BOX,)),
         "nx": K("nombre de mailles selon x", types=_RB),
         "ny": K("nombre de mailles selon y", types=_RB),
-        "nz": K("nombre de mailles selon z", types=(BOX,)),
+        "nz": K("nombre de mailles selon z (hole : le long du trou, défaut 40)", types=(BOX, HOLE)),
         "grading": K("resserrement [gx, gy] (box : [gx, gy, gz] ; rapport dernière / "
                      "première maille)", types=_RB),
         "names": _NAMES3,
@@ -129,16 +129,25 @@ SCHEMA = Table({
                          "frontières nommées", types=(BLOCKS,)),
         "n_around": K("mailles autour du corps (défaut 128)", types=_OC),
         "n_radial": K("mailles dans la direction radiale (défaut 64 ; disk : couches autour du carré "
-                      "central, défaut 12)", types=(*_OC, DISK)),
+                      "central, défaut 12)", types=(*_OC, DISK, HOLE)),
         "radius": K("rayon du disque (défaut 0.5)", types=(DISK,)),
-        "n_side": K("mailles par côté du carré central (défaut 12) : 4 n_side sur le tour",
-                    types=(DISK,)),
-        "core": K("taille du carré central / rayon (défaut 0.6)", types=(DISK,)),
+        "n_side": K("mailles par côté du carré central (défaut 12 ; hole : 8) : 4 n_side sur le tour",
+                    types=(DISK, HOLE)),
+        "core": K("taille du carré central / rayon (défaut 0.6)", types=(DISK, HOLE)),
+        "diameter": K("diamètre du trou (défaut 1) ; frontières : inlet, chamber, plate, hole, outlet",
+                      types=(HOLE,)),
+        "length": K("longueur du trou, de z = 0 (entrée à arête vive) à z = length (défaut 10)", types=(HOLE,)),
+        "chamber_diameter": K("diamètre de la chambre (défaut 4 diamètres du trou)", types=(HOLE,)),
+        "chamber_length": K("longueur de la chambre, en z < 0 (défaut 2 diamètres du trou)", types=(HOLE,)),
+        "n_chamber": K("couronnes de mailles entre le trou et la paroi de la chambre (défaut 12)", types=(HOLE,)),
+        "nz_chamber": K("mailles selon z dans la chambre (défaut 16)", types=(HOLE,)),
+        "first_dz": K("hauteur selon z des mailles qui touchent la face percée (défaut : first_height)",
+                      types=(HOLE,)),
         "name": K("nom de la paroi (défaut wall)", types=(DISK,)),
         "farfield_radius": K("rayon du champ lointain (défaut 20 ; en C : demi-cercle "
                              "centré au bord de fuite)", types=_OC),
-        "first_height": K("hauteur de la 1re maille à la paroi (défaut 1e-3 ; disk : couches égales)",
-                          types=(*_OC, DISK)),
+        "first_height": K("hauteur de la 1re maille à la paroi (défaut 1e-3 ; disk : couches égales ; "
+                          "hole : diameter / 50)", types=(*_OC, DISK, HOLE)),
         "surface_points": K("points sur le corps : auto (défaut : resserrés selon la courbure et "
                             "vers le bord de fuite) | uniform (pas constant)", types=_OC),
         "n_wake": K("mailles le long du sillage, de chaque côté de la coupure (défaut 32)",
@@ -678,14 +687,14 @@ def _file_mesh(m: dict, base_dir) -> tuple:
 
 
 def case_dim(cfg: dict, base_dir=".") -> int | None:
-    """Dimension du cas lue dans [mesh] : 3 pour type = "box", [mesh.extrude] ou un fichier de
-    maillage 3D, 2 sinon ; None si le fichier de maillage est absent ou illisible. base_dir :
+    """Dimension du cas lue dans [mesh] : 3 pour type = "box" ou "hole", [mesh.extrude] ou un
+    fichier de maillage 3D, 2 sinon ; None si le fichier de maillage est absent ou illisible. base_dir :
     dossier du cas (chemin relatif du fichier)."""
     m = cfg.get("mesh") if isinstance(cfg, dict) else None
     if not isinstance(m, dict):
         return 2
     kind = str(m.get("type", "")).lower()
-    if kind == BOX or m.get("extrude"):
+    if kind in (BOX, HOLE) or m.get("extrude"):
         return 3
     return _file_mesh(m, base_dir)[0] if kind == FILE and "preset" not in m else 2
 
@@ -785,6 +794,17 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             c = m.get("center")
             if c is not None and not (isinstance(c, (list, tuple)) and len(c) == 2 and all(map(_isnum, c))):
                 errors.append(f"[mesh] center = {c!r} : deux nombres attendus [x, y].")
+        elif mesh_type == HOLE:
+            for k, lo in (("n_side", 2), ("n_radial", 1), ("nz", 1), ("n_chamber", 1), ("nz_chamber", 1)):
+                V.num("mesh", m, k, ge=lo, integer=True)
+            for k in ("length", "chamber_length", "first_height", "first_dz"):
+                V.num("mesh", m, k, gt=0)
+            d, dc, c = (V.num("mesh", m, k, gt=0) for k in ("diameter", "chamber_diameter", "core"))
+            if c is not None and c >= 1:
+                errors.append(f"[mesh] core = {c:g} : doit être < 1 (part du rayon).")
+            if dc is not None and dc <= (d or 1.0):
+                errors.append(f"[mesh] chamber_diameter = {dc:g} : doit être plus grand que le trou (diameter = "
+                              f"{d or 1.0:g}).")
         elif mesh_type in _TRI_HYB:
             V.num("mesh", m, "surface_angle", ge=0, le=90)
             for k in ("h_max", "h_surface", "growth"):
@@ -816,8 +836,8 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
         if e is not None:
             if not isinstance(e, dict):
                 errors.append("[mesh.extrude] : table attendue (z0, z1, nz).")
-            elif mesh_type == BOX:
-                errors.append("[mesh.extrude] : sans objet pour un maillage « box » (déjà "
+            elif mesh_type in (BOX, HOLE):
+                errors.append(f"[mesh.extrude] : sans objet pour un maillage « {mesh_type} » (déjà "
                               "en 3D).")
             elif file_dim == 3:
                 errors.append(f"[mesh.extrude] : sans objet, « {m['path']} » est déjà un "
@@ -1126,7 +1146,7 @@ def _size_warning(m: dict, mesh_type: str, base_dir=".") -> str | None:
     """Avertissement pour un maillage très gros, structuré ou lu dans un fichier (nombre de
     cellules exact avant maillage ; pas d'estimation fiable pour les triangles, raffinements
     compris)."""
-    dim3 = mesh_type == BOX or isinstance(m.get("extrude"), dict)
+    dim3 = mesh_type in (BOX, HOLE) or isinstance(m.get("extrude"), dict)
     try:
         if mesh_type == RECT:
             n = int(m["nx"]) * int(m["ny"])
@@ -1138,6 +1158,9 @@ def _size_warning(m: dict, mesh_type: str, base_dir=".") -> str | None:
         elif mesh_type == DISK:
             k = int(m.get("n_side", 12))
             n = k * (k + 4 * int(m.get("n_radial", 12)))
+        elif mesh_type == HOLE:
+            from ..mesh3d.hole import hole_cells
+            n = hole_cells(m)
         elif mesh_type == BLOCKS:
             n = sum(int(b["cells"][0]) * int(b["cells"][1]) for b in m["blocks"])
         elif mesh_type == BOX:

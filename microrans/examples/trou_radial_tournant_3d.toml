@@ -1,0 +1,86 @@
+# Trou radial tournant avec sa chambre d'entrée (3D) : air, 3 000 tr/min, k-ω SST, paroi chauffée.
+# Force centrifuge, Coriolis, flottabilité centrifuge et échauffement par compression.
+# Trou d'axe z (diamètre 10 mm, longueur 100 mm), percé dans une pièce qui tourne autour de l'axe y : l'entrée du
+# trou est à 250 mm de l'axe de rotation, la sortie à 350 mm. Air à 400 K, 20 m/s dans le trou (Re = 7 700).
+# PAS VALIDÉ par une mesure : l'échange de chaleur turbulent en rotation (docs/repere_tournant.md § 3 et 4).
+# microrans run2d trou_radial_tournant_3d
+[mesh]
+type = "hole"                      # trou de z = 0 à z = length, chambre en z < 0 ; hexaèdres
+diameter = 0.01                    # m
+length = 0.1
+chamber_diameter = 0.04
+chamber_length = 0.02
+n_side = 6                         # maillage léger : 18 192 mailles ; plus précis : § 3.17 de la doc
+n_radial = 10
+nz = 36
+n_chamber = 10
+nz_chamber = 16
+first_height = 5.3e-5              # paroi du trou
+first_dz = 4.2e-5                  # face percée et début du trou
+
+[physics]
+nu = 2.6e-5                        # air à 400 K, 1 bar
+model = "sst"                      # correction de rotation d'office
+reference_velocity = 20.0          # vitesse débitante dans le trou
+reference_length = 0.01
+reference_area = 7.854e-5          # section du trou
+
+[rotation]
+rpm = 3000.0
+axis = [0.0, 1.0, 0.0]             # perpendiculaire au trou
+center = [0.0, 0.0, -0.25]         # l'axe passe à 250 mm de l'entrée du trou
+
+[energy]
+Pr = 0.70
+beta = 0.0025                      # 1 / 400 K : flottabilité centrifuge
+T_ref = 400.0
+T0 = 400.0
+delta_T = 30.0
+cp = 1005.0                        # échauffement par compression centrifuge
+
+[initial]
+U = [0.0, 0.0, 1.25]
+
+[boundary.inlet]                   # fond de la chambre ; 1.25 m/s ici = 20 m/s dans le trou (sections : 1/16)
+type = "inlet"
+U = [0.0, 0.0, 1.25]
+T = 400.0
+
+[boundary.chamber]
+type = "symmetry"                  # paroi latérale glissante : sa couche limite n'est pas maillée (effet mesuré : 0.02 %)
+
+[boundary.plate]                   # face percée ; sans T ni q : adiabatique
+type = "wall"
+
+[boundary.hole]
+type = "wall"
+T = 430.0
+
+[boundary.outlet]
+type = "outlet"
+p_mean = 0.0                       # profil de pression libre : Coriolis le rend non uniforme
+
+[turbulence]
+intensity = 0.02
+viscosity_ratio = 5.0
+
+[solver]
+convection_U = "linearUpwind"      # le schéma par défaut (kappa) ne converge pas sur ce maillage (il converge 1.5 fois plus fin)
+relax_p = 0.7                      # 1 par défaut : peut empêcher la convergence quand on raffine
+max_iter = 1500
+tol = 1e-5
+
+[output]
+directory = "results/trou_radial_tournant_3d"
+slice_axis = "y"                   # figures dans le plan y = 0 : axe du trou, et sens x où pousse Coriolis
+slice_value = 0.0
+[[output.lines]]                   # profil en travers du trou, près de la sortie
+name = "travers"
+start = [-0.0049, 0.0, 0.09]
+end = [0.0049, 0.0, 0.09]
+n = 81
+[[output.lines]]
+name = "axe"
+start = [0.0, 0.0, -0.019]
+end = [0.0, 0.0, 0.099]
+n = 119

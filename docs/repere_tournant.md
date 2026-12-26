@@ -5,10 +5,11 @@ un rotor) : le maillage tourne avec la machine, le calcul se fait dans son repè
 3D, vitesse de rotation constante, stationnaire ou en temps.
 
 **Où en est le projet « trou radial tournant »** (26 décembre 2026) : étapes 1 (repère tournant), 2 (canal et
-conduite en rotation) et 3 (thermique et flottabilité centrifuge) sur 5. **Laminaire : validé**, frottement, débit et
+conduite en rotation), 3 (thermique et flottabilité centrifuge) et 4 (maillage du trou, exemple, interface) sur 5. **Laminaire : validé**, frottement, débit et
 température à moins de 0.5 % de références exactes ou indépendantes. **Turbulent : frottement à 3 à 7 % avec SST (§ 3.6),
 références lues seulement dans des extraits ; échange de chaleur turbulent en rotation PAS VALIDÉ (§ 3.14), aucune
-mesure accessible.** Pas encore fait : trou court avec son entrée (étape 4), temps et mémoire (étape 5).
+mesure accessible.** Trou court avec son entrée : maillage et calcul vérifiés en laminaire (§ 3.15 et 3.16), **turbulent pas validé**
+(§ 3.17). Pas encore fait : temps et mémoire (étape 5).
 
 ## 1. Écrire un cas
 
@@ -65,6 +66,45 @@ cp = 1005.0                   # J/(kg K) : échauffement du fluide comprimé par
 - Sans `cp`, l'échauffement Δ(½Ω²r²) / c_p est négligé ; un message donne sa valeur pour de l'air quand elle dépasse 1 K.
 - Un message prévient si β|T − T_ref| dépasse 0.1, ou si la pression centrifuge ferait varier la masse volumique
   de plus de 10 % (les deux sont supposés petits).
+
+**Trou radial avec son entrée** : maillage 3D `type = "hole"`, tout en hexaèdres.
+
+```toml
+[mesh]
+type = "hole"
+diameter = 0.01               # trou d'axe z, de z = 0 (entrée à arête vive) à z = length
+length = 0.1
+chamber_diameter = 0.04       # chambre cylindrique qui l'alimente, en z < 0
+chamber_length = 0.02
+n_side = 6                    # mailles : 4 n_side sur le tour
+n_radial = 10                 # couches autour du carré central du trou
+nz = 36                       # le long du trou
+n_chamber = 10                # couronnes de la chambre
+nz_chamber = 16
+first_height = 5.3e-5         # première maille à la paroi du trou
+first_dz = 4.2e-5             # première maille contre la face percée
+
+[rotation]
+rpm = 3000.0
+axis = [0.0, 1.0, 0.0]        # perpendiculaire au trou
+center = [0.0, 0.0, -0.25]    # l'axe passe à 0.25 m sous l'entrée : le trou va de R = 0.25 à 0.35 m
+```
+
+Frontières : `inlet` (fond de la chambre), `chamber` (sa paroi latérale), `plate` (face percée), `hole` (paroi du trou),
+`outlet`. Vitesse d'entrée = vitesse voulue dans le trou × (diameter / chamber_diameter)². Le résumé donne le débit, les
+pressions, la perte de charge et la température de mélange. Cas prêt à lancer : `microrans run2d trou_radial_tournant_3d`
+(interface : Accueil, groupe « 3D »).
+
+En turbulent, garder les deux réglages de l'exemple :
+- `convection_U = "linearUpwind"` : avec le schéma par défaut (`kappa`), le calcul de l'exemple s'arrête sans avoir convergé
+  (700 itérations avec `relax_p = 0.7`, 1 500 sans). Sur des mailles 1.5 fois plus fines, les deux schémas convergent et
+  donnent la même chaleur à 0.1 % ;
+- `relax_p = 0.7` : avec la valeur par défaut (1), l'algorithme peut tourner en rond quand on raffine. Mesuré sans rotation en
+  axisymétrique, 16 224 mailles : pas de convergence en 1 500 itérations avec 1, 468 itérations avec 0.7, et le même
+  résultat que le solveur couplé. C'est un défaut de l'algorithme, pas une instabilité de l'écoulement.
+
+Non prévu par ce mailleur : trou incliné, congé à l'entrée, plusieurs trous, sortie dans un écoulement transversal. Pour ces formes :
+Gmsh ([`maillage_3d_gmsh.md`](maillage_3d_gmsh.md)).
 
 Refusés, avec un message : axisymétrique (utiliser `swirl`, repère fixe), champ lointain `farfield` (un
 écoulement uniforme n'est pas une solution dans un repère tournant), compressible.
@@ -164,7 +204,7 @@ Crank-Nicolson, RK3 et AB2.
 
 Axe de rotation perpendiculaire à la conduite. Référence : un code spectral écrit à part (Tchebychev × Fourier, Newton,
 dans `conduite_tournante.py`), indépendant de sa propre grille et exact sur Poiseuille (3e-14).
-λ / λ₀ : frottement rapporté à celui de la conduite immobile au même Re ; K_l = (2Ωd²/ν)(U d/ν).
+λ / λ₀ : frottement rapporté à celui de la conduite immobile au même Re ; K_l = (Ωd²/ν)(U d/ν).
 
 | K_l | Re | λ/λ₀ spectral | loi d'Ito et Nanbu | débit, microrans − spectral : 320 / 720 / 1 280 mailles | vitesse secondaire (rms) |
 |---:|---:|---:|---:|---:|---:|
@@ -286,6 +326,67 @@ son entrée et son débit imposé.
 Le sens est le bon (la paroi vers laquelle Coriolis pousse le fluide est mieux refroidie), les valeurs ne sont pas
 vérifiées. L'effet de la flottabilité sur la production de turbulence n'est pas modélisé.
 
+### 3.15 Trou avec son entrée, laminaire, sans rotation
+
+Re = 200, Pr = 0.7, trou de 10 d, chambre de 4 d ; maillage 3D contre le même trou en axisymétrique (2 304, 9 216 et 36 864
+mailles, extrapolé) :
+
+| mailles 3D | perte de pression | température de sortie | chaleur échangée |
+|---:|---:|---:|---:|
+| 21 504 | +0.47 % | −0.05 % | −0.69 % |
+| 72 576 | +0.13 % | −0.02 % | −0.31 % |
+| 172 032 | +0.04 % | −0.01 % | −0.17 % |
+
+### 3.16 Trou avec son entrée, laminaire, en rotation
+
+Re = 100, Pr = 0.7, trou de 20 d, paroi à température imposée. À 15 d de l'entrée, l'écoulement est établi et se compare au code
+spectral du § 3.5. Écarts sur le frottement, le nombre de Nusselt et la vitesse secondaire :
+
+| 2Ωd/U | 24 064 mailles | 81 216 mailles |
+|---:|---|---|
+| 0 | +0.36 %, +0.09 % | +0.16 %, +0.07 % |
+| 0.5 | −0.32 %, −1.10 %, −1.74 % | −0.12 %, −0.43 %, −0.85 % |
+| 1.0 | −0.58 %, −1.36 %, −1.66 % | −0.21 %, −0.49 %, −0.72 % |
+
+Près de l'entrée, en rotation, il n'y a pas de référence.
+
+### 3.17 L'exemple `trou_radial_tournant_3d`, turbulent : PAS VALIDÉ
+
+Air, Re = 7 700, SST, trou de 10 d. **Aucune mesure à quoi le comparer.** Ce qui a été vérifié, c'est le calcul lui-même.
+
+**Sans rotation ni flottabilité**, 3D contre axisymétrique :
+
+| maillage | perte de charge (m²/s²) | température de sortie (K) | chaleur échangée (10⁻³ K·m³/s) |
+|---|---:|---:|---:|
+| axisymétrique, 1 001 | 128.52 | 406.14 | 9.65 |
+| axisymétrique, 4 056 | 128.66 | 406.30 | 9.90 |
+| axisymétrique, 16 224 | 129.01 | 406.41 | 10.08 |
+| axisymétrique, 64 896 | 129.34 | 406.48 | 10.18 |
+| 3D, 18 192 (l'exemple) | 130.13 | 406.14 | 9.53 |
+| 3D, 57 216 | 129.37 | 406.27 | 9.78 |
+
+La perte de charge est juste à 1 % près dès le maillage léger. **La chaleur converge lentement** : elle augmente encore de 1 % entre
+les deux derniers maillages axisymétriques, et l'extrapolation donne 10.3 à 10.4. L'exemple la sous-estime donc d'environ 8 %, le maillage
+1.5 fois plus fin de 5 à 6 %. L'écart vient d'abord de la bulle de décollement (0.25 à 1.5 diamètre après l'entrée) ; sur les maillages fins, il
+vient aussi de l'aval (3 à 10 diamètres), où la chaleur monte de 1 % à chaque doublement alors que y⁺ est déjà sous 0.4 : cause
+non trouvée.
+
+**L'exemple tel quel, en rotation** (2Ωd/U = 0.31), en raffinant toutes les mailles :
+
+| mailles | perte de charge (m²/s²) | sortie (K) | chaleur (10⁻³ K·m³/s) | Nu moyen | côté −x | côté +x |
+|---:|---:|---:|---:|---:|---:|---:|
+| 18 192 (l'exemple) | 228.5 | 409.78 | 9.89 | 28.3 | 37.1 | 15.3 |
+| 57 216 | 227.5 | 409.91 | 10.14 | 29.0 | 37.8 | 16.1 |
+
+(Nu avec T_paroi − T_entrée = 30 K ; côtés : quarts de tour. Coriolis pousse l'écoulement vers −x.) La rotation, flottabilité comprise, augmente la
+perte de charge de 76 % et rend le refroidissement 2.4 fois plus fort d'un côté que de l'autre : **sens plausible, valeurs pas
+vérifiées**.
+
+Bilan de chaleur : paroi + compression centrifuge = chaleur emportée, à 0.03 % près. Une paroi de chambre frottante au lieu de
+glissante change la chaleur de 0.03 % (l'exemple prend la paroi glissante).
+
+Reproduire : `PYTHONPATH=. python tools/validation/trou_tournant.py repos etabli turbulent exemple=1.5` (§ 3.15 à 3.17).
+
 ## 4. Pas validé, ou limites
 
 1. **Échange de chaleur turbulent en rotation** : calculé, pas validé (§ 3.14). **Ne pas dimensionner une pièce avec.**
@@ -295,7 +396,9 @@ vérifiées. L'effet de la flottabilité sur la production de turbulence n'est p
    de rotation viennent d'extraits de moteur de recherche ou de mémoire (articles inaccessibles depuis la machine
    de développement). La forme de D⁴ utilisée dans Spalart-Allmaras, (½(S² + W²))², n'a pas pu être vérifiée.
    **Aucune comparaison directe avec une expérience.**
-3. **Conduite turbulente avec entrée** (trou court) : pas validée ; seul l'écoulement établi l'est.
+3. **Trou court turbulent avec son entrée** : aucune mesure à quoi le comparer (§ 3.17). S'y ajoute l'erreur de maillage : la chaleur
+   échangée est sous-estimée sur le maillage léger de l'exemple. Raffiner d'un facteur 1.5 avant de se servir d'un chiffre.
+   En rotation, même en laminaire, la zone d'entrée n'a pas de référence (§ 3.16).
 4. **Rotation très forte** : SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. SIMPLEC (3D) converge jusqu'à Ω D / U = 20 dans
    un conduit carré laminaire (364 itérations) ; il ralentit quand Ω augmente (cavité 2D à Ω L / U = 100 : pas
    convergée en 1 500 itérations ; le solveur couplé y met 17 à 21). Une aube est vers 0.1 à 0.5. Avec un fluide

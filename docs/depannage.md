@@ -207,7 +207,12 @@ code de sortie vaut 1.
    temps, sauf pour la transition SST-γ et la convection naturelle, où il est un peu plus
    lent. « le solveur couplé a divergé… reprise… avec SIMPLEC » : repli automatique, le
    résultat est celui de SIMPLEC ; si les deux divergent, voir § 2.
-4. Si les résidus stagnent ou oscillent sans baisser, l'écoulement réel est peut-être
+4. En 3D (SIMPLEC, le seul algorithme), avec une turbulence, si les résidus stagnent ou oscillent :
+   essayer `[solver] relax_p = 0.7`, puis `convection_U = "linearUpwind"`. Mesuré sur un trou avec
+   décollement à l'entrée ([`repere_tournant.md`](repere_tournant.md), § 1) : en axisymétrique avec
+   SIMPLEC, pas de convergence en 1 500 itérations avec `relax_p = 1`, 468 avec 0.7 ; en 3D, pas de
+   convergence avec le schéma par défaut, 251 itérations avec `linearUpwind`.
+5. Si les résidus stagnent ou oscillent toujours, l'écoulement réel est peut-être
    instationnaire : essayer `mode = "transient"`. L'inverse n'est pas vrai : un calcul
    stationnaire peut converger alors que l'écoulement réel est instationnaire (§ 4).
 

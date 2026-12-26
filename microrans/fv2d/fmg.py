@@ -42,6 +42,13 @@ def coarsen_config(cfg: dict, level: int) -> dict | None:
             m["n_side"], m["n_radial"] = _half(m.get("n_side", 12), 2), _half(m.get("n_radial", 12), 2)
             if m.get("first_height"):
                 m["first_height"] = 2.0 * m["first_height"]
+        elif kind == "hole":
+            d = float(m.get("diameter", 1.0))
+            m["first_height"] = 2.0 * (m.get("first_height") or d / 50.0)
+            if m.get("first_dz"):
+                m["first_dz"] = 2.0 * m["first_dz"]
+            for k, n in (("n_side", 8), ("n_radial", 12), ("nz", 40), ("n_chamber", 12), ("nz_chamber", 16)):
+                m[k] = _half(m.get(k, n), 2)
         elif kind == "blocks":
             for b in m["blocks"]:
                 b["cells"] = [_half(n) for n in b["cells"]]

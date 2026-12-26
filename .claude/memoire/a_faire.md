@@ -20,7 +20,10 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
       de turbulence : fait le 26 décembre (C64). Reste : SST à 2Ωh/U ≥ 0.9, références à lire à la source.
 - [x] T3 Thermique et flottabilité centrifuge : fait le 26 décembre (C65). Laminaire validé. Reste : échange de
       chaleur turbulent en rotation sans référence lisible (NASA CR-4396) ; champs `cp`, `gravity` de l'interface (avec T4).
-- [ ] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface.
+- [x] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface : fait le 26 décembre
+      (U23). Restes : (a) SST, chaleur en aval +1 % par doublement du maillage à y⁺ < 0.4 (axisymétrique, docs § 3.17) :
+      cause à chercher (ω à la paroi ?) ; (b) `relax_p` = 1 par défaut en SIMPLEC tourne en rond sur maillage fin :
+      essayer 0.7 par défaut en 3D turbulent (banc + exemples 3D) ; (c) `kappa` ne converge pas sur l'exemple.
 - [ ] T5 Mesure du temps et de la mémoire sur ce cas (objectif : tenir sur le PC de l'utilisateur ;
       ses caractéristiques ne sont pas connues).
 

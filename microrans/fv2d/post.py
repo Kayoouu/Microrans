@@ -94,6 +94,9 @@ def plot_case(solver, hist, out: Path, mode, force_patches, qdyn, slice_axis="z"
                    cmap="viridis", mirror=mir)
         plot_field(mesh, f["p"][sel], out / "p.png", title="p (cinématique)" + plane,
                    zoom=zoom, cmap="RdBu_r", mirror=mir)
+        if solver.energy is not None:
+            plot_field(mesh, f["T"][sel], out / "T.png", title="Température T" + plane, zoom=zoom, cmap="inferno",
+                       mirror=mir)
         omz = solver.grad_U(solver.U)                 # composante normale au plan
         i, j = {"x": (2, 1), "y": (0, 2), "z": (1, 0)}[axis]
         omz = (omz[:, i, j] - omz[:, j, i])[sel]

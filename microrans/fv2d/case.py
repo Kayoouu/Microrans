@@ -486,6 +486,9 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
     if solver.far is not None:
         summary["far_field"] = {"circulation": solver.far.circulation,
                                 "flow_rate": solver.far.flow_rate}
+    ports = solver.port_report()
+    if ports:
+        summary["ports"], summary["head_loss"] = ports
     for name, f in solver.forces(force_patches).items():
         summary.setdefault(name, {}).update(
             Cd=float(f["total"] @ ed * kF), Cl=0.0 if axi else float(f["total"] @ el * kF),

@@ -16,7 +16,7 @@ _DONE = {"mode", "model", "n_cells", "axisymmetric", "nu", "reference_velocity",
          "dynamic_pressure", "final_residuals", "time", "steps", "steps_this_run",
          "totals_initial", "totals_final", "viscosity", "porous", "actuator_disks", "scalars",
          "probes", "lines", "animation", "restart", "fmg", "warnings", "dimension",
-         "reference_area", "algorithm", "algorithm_choice", "microrans", "far_field"}
+         "reference_area", "algorithm", "algorithm_choice", "microrans", "far_field", "ports", "head_loss", "rotation"}
 
 
 def quality_text(mesh) -> list[str]:
@@ -145,7 +145,28 @@ def summary_text(s: dict) -> str:
                 "heat_flux", "torque")}
             if extra:
                 out.append(f"  {name} : " + ", ".join(f"{k} = {_g(v)}" for k, v in extra.items()))
+    ports = s.get("ports")
+    if ports:
+        rot = any("p_total_reduced" in d for d in ports.values())
+        heads = [("flow_rate", "débit sortant"), ("p", "p statique"), ("p_total", "p totale")] + (
+            [("p_total_reduced", "p tot. − ½Ω²r²")] if rot else []) + (
+            [("T", "T mélange")] if any("T" in d for d in ports.values()) else [])
+        w0 = max(9, max(map(len, ports)) + 1)
+        out += ["", "Entrées et sorties (pressions divisées par ρ ; p totale et T : moyennes pondérées par le débit"
+                + (" ; vitesses relatives) :" if rot else ") :"),
+                f"  {'frontière':<{w0}} " + " ".join(f"{h:>14}" for _, h in heads)]
+        out += [f"  {n:<{w0}} " + " ".join(f"{_g(d.get(k)):>14}" for k, _ in heads) for n, d in ports.items()]
+        if s.get("head_loss") is not None:
+            out.append(f"  Perte de charge (entrée − sortie de {'p tot. − ½Ω²r²' if rot else 'la pression totale'}) : "
+                       f"{_g(s['head_loss'])} m²/s².")
     other = []
+    r = s.get("rotation")
+    if r:
+        w = [float(k) for k in r["omega"]]
+        n = sum(k * k for k in w) ** 0.5
+        other.append(f"Repère tournant : {_g(n)} rad/s ({_g(n * 30.0 / 3.141592653589793)} tr/min) autour de l'axe de "
+                     f"direction ({', '.join(_g(k / (n or 1.0)) for k in w)}) passant par ("
+                     f"{', '.join(_g(k) for k in r['center'])}).")
     v = s.get("viscosity")
     if isinstance(v, dict):
         other.append(f"Viscosité : {v.get('model')} ; ν de {_g(v.get('nu_min'))} à "

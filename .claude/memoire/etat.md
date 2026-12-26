@@ -14,6 +14,11 @@
 - **T3 fait (C65, 26 décembre)** : flottabilité centrifuge, échauffement par compression (`[energy] cp`). Laminaire validé
   (conduite chauffée tournante : ≤ 0.3 % d'un code spectral). **C65** : repère tournant faux sur triangles (vitesse 5 à 50 %).
   **Pas validé : échange de chaleur turbulent en rotation** (calculé, aucune mesure lisible), trou court avec entrée.
+- **T4 fait (U23, 26 décembre)** : `[mesh] type = "hole"` (trou + chambre, hexaèdres), exemple `trou_radial_tournant_3d`
+  (18 192 mailles, 251 it, 2 min 30), formulaires de l'interface (trou, repère tournant, cp, gravité), table « Entrées et
+  sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
+  **Turbulent pas validé** ; chaleur sous-estimée d'environ 8 % sur le maillage de l'exemple (docs § 3.17).
+  Réglages à garder en 3D turbulent : `convection_U = "linearUpwind"`, `relax_p = 0.7`.
 - Références de T2 : cambridge.org, arxiv.org, kth.se, ansyshelp, altair, openfoam.com refusés par le réseau ;
   seuls des extraits du moteur de recherche sont lisibles (à dire dans la doc).
 - Pause du 24 au 26 décembre, levée par l'utilisateur (« Go »). Les relances programmées restent
@@ -50,11 +55,11 @@
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **44fc3e9** (T2, C64 ; sans la thermique en rotation ni C65) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51972880744 (Windows : artefact 17921253187,
-  Linux : 17921862049 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
+- Exécutables de **6c09e4f** (T3, C65 ; sans le trou ni l'exemple de T4) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/51983000935 (Windows : artefact 17926065666,
+  Linux : 17926280084 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 842 passés, 3 ignorés (`--parties 3`, 26 décembre, C65) ; 12.1 min avec d'autres calculs en même temps.
+- Suite de tests : 850 passés, 3 ignorés (`--parties 2`, 26 décembre, T4) ; 10.9 min avec d'autres calculs en même temps.
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

@@ -931,3 +931,78 @@ def test_compressible_farfield_state_kept(win):
     cb = win.bc_table.cellWidget(row, 1)
     cb.setCurrentIndex(cb.findData("supersonic_outlet"))
     assert "p" not in win.cfg["boundary"]["farfield"]
+
+
+HOLE = {"mesh": {"type": "hole", "diameter": 0.01, "length": 0.05, "n_side": 4, "n_radial": 4, "nz": 10,
+                 "n_chamber": 5, "nz_chamber": 6},
+        "physics": {"nu": 2.6e-5}, "energy": {"Pr": 0.7, "beta": 0.0025, "cp": 1005.0},
+        "rotation": {"rpm": 3000.0, "axis": [0.0, 1.0, 0.0], "center": [0.0, 0.0, -0.25]},
+        "boundary": {"inlet": {"type": "inlet", "U": [0.0, 0.0, 0.1], "frame": "absolute"},
+                     "outlet": {"type": "outlet", "p_mean": 0.0}, "hole": {"type": "wall", "T": 30.0},
+                     "plate": {"type": "wall"}, "chamber": {"type": "wall"}}}
+
+
+def test_rotation_form(win):
+    """Repère tournant dans la page Physique : table du fichier gardée telle quelle, pesanteur nulle par défaut (le
+    formulaire écrivait −9.81, refusé ou ajouté sans rien dire), tr/min ↔ rad/s, cp retiré avec la rotation."""
+    import copy
+
+    import numpy as np
+
+    from microrans.fv2d.validate import check_case
+    win.load_cfg(copy.deepcopy(HOLE))
+    win._store_forms()
+    assert win.cfg["rotation"] == HOLE["rotation"] and win.cfg["energy"]["cp"] == 1005.0
+    assert win.cfg["energy"]["gravity"] == [0.0, 0.0, 0.0]
+    assert check_case(copy.deepcopy(win.cfg)) == []
+    win.rot_unit.setCurrentIndex(win.rot_unit.findData("omega"))      # même rotation, autre unité
+    assert "rpm" not in win.cfg["rotation"]
+    assert np.allclose(win.cfg["rotation"]["omega"], [0.0, 100 * np.pi, 0.0], rtol=1e-9)
+    win.rot_center.set_value((0.0, 0.0, -0.3))
+    win._form_changed()
+    assert win.cfg["rotation"]["center"] == [0.0, 0.0, -0.3]
+    # colonne « repère » du tableau des frontières
+    from microrans.gui.app import BC_FRAME
+    row = {win.bc_table.item(r, 0).text(): r for r in range(win.bc_table.rowCount())}
+    assert not win.bc_table.isColumnHidden(BC_FRAME)
+    assert win.bc_table.item(row["inlet"], BC_FRAME).text() == "fixe"
+    win.bc_table.item(row["chamber"], BC_FRAME).setText("fixe")
+    win.bc_table.item(row["inlet"], BC_FRAME).setText("")
+    assert win.cfg["boundary"]["chamber"]["frame"] == "absolute" and "frame" not in win.cfg["boundary"]["inlet"]
+    win.rot_on.setChecked(False)
+    assert "rotation" not in win.cfg and "cp" not in win.cfg["energy"]
+    assert "frame" not in win.cfg["boundary"]["chamber"] and win.bc_table.isColumnHidden(BC_FRAME)
+    assert check_case(copy.deepcopy(win.cfg)) == []
+    # cas 2D : cocher la case suffit, axe z, pesanteur remise à zéro puis rendue
+    win.load_cfg({"mesh": {"type": "rectangle", "x0": 0, "x1": 1, "y0": 0, "y1": 1, "nx": 4, "ny": 4},
+                  "physics": {"nu": 0.01}, "energy": {"beta": 0.1},
+                  "boundary": {k: {"type": "wall"} for k in ("left", "right", "top", "bottom")}})
+    win.rot_on.setChecked(True)
+    win.rot_speed.set_value(60.0)
+    win._form_changed()
+    assert win.cfg["rotation"] == {"rpm": 60.0, "center": [0.0, 0.0]} and win.cfg["energy"]["gravity"] == [0.0, 0.0]
+    assert not win.rot_axis.isEnabled() and check_case(copy.deepcopy(win.cfg)) == []
+    win.rot_on.setChecked(False)
+    assert win.cfg["energy"]["gravity"] == [0.0, -9.81]
+
+
+def test_hole_form(win):
+    """Maillage « trou rond » : clés, nombre de mailles affiché, conditions proposées dans l'axe z."""
+    import copy
+
+    from microrans.mesh2d.builder import build_mesh
+    win.load_cfg(copy.deepcopy(HOLE))
+    assert win._dim() == 3 and not win.box_hole.isHidden() and win.box_extrude.isHidden()
+    win._form_changed()
+    m = win.cfg["mesh"]
+    assert {k: v for k, v in m.items() if k in HOLE["mesh"]} == HOLE["mesh"]
+    assert "chamber_diameter" not in m and "radius" not in m
+    assert win.hole_note.text() == "<b>1 760 mailles</b>"             # 4·20·16 + 16·5·6
+    win.cfg["boundary"] = {}
+    win._mesh_done(build_mesh(win.cfg))
+    b = win.cfg["boundary"]
+    assert b["inlet"] == {"type": "inlet", "U": [0.0, 0.0, 1.0]} and b["outlet"] == {"type": "outlet", "p_mean": 0.0}
+    assert {b[k]["type"] for k in ("hole", "plate", "chamber")} == {"wall"}
+    win.mesh_type.setCurrentIndex(win.mesh_type.findData("disk"))     # autre maillage : clés du trou retirées
+    assert not {"diameter", "nz", "n_chamber"} & set(win.cfg["mesh"]) and win._dim() == 2
+    win.load_cfg({"mesh": {"type": "rectangle"}, "physics": {"nu": 0.01}})

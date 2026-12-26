@@ -3,6 +3,22 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-26 — T4 : trou radial tournant en 3D ; U23
+
+- `mesh3d/hole.py` : trou d'axe z et sa chambre cylindrique, papillon (carré central + couronnes), arête vive ; frontières inlet,
+  chamber, plate, hole, outlet. Exemple, interface, catalogue, démarrage multigrille.
+- Résumé : débit, pressions, pression totale, température de mélange par entrée / sortie, perte de charge (`port_report`) ; en
+  rotation, sur p_tot − ½Ω²r². Relecture : u_θ du swirl oubliée dans la pression totale (corrigé avant publication) ; profil de
+  la sortie `p_mean` pas rétabli à la reprise (affichage, corrigé).
+- Validation (`tools/validation/trou_tournant.py`) : laminaire sans rotation contre l'axisymétrique, établi en rotation contre le
+  code spectral. Turbulent : contre l'axisymétrique sans rotation seulement ; aucune mesure en rotation.
+- Convergence : première explication fausse (« la bulle oscille ») écrite dans la doc puis corrigée. En axisymétrique, SIMPLEC avec
+  relax_p = 1 ne converge pas sur 16 224 mailles (1 500 it), 468 it avec 0.7, même résultat que le couplé (359 it) : c'est
+  l'algorithme. En 3D sur le maillage de l'exemple, `kappa` ne converge pas même avec 0.7 ; `linearUpwind` : 251 it.
+- Chaleur en axisymétrique : 9.65, 9.90, 10.08, 10.18e-3 (1 001 à 64 896 mailles) : lente. Bulle d'abord, puis aval (+1 % par
+  doublement à y⁺ < 0.4), cause non trouvée.
+- Écarté : `fmg_levels = 1` sur l'exemple (466 it, 346 s contre 298 it, 216 s) ; Numba : −16 % de temps (machine chargée).
+
 ## 2026-12-26 — T3 : thermique et flottabilité centrifuge ; C65
 
 - Force −β(T − T_ref)∇φ, φ = ½|Ω×r|² + g·r, intégrée de maille en maille (`_centrifugal_buoyancy`) ; clé `[energy] cp` :

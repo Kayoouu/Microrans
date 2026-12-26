@@ -20,8 +20,8 @@ Outil de simulation d'écoulements **incompressibles** (laminaires ou turbulents
 - **compressible, 2D plan** : solveur en densité (flux de Roe ou HLLC, ordre 2 limité,
   stationnaire implicite ou Runge-Kutta) pour les chocs, le transsonique et le
   supersonique ; **sans turbulence** (Euler ou laminaire) ;
-- **3D, périmètre réduit** : pavé, extrusion selon z de n'importe quel maillage 2D
-  (hexaèdres et prismes) et maillages importés de Gmsh (tétraèdres, pyramides, prismes,
+- **3D, périmètre réduit** : pavé, trou rond avec sa chambre d'entrée, extrusion selon z de n'importe quel maillage
+  2D (hexaèdres et prismes) et maillages importés de Gmsh (tétraèdres, pyramides, prismes,
   hexaèdres), incompressible laminaire et turbulent
   (mêmes modèles qu'en 2D), stationnaire (SIMPLE/SIMPLEC) et instationnaire (PIMPLE,
   Runge-Kutta), sortie VTK (ParaView) ; figures dans un plan x, y ou z = constante
@@ -121,7 +121,8 @@ microrans verify                                # vérification contre solutions
 microrans schemes -o docs                       # étude précision / coût des schémas en temps
 ```
 
-Sorties d'un calcul 2D : `summary.json` (convergence, Cd, Cl, y⁺, Strouhal, Nusselt),
+Sorties d'un calcul 2D : `summary.json` (convergence, Cd, Cl, y⁺, Strouhal, Nusselt ; écoulement interne : débit, pressions
+et température de mélange à chaque entrée et sortie, perte de charge),
 `history.csv`, `wall_<patch>.csv` (Cp, Cf, y⁺, T, flux ; p, aire, normale et vecteur
 frottement des faces : F = Σ (p n + τ) × aire redonne exactement les efforts du résumé, n
 sortant du fluide, `tau_w` = composante tangentielle de τ), `fields.vtk` (ParaView ; VTK
@@ -150,8 +151,8 @@ amont).
 
 ### Cas 3D
 
-Un cas est en 3D quand son maillage l'est : `[mesh] type = "box"` (pavé d'hexaèdres) ou
-une section `[mesh.extrude]` ajoutée à n'importe quel maillage 2D (rectangle, blocs, O,
+Un cas est en 3D quand son maillage l'est : `[mesh] type = "box"` (pavé d'hexaèdres), `"hole"`
+(trou rond avec sa chambre d'entrée : [`docs/repere_tournant.md`](docs/repere_tournant.md) § 1) ou une section `[mesh.extrude]` ajoutée à n'importe quel maillage 2D (rectangle, blocs, O,
 triangles, hybride, fichier, préréglage). Les vecteurs ont alors 3 composantes et les
 formules peuvent utiliser `z` :
 
@@ -197,6 +198,7 @@ type = "symmetry"
 microrans run2d conduite_carree_3d     # conduite carrée laminaire, solution exacte (8 s)
 microrans run2d canal_turbulent_3d     # canal Re_τ = 395 extrudé, SA (12 s)
 microrans run2d cavite_cubique_re100_3d   # cavité cubique (démonstration, 25 s)
+microrans run2d trou_radial_tournant_3d   # trou radial tournant, chauffé, k-ω SST (2 à 3 min)
 microrans mesh mon_cas_3d.toml         # maillage seul : .vtk (ParaView)
 ```
 
@@ -1373,7 +1375,8 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
 18. **Repère tournant** (`[rotation]`) : laminaire validé, thermique comprise. **L'échange de chaleur
    turbulent en rotation est calculé, pas validé** : ne pas dimensionner un canal de refroidissement
    réel avec. Frottement turbulent : SST (corrigé) est à 3 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres modèles
-   ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Pas de
+   ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Trou court avec son entrée
+   (`trou_radial_tournant_3d`) : vérifié en laminaire, pas validé en turbulent. Pas de
    comparaison directe avec une expérience ; `docs/repere_tournant.md` § 4.
 
 ## 9. Feuille de route

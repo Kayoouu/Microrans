@@ -33,7 +33,9 @@ from ..cli import examples_dir
 from ..fv2d.compressible import COMP_BC_TYPES, CompressibleSettings
 from ..fv2d.solver import BC_TYPES, TIME_SCHEMES
 from ..linalg import SOLVERS
+from ..mesh2d.builder import HOLE_KEYS
 from ..mesh2d.plot import patch_label
+from ..mesh3d.hole import hole_cells
 from ..postprocess import is_probe_key, log_values
 from ..solver import TIME_SCHEMES_1D
 from ..tomlio import dumps, loads, read_text
@@ -70,9 +72,12 @@ BC_COLUMNS = [
     ("scalaires", "Valeurs des scalaires, ex. c=1; age=0"),
     ("u_θ ou Ω=…", "Rotation propre : u_θ en entrée, Ω=… (rad/s) pour une paroi tournante"),
     ("Uz", "Vitesse imposée, composante z (cas 3D ; nombre ou formule en x, y, z)"),
+    ("repère", "Repère tournant : « fixe » si la vitesse de la ligne est donnée dans le repère du laboratoire "
+               "(paroi immobile autour d'une pièce tournante, air au repos à l'entrée) ; vide : vitesse relative"),
 ]
 BC_UZ = 10                       # colonne Uz : affichée après Uy, cas 3D seulement
-BC_USED = {"wall": {2, 3, 5, 6, 8, 9, 10}, "inlet": {2, 3, 5, 7, 8, 9, 10},
+BC_FRAME = 11                    # colonne « repère » : avec [rotation] seulement
+BC_USED = {"wall": {2, 3, 5, 6, 8, 9, 10, 11}, "inlet": {2, 3, 5, 7, 8, 9, 10, 11},
            "pressure_inlet": {4, 5, 8, 9}, "outlet": {4, 8}, "farfield": {2, 3, 4, 5, 8, 10},
            "symmetry": set(), "axis": set()}
 COMP_BC_USED = {"outlet": {4}, "inlet": {4, 5}, "wall": {2, 3, 5}}
@@ -89,7 +94,8 @@ MESH_TYPES = [("rectangle", "Rectangle structuré"), ("ogrid", "Structuré en O 
               ("file", "Importer un fichier (.msh Gmsh 2D ou 3D, .su2)"),
               ("blocks", "Multi-blocs (édition dans l'onglet TOML)"),
               ("box", "Pavé 3D (hexaèdres)"),
-              ("disk", "Section circulaire (conduite, trou)")]
+              ("disk", "Section circulaire (conduite)"),
+              ("hole", "Trou rond avec sa chambre d'entrée (3D)")]
 # faces z = z0 / z = z1 d'une extrusion 3D : (valeur, libellé)
 EXTRUDE_ENDS = [("periodic", "Périodiques (écoulement invariant ou périodique en z)"),
                 ("symmetry", "Symétrie (plans de glissement)"),
@@ -473,6 +479,28 @@ class MainWindow(QMainWindow):
         f.addRow("Nom de la paroi", B.text(("mesh", "name"), "wall"))
         f.addRow(_note("Pour une conduite : cocher l'extrusion 3D plus bas."))
         lay.addWidget(self.box_disk)
+        # trou rond et sa chambre d'alimentation (3D)
+        self.box_hole, f = _form("Trou rond d'axe z et sa chambre d'entrée (3D)")
+        f.addRow("Trou : diamètre / longueur",
+                 self._pair(B.sci(("mesh", "diameter"), 1.0), B.sci(("mesh", "length"), 10.0)))
+        f.addRow("Chambre : diamètre / longueur (vide = 4 et 2 diamètres du trou)",
+                 self._pair(B.sci(("mesh", "chamber_diameter"), None, True, "4 diamètres"),
+                            B.sci(("mesh", "chamber_length"), None, True, "2 diamètres")))
+        f.addRow("Mailles par côté du carré central (tour : 4 fois plus)", B.int(("mesh", "n_side"), 8, 2))
+        f.addRow("Couches autour du carré / couronnes de la chambre",
+                 self._pair(B.int(("mesh", "n_radial"), 12, 1), B.int(("mesh", "n_chamber"), 12, 1)))
+        f.addRow("Mailles selon z : trou / chambre",
+                 self._pair(B.int(("mesh", "nz"), 40, 1), B.int(("mesh", "nz_chamber"), 16, 1)))
+        f.addRow("1re maille : paroi du trou / face percée",
+                 self._pair(B.sci(("mesh", "first_height"), None, True, "diamètre / 50"),
+                            B.sci(("mesh", "first_dz"), None, True, "comme la paroi")))
+        self.hole_note = _note("")
+        f.addRow(self.hole_note)
+        f.addRow(_note("Le trou va de z = 0 (arête vive) à z = longueur, la chambre est en z < 0. Frontières : inlet "
+                       "(entrée de la chambre), chamber (sa paroi), plate (face percée), hole (paroi du trou), "
+                       "outlet. Trou radial tournant : page Physique, axe de rotation perpendiculaire à z (par "
+                       "exemple 0, 1, 0) passant par un point (0, 0, −rayon de l'entrée)."))
+        lay.addWidget(self.box_hole)
         # non structuré / hybride
         self.box_unst, f = _form("Tailles (triangles)")
         f.addRow("Taille max (loin)", B.sci(("mesh", "h_max"), 1.0))
@@ -688,12 +716,16 @@ class MainWindow(QMainWindow):
             ("Gravité (gx, gy[, gz])", B.vec(("energy", "gravity"), (0.0, -9.81),
                                              follow_dim=True)),
             ("Température de référence", B.sci(("energy", "T_ref"), 0.0)),
-            ("ΔT de référence (Nusselt)", B.sci(("energy", "delta_T"), 1.0))]
+            ("ΔT de référence (Nusselt)", B.sci(("energy", "delta_T"), 1.0)),
+            ("Repère tournant : cp, J/(kg K)", B.sci(("energy", "cp"), None, True,
+                                                     "vide : échauffement par compression négligé"))]
+        self.gravity_edit, self.cp_edit = self.energy_fields[3][1], self.energy_fields[6][1]
         for lab, wdg in self.energy_fields:
             f.addRow(lab, wdg)
         f.addRow(_note("Conditions de paroi : colonne T (température imposée) ou q (flux "
                        "entrant) de la page Conditions limites ; sinon adiabatique."))
         lay.addWidget(self.box_energy)
+        lay.addWidget(self._rotation_box())
         box, f = _form("Scalaires transportés (concentration, polluant, âge du fluide…)")
         self.scalar_table = QTableWidget(0, 5)
         self.scalar_table.setHorizontalHeaderLabels(["Nom", "Diffusivité D (m²/s)", "Sc_t",
@@ -1083,9 +1115,9 @@ class MainWindow(QMainWindow):
         self._nu_mode_changed()
         self._show_derived_nu()
         self._mode_changed()
+        self._load_rotation()
         self.energy_on.setChecked("energy" in cfg)
-        for _, wdg in self.energy_fields:
-            wdg.setEnabled("energy" in cfg)
+        self._energy_fields_state()
         self._visc_changed()
         self._turb_model_changed()
         self._fill_scalar_table()
@@ -1150,7 +1182,18 @@ class MainWindow(QMainWindow):
         if self._syncing:
             return
         self._store_forms()
+        self._hole_size()
         self._toml_timer.start()
+
+    def _hole_size(self):
+        """Nombre de mailles du trou, sous le formulaire."""
+        m = self.cfg.get("mesh", {})
+        if m.get("type") == "hole":
+            try:
+                n = f"{hole_cells(m):,}".replace(",", " ")
+            except (TypeError, ValueError):
+                n = "?"
+            self.hole_note.setText(f"<b>{n} mailles</b>")
 
     def _store_forms(self):
         if self._compressible():
@@ -1168,6 +1211,7 @@ class MainWindow(QMainWindow):
         self._fit_vectors_to_dim()
         if not self.energy_on.isChecked():
             self.cfg.pop("energy", None)
+        self._store_rotation()
         ph = self.cfg.setdefault("physics", {})
         v = ph.get("viscosity") or {}
         model = v.get("model", "newtonian")
@@ -1201,13 +1245,14 @@ class MainWindow(QMainWindow):
                            "max_iter", "layers"},
                 "file": {"path", "patch_types", "scale"},
                 "disk": {"radius", "n_side", "n_radial", "first_height", "core", "center", "name"},
+                "hole": set(HOLE_KEYS),
                 "blocks": set()}.get(kind)              # blocs : onglet TOML seulement
         if keep is None:
             return
         managed = {"x0", "x1", "y0", "y1", "nx", "ny", "grading", "names", "n_around",
                    "n_radial", "farfield_radius", "first_height", "h_max", "h_surface", "growth",
                     "surface_angle", "layers", "path", "z0", "z1", "nz", "n_wake", "wake_length",
-                    "scale", "surface_points", "radius", "n_side", "core", "name"}
+                    "scale", "surface_points", "radius", "n_side", "core", "name", *HOLE_KEYS}
         for k in list(m):
             if k in managed and k not in keep:
                 m.pop(k)
@@ -1216,11 +1261,11 @@ class MainWindow(QMainWindow):
                 m["names"].pop(k, None)
         if m.get("scale") == 1.0:                        # valeur par défaut : non écrite
             m.pop("scale")
-        if kind == "box" or (kind == "file" and self._file_dim() == 3):
+        if kind in ("box", "hole") or (kind == "file" and self._file_dim() == 3):
             m.pop("extrude", None)
         if kind not in ("unstructured", "hybrid"):
             self.cfg.pop("domain", None)
-        if kind in ("rectangle", "file", "blocks", "box", "disk"):
+        if kind in ("rectangle", "file", "blocks", "box", "disk", "hole"):
             self.cfg.pop("bodies", None)
 
     def _refresh_toml(self):
@@ -1341,18 +1386,18 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ maillage
     def _mesh_type_changed(self):
         kind = self.mesh_type.currentData()
-        box3d = kind == "box"
+        box3d, hole = kind == "box", kind == "hole"
         self.box_rect.setTitle("Pavé 3D : directions x et y" if box3d else "Rectangle")
         self.box_z.setVisible(box3d)
         self.box_z.setEnabled(box3d)
         file3d = kind == "file" and self._file_dim() == 3
-        self.box_extrude.setVisible(not (box3d or file3d))   # U15 : multi-blocs compris
-        if file3d and self.extrude_on.isChecked():
+        self.box_extrude.setVisible(not (box3d or file3d or hole))   # U15 : multi-blocs compris
+        if (file3d or hole) and self.extrude_on.isChecked():
             self.extrude_on.blockSignals(True)
             self.extrude_on.setChecked(False)
             self.extrude_on.blockSignals(False)
-        self.cut_axis.setVisible(not file3d)
-        if file3d and self.cut_axis.isChecked():
+        self.cut_axis.setVisible(not (file3d or hole))
+        if (file3d or hole) and self.cut_axis.isChecked():
             self.cut_axis.setChecked(False)
         self._file_note(kind)
         self.grading_edit.set_dim(3 if box3d else 2)
@@ -1366,13 +1411,14 @@ class MainWindow(QMainWindow):
                                 else "Maillage en O (un seul corps)")
         self.wake_row.setEnabled(kind == "cgrid")
         self.box_disk.setVisible(kind == "disk")
+        self.box_hole.setVisible(hole)
         self.box_unst.setVisible(kind in ("unstructured", "hybrid"))
         self.box_layers.setVisible(kind == "hybrid")
         self.box_domain.setVisible(kind in ("unstructured", "hybrid"))
         self.box_file.setVisible(kind == "file")
         self.box_bodies.setVisible(kind in ("ogrid", "cgrid", "unstructured", "hybrid"))
         for box, on in [(self.box_rect, kind == "rectangle"), (self.box_ogrid, oc),
-                        (self.box_disk, kind == "disk"),
+                        (self.box_disk, kind == "disk"), (self.box_hole, hole),
                         (self.box_unst, kind in ("unstructured", "hybrid")),
                         (self.box_layers, kind == "hybrid"),
                         (self.box_domain, kind in ("unstructured", "hybrid")),
@@ -1388,13 +1434,14 @@ class MainWindow(QMainWindow):
             self._load_bodies()
         self._body_buttons_state()
         self._dim_changed()
+        self._hole_size()
 
     # ------------------------------------------------------------------ 3D
     def _dim(self) -> int:
         """Dimension du cas lue dans le formulaire du maillage (pavé, extrusion ou fichier
         3D : 3)."""
         kind = self.mesh_type.currentData()
-        if kind == "box" or self.extrude_on.isChecked():
+        if kind in ("box", "hole") or self.extrude_on.isChecked():
             return 3
         if kind != "file":
             return 2
@@ -1467,6 +1514,8 @@ class MainWindow(QMainWindow):
         for _, w, _, kind in self.binder.items:
             if kind == "vec" and getattr(w, "follow_dim", False) and w is not self.grading_edit:
                 w.set_dim(dim)
+        self.rot_center.set_dim(dim)
+        self._rotation_state()
         if hasattr(self, "slice_value"):             # page Résultats construite
             for w in (self.line_start, self.line_end):
                 w.set_dim(dim)
@@ -1530,7 +1579,7 @@ class MainWindow(QMainWindow):
         """[mesh.extrude] depuis le formulaire (faces z : noms back / front par défaut ;
         noms et réglages avancés de l'onglet TOML conservés)."""
         m = self.cfg.setdefault("mesh", {})
-        if m.get("type") == "box":
+        if m.get("type") in ("box", "hole"):
             return
         if not self.extrude_on.isChecked():
             m.pop("extrude", None)
@@ -1975,8 +2024,7 @@ class MainWindow(QMainWindow):
 
     def _energy_toggled(self, on=None):
         on = self.energy_on.isChecked()
-        for _, wdg in self.energy_fields:
-            wdg.setEnabled(on)
+        self._energy_fields_state()
         if self._syncing:
             return
         if on:
@@ -1986,6 +2034,128 @@ class MainWindow(QMainWindow):
             self.cfg.pop("energy", None)
         self._bc_changed()                       # T et q des frontières : écrits ou retirés
         self._toml_timer.start()
+
+    def _energy_fields_state(self):
+        on = self.energy_on.isChecked()
+        for _, wdg in self.energy_fields:
+            wdg.setEnabled(on)
+        self.cp_edit.setEnabled(on and self.rot_on.isChecked())       # sans repère tournant : sans effet
+
+    # ------------------------------------------------------------------ repère tournant
+    def _rotation_box(self):
+        """Page Physique : [rotation] (vitesse en tr/min ou rad/s, axe, centre)."""
+        box, f = _form("Repère tournant (force centrifuge et Coriolis)")
+        self.rot_on = self._check("Calculer dans un repère tournant", False)
+        self.rot_speed = SciEdit(0.0)
+        self.rot_unit = combo([("rpm", "tr/min"), ("omega", "rad/s")])
+        self.rot_axis = Vec2((0.0, 0.0, 1.0))
+        self.rot_center = Vec2((0.0, 0.0))
+        f.addRow(self.rot_on)
+        f.addRow("Vitesse de rotation", self._pair(self.rot_speed, self.rot_unit))
+        f.addRow("Direction de l'axe (x, y, z)", self.rot_axis)
+        f.addRow("Un point de l'axe", self.rot_center)
+        f.addRow(_note("Vitesses relatives au repère tournant (paroi fixe dans ce repère : U = 0) ; p : pression "
+                       "statique. Grandeurs SI si la vitesse est en tr/min. 2D : axe z. Sens : règle de la main "
+                       "droite. Entrée ou paroi fixe dans le repère du laboratoire : colonne « repère » de la page "
+                       "Conditions limites. Flottabilité centrifuge : β dans la thermique ; la pesanteur (0 par "
+                       "défaut ici) doit alors être parallèle à l'axe."))
+        self.rot_on.toggled.connect(self._rotation_toggled)
+        for w in (self.rot_speed, self.rot_axis, self.rot_center):
+            w.valueChanged.connect(self._rotation_changed)
+        self.rot_unit.currentIndexChanged.connect(self._rotation_unit_changed)
+        return box
+
+    def _rotation_state(self):
+        on = self.rot_on.isChecked()
+        for w in (self.rot_speed, self.rot_unit, self.rot_center):
+            w.setEnabled(on)
+        self.rot_axis.setEnabled(on and self._dim() == 3)
+
+    def _load_rotation(self):
+        """[rotation] → formulaire ; sans [energy] gravity dans le cas, la pesanteur vaut 0 en repère tournant."""
+        spec = self.cfg.get("rotation")
+        on = isinstance(spec, dict) and bool(spec)
+        self.rot_on.setChecked(on)
+        self._rot_error = None
+        speed, axis, unit, center = 0.0, (0.0, 0.0, 1.0), "rpm", (0.0, 0.0, 0.0)
+        if on:
+            unit = "omega" if "omega" in spec else "rpm"
+            try:
+                if unit == "rpm":
+                    speed, axis = float(spec["rpm"]), tuple(float(c) for c in spec.get("axis", axis))
+                elif isinstance(spec["omega"], (list, tuple)):
+                    w = np.array([float(c) for c in spec["omega"]])
+                    speed = float(np.linalg.norm(w))
+                    axis = tuple(w / speed) if speed else axis
+                else:
+                    speed = float(spec["omega"])
+                center = tuple(float(c) for c in spec.get("center", center))
+                if len(axis) != 3 or len(center) not in (2, 3):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):      # valeur illisible : gardée, refusée au lancement
+                self._rot_error = dict(spec)
+                speed, axis, center = 0.0, (0.0, 0.0, 1.0), (0.0, 0.0, 0.0)
+        set_combo(self.rot_unit, unit)
+        self.rot_speed.set_value(speed)
+        self.rot_axis.set_value(axis)
+        self.rot_center.set_value(center)
+        self._rot_loaded = self._rotation_values() if on else None
+        self._rotation_state()
+        if on and "gravity" not in (self.cfg.get("energy") or {}):
+            self.gravity_edit.set_value((0.0, 0.0, 0.0))
+
+    def _rotation_values(self):
+        return (self.rot_speed.value(), self.rot_unit.currentData(), tuple(self.rot_axis.value()),
+                tuple(self.rot_center.value()), self._dim())
+
+    def _store_rotation(self):
+        """Formulaire → [rotation] ; inchangé depuis la lecture : table du fichier gardée telle quelle."""
+        if not self.rot_on.isChecked():
+            self.cfg.pop("rotation", None)
+            (self.cfg.get("energy") or {}).pop("cp", None)
+            return
+        val = self._rotation_values()
+        if val == getattr(self, "_rot_loaded", None) and self.cfg.get("rotation"):
+            return
+        speed, unit, axis, center, dim = val
+        speed = float(speed or 0.0)
+        out = {"rpm": speed} if unit == "rpm" else {"omega": speed}
+        if dim == 3:
+            n = float(np.linalg.norm(axis))
+            if unit == "rpm":
+                out["axis"] = [float(c) for c in axis]
+            else:
+                out["omega"] = [speed * float(c) / n if n else 0.0 for c in axis]
+        out["center"] = [float(c) for c in center[:dim]]
+        self.cfg["rotation"], self._rot_loaded = out, val
+
+    def _rotation_changed(self, *_):
+        if not self._syncing:
+            self._form_changed()
+
+    def _rotation_unit_changed(self, *_):
+        """tr/min ↔ rad/s : la valeur affichée est convertie, la rotation reste la même."""
+        if self._syncing:
+            return
+        k = np.pi / 30.0 if self.rot_unit.currentData() == "omega" else 30.0 / np.pi
+        self.rot_speed.set_value(float(f"{(self.rot_speed.value() or 0.0) * k:.10g}"))
+        self._form_changed()
+
+    def _rotation_toggled(self, on):
+        self._rotation_state()
+        self._energy_fields_state()
+        if self._syncing:
+            return
+        g = tuple(self.gravity_edit.value())
+        if on and g[:2] == (0.0, -9.81):             # pesanteur par défaut : 0 en repère tournant
+            self.gravity_edit.set_value((0.0,) * len(g))
+            self._rot_g0 = True
+        elif not on and getattr(self, "_rot_g0", False) and not any(g):
+            self.gravity_edit.set_value((0.0, -9.81, 0.0)[:len(g)])
+            self._rot_g0 = False
+        self._form_changed()
+        self._bc_changed()                           # colonne « repère »
+        self._style_bc_table()
 
     def _turb_model_changed(self, *_):
         """Laminaire : réglages de turbulence sans objet, grisés ; SA : turbulence amont fixe
@@ -2300,6 +2470,8 @@ class MainWindow(QMainWindow):
             return {"type": "wall"}
         if "farfield" in n or "far" in n:
             return {"type": "farfield", "U": [1.0, 0.0]}
+        if self.cfg.get("mesh", {}).get("type") == "hole" and n in ("inlet", "outlet"):
+            return {"type": "inlet", "U": [0.0, 0.0, 1.0]} if n == "inlet" else {"type": "outlet", "p_mean": 0.0}
         if "inlet" in n or "entree" in n or "inflow" in n:
             return {"type": "inlet", "U": [1.0, 0.0]}
         if "outlet" in n or "sortie" in n or "outflow" in n:
@@ -2359,6 +2531,9 @@ class MainWindow(QMainWindow):
             rot = (f"Ω={spec['omega']}" if "omega" in spec
                    else str(spec.get("U_theta", "")))
             self.bc_table.setItem(r, 9, QTableWidgetItem(rot))
+            frame = spec.get("frame", "")
+            self.bc_table.setItem(r, BC_FRAME, QTableWidgetItem(
+                {"absolute": "fixe", "relative": "tournant"}.get(frame, str(frame))))
         for r in range(self.bc_table.rowCount()):
             self.bc_table.cellWidget(r, 1).setMinimumContentsLength(4)
         self._bc_sync = False
@@ -2386,15 +2561,18 @@ class MainWindow(QMainWindow):
         # colonnes masquées (thermique, scalaires ou rotation propre désactivés) : texte gardé
         # dans le tableau, pas écrit dans le cas (il y serait signalé sans effet à chaque calcul)
         energy, scalars = self.cfg.get("energy") is not None, self.cfg.get("scalars")
-        swirl = self.cfg.get("physics", {}).get("swirl")
+        swirl, rotating = self.cfg.get("physics", {}).get("swirl"), bool(self.cfg.get("rotation"))
         for r in range(self.bc_table.rowCount()):
             name = self.bc_table.item(r, 0).text()
             t = self.bc_table.cellWidget(r, 1).currentData()
             # clés sans colonne (profil de débit, flux de scalaires, champ lointain) conservées
             spec = {k: v for k, v in old.get(name, {}).items()
-                    if k in ("profile", "scalar_flux") or (k == "vortex" and t == "farfield")
-                    or (k == "frame" and t in ("wall", "inlet"))}
+                    if k in ("profile", "scalar_flux") or (k == "vortex" and t == "farfield")}
             spec["type"] = t
+            it = self.bc_table.item(r, BC_FRAME)
+            frame = it.text().strip().lower() if it else ""
+            if rotating and frame and t in ("wall", "inlet"):
+                spec["frame"] = {"fixe": "absolute", "tournant": "relative"}.get(frame, frame)
             ux = num(self.bc_table.item(r, 2).text() if self.bc_table.item(r, 2) else "")
             uy = num(self.bc_table.item(r, 3).text() if self.bc_table.item(r, 3) else "")
             uz = (num(self.bc_table.item(r, BC_UZ).text() if self.bc_table.item(r, BC_UZ)
@@ -2449,11 +2627,12 @@ class MainWindow(QMainWindow):
         energy = self.cfg.get("energy") is not None
         types = {self.bc_table.cellWidget(r, 1).currentData()
                  for r in range(self.bc_table.rowCount()) if self.bc_table.cellWidget(r, 1)}
-        hidden = ({6, 7, 8, 9, BC_UZ} if comp else
+        hidden = ({6, 7, 8, 9, BC_UZ, BC_FRAME} if comp else
                   ({5, 6} - ({5, 6} if energy else set()))
                   | (set() if "inlet" in types else {7})
                   | (set() if self.cfg.get("scalars") else {8})
                   | (set() if ph.get("swirl") else {9})
+                  | (set() if self.cfg.get("rotation") else {BC_FRAME})
                   | (set() if self._dim() == 3 else {BC_UZ}))
         for c in range(2, len(BC_COLUMNS)):
             self.bc_table.setColumnHidden(c, c in hidden)
@@ -2462,6 +2641,9 @@ class MainWindow(QMainWindow):
         fm = self.bc_table.fontMetrics()
         width = max((fm.horizontalAdvance(c.currentText()) for c in cbs if c), default=80)
         self.bc_table.horizontalHeader().resizeSection(1, width + 40)
+        long = [self.bc_table.item(r, 4).text() for r in range(self.bc_table.rowCount()) if self.bc_table.item(r, 4)]
+        self.bc_table.horizontalHeader().resizeSection(        # « moyenne=0 » : lisible en entier
+            4, max([58] + [min(fm.horizontalAdvance(t), 120) + 12 for t in long]))
         used = COMP_BC_USED if comp else BC_USED
         self._bc_sync = True
         grey = QColor("#e9e8e4")
