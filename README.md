@@ -837,8 +837,8 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Sphère Re = 20 (4 096 cellules, 1 s) | C_d | 2.715 | 2.735 (corrélation de Clift et al. 1978) |
 | Sphère Re = 100 (1 024 / 4 096 / 16 384 / 36 864 cellules) | C_d | 1.0877 / 1.0882 / 1.0883 / 1.0883 (avant C55 : 1.0913 / 1.0889 / 1.0884 / 1.0884) | 1.085 (Fornberg 1988) |
 | Tuyau chauffé à flux uniforme, laminaire | Nu établi (N_r = 12 / 24 / 48) | 4.375 / 4.367 / 4.365 (avant C55 : 4.386 / 4.370 / 4.366) | 48/11 = 4.364 |
-| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +1.5 / −0.4 / −3.3 % | loi de Prandtl (±2-3 % sur les mesures) |
-| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / −0.7 / −3.4 / −2.2 % | idem |
+| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +1.8 / −0.1 / −3.3 % ; mailles 4 fois plus fines : SA +2.3, SST +4.4, k-ω +2.4 % : **l'accord de SST et k-ω tient en partie à une erreur de maillage** (§ 8, point 19) | loi de Prandtl (±2-3 % sur les mesures) |
+| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / −0.7 / −3.4 / −2.2 % (maillage non vérifié : même remarque pour SST et k-ω) | idem |
 
 ### 2D, scalaires transportés et fluides non newtoniens
 
@@ -1376,8 +1376,23 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    turbulent en rotation est calculé, pas validé** : ne pas dimensionner un canal de refroidissement
    réel avec. Frottement turbulent : SST (corrigé) est à 3 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres modèles
    ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Trou court avec son entrée
-   (`trou_radial_tournant_3d`) : vérifié en laminaire, pas validé en turbulent. Pas de
+   (`trou_radial_tournant_3d`) : vérifié en laminaire, pas validé en turbulent ; temps et mémoire : § 5 du même document. Pas de
    comparaison directe avec une expérience ; `docs/repere_tournant.md` § 4.
+19. **k-ω et SST : frottement et chaleur trop faibles si la première maille est trop haute, même à y⁺ ≈ 1.** L'erreur est
+   d'ordre 1 : ω varie comme 1/y² près de la paroi, et la valeur imposée à la paroi (recette de Menter, 60ν/(β₁y²)) laisse ω trop
+   grand. Tuyau établi SST, Re_τ = 265, Pr = 0.7, écart à la limite des maillages fins (y⁺ au centre de la première maille) :
+
+   | y⁺ | débit, à perte de charge donnée | frottement λ | Nusselt |
+   |---:|---:|---:|---:|
+   | 1.4 | +7.2 % | −13 % | −6.3 % |
+   | 0.7 | +4.7 % | −9 % | −4.1 % |
+   | 0.35 | +2.6 % | −5 % | −2.3 % |
+   | 0.17 | +1.3 % | −3 % | −1.2 % |
+
+   Une correction d'ordre 2 a été essayée (débit à −0.7 % à y⁺ = 0.35), mais elle fait moins bien que la recette actuelle sur
+   les maillages grossiers (y⁺ = 3 : −16 % au lieu de +3.5 %) : pas intégrée. Viser y⁺ ≈ 0.2 à 0.3 avec SST ou k-ω. SA n'est pas
+   touché (λ change de 0.2 % quand on divise les mailles par 4). La plaque plane et les profils en SST ou k-ω n'ont pas été
+   revérifiés sous cet angle.
 
 ## 9. Feuille de route
 
@@ -1385,7 +1400,7 @@ Validation NASA TMR (profils, plaque plane ; site inaccessible depuis l'environn
 développement) ; exemples NACA en maillage en C et domaine plus grand (§ 8, points 6 et 6b) ;
 parallélisme multi-cœur (Numba) ou CuPy validé sur carte ; transition avec gradient de
 pression et décollement laminaire (T3C, profils à bas Reynolds), rugosité, crossflow ;
-corrections de courbure et de rotation, k-ε haut-Reynolds ;
+échange de chaleur turbulent en rotation (à valider sur des mesures), k-ε haut-Reynolds ;
 viscoélasticité ; compressible turbulent (RANS) et axisymétrique ; solveur
 couplé : énergie et turbulence dans le système couplé, préconditionneur multigrille par blocs
 pour les grands maillages. 3D : mailleur général (tétraèdres,

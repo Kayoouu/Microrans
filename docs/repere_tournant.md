@@ -5,11 +5,12 @@ un rotor) : le maillage tourne avec la machine, le calcul se fait dans son repè
 3D, vitesse de rotation constante, stationnaire ou en temps.
 
 **Où en est le projet « trou radial tournant »** (26 décembre 2026) : étapes 1 (repère tournant), 2 (canal et
-conduite en rotation), 3 (thermique et flottabilité centrifuge) et 4 (maillage du trou, exemple, interface) sur 5. **Laminaire : validé**, frottement, débit et
+conduite en rotation), 3 (thermique et flottabilité centrifuge), 4 (maillage du trou, exemple, interface) et 5 (temps et
+mémoire, § 5) faites. **Laminaire : validé**, frottement, débit et
 température à moins de 0.5 % de références exactes ou indépendantes. **Turbulent : frottement à 3 à 7 % avec SST (§ 3.6),
 références lues seulement dans des extraits ; échange de chaleur turbulent en rotation PAS VALIDÉ (§ 3.14), aucune
 mesure accessible.** Trou court avec son entrée : maillage et calcul vérifiés en laminaire (§ 3.15 et 3.16), **turbulent pas validé**
-(§ 3.17). Pas encore fait : temps et mémoire (étape 5).
+(§ 3.17).
 
 ## 1. Écrire un cas
 
@@ -368,8 +369,8 @@ Air, Re = 7 700, SST, trou de 10 d. **Aucune mesure à quoi le comparer.** Ce qu
 La perte de charge est juste à 1 % près dès le maillage léger. **La chaleur converge lentement** : elle augmente encore de 1 % entre
 les deux derniers maillages axisymétriques, et l'extrapolation donne 10.3 à 10.4. L'exemple la sous-estime donc d'environ 8 %, le maillage
 1.5 fois plus fin de 5 à 6 %. L'écart vient d'abord de la bulle de décollement (0.25 à 1.5 diamètre après l'entrée) ; sur les maillages fins, il
-vient aussi de l'aval (3 à 10 diamètres), où la chaleur monte de 1 % à chaque doublement alors que y⁺ est déjà sous 0.4 : cause
-non trouvée.
+vient aussi de l'aval (3 à 10 diamètres), où la chaleur monte de 1 % à chaque doublement alors que y⁺ est déjà sous 0.4 : c'est l'erreur
+d'ordre 1 de k-ω SST à la paroi (README, § 8, point 19).
 
 **L'exemple tel quel, en rotation** (2Ωd/U = 0.31), en raffinant toutes les mailles :
 
@@ -409,3 +410,31 @@ Reproduire : `PYTHONPATH=. python tools/validation/trou_tournant.py repos etabli
    mailles de paroi avec lois de paroi (non validé avec elles).
 7. **Triangles extrudés** : 1.1 à 2.0 fois moins précis que dans le repère fixe (§ 3.4) ; préférer des hexaèdres.
 8. **Vitesse de rotation constante** ; pas d'interface entre une zone fixe et une zone tournante.
+9. **Convergence sur maillage fin** : l'exemple converge à 18 192 et 57 216 mailles avec `relax_p = 0.7`, **pas à 145 536** : les résidus
+   oscillent (pression entre 6e-4 et 1e-3 après 780 itérations, période de 26 itérations environ).
+
+## 5. Temps et mémoire
+
+L'exemple `trou_radial_tournant_3d` tel quel, puis avec des mailles f fois plus fines dans les trois directions. Mesuré le 26 décembre 2026,
+une seule fois, sur une machine virtuelle (4 cœurs Xeon à 2.1 GHz, 15 Go), rien d'autre ne tournant ; d'un jour à l'autre, la même machine
+varie jusqu'à 1.7 fois.
+
+| f | mailles | s par itération | itérations | durée totale | mémoire (pic) | fichiers écrits |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 (l'exemple) | 18 192 | 0.59 | 251 | **2 min 32** | 0.28 Go | 6 Mo |
+| 1.5 | 57 216 | 2.10 | 376 | **13 min 18** | 0.57 Go | 17 Mo |
+| 2 | 145 536 | 6.3 | pas convergé (§ 4, point 9) | – | 0.97 Go | 42 Mo |
+| 3 | 491 184 | 22.7 | non essayé | – | 2.9 Go | 139 Mo |
+
+(f = 2 et 3 : temps mesuré sur 20 itérations. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
+
+- **La mémoire n'est pas la limite, le temps l'est** : 3 Go suffisent pour 500 000 mailles, mais une itération y prend 23 s.
+- **Sur votre PC** : pas mesuré. Lancer l'exemple tel quel et diviser sa durée par 152 s donne le rapport de vitesse ; l'appliquer aux
+  autres lignes.
+- **Un calcul n'occupe qu'un cœur.** Un processeur à plus de cœurs ne l'accélère pas ; il permet de lancer plusieurs cas à la fois
+  (trois calculs f = 2 ensemble sur ces 4 cœurs : 5 à 6 s par itération chacun, pas plus lent que seul).
+- **Numba** (`pip install numba`, puis `[solver] numba = true`) : 2 min au lieu de 2 min 32 sur l'exemple (−22 %), même nombre
+  d'itérations. Absent des exécutables.
+- Carte graphique : non essayée sur ce cas.
+
+Reproduire : `PYTHONPATH=. python tools/validation/cout_trou_tournant.py --facteurs 1,1.5,2,3 --complet 1,1.5`, puis avec `--numba`.

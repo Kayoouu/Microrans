@@ -3,6 +3,18 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-26 — T5 : temps et mémoire du trou radial tournant ; C66 trouvé (ouvert)
+
+- `tools/validation/cout_trou_tournant.py`, machine libre, une mesure : 18 192 mailles 152 s (0.59 s/it, 0.28 Go) ; 57 216 : 798 s
+  (2.10 s/it, 0.57 Go) ; 145 536 : 6.3 s/it, 0.97 Go ; 491 184 : 22.7 s/it, 2.86 Go. Numba : 120 s au lieu de 152 (même it).
+  Trois calculs à 145 536 mailles ensemble : 5 à 6 s/it chacun.
+- **×2 (145 536) ne converge pas avec relax_p = 0.7** : cycle de 26 it, p entre 6e-4 et 1e-3 vers 740 à 780 it. Vu seulement après une
+  heure, le calcul étant muet : arrêté. Règle : un calcul long écrit toujours son historique.
+- **C66** : la cause des +1 % de chaleur par doublement (T4) est ω à la paroi (60ν/(β₁y₁²), Menter) : ω calculé décalé de 1.2 y₁, erreur
+  d'ordre 1 sur frottement et chaleur en k-ω et SST. Tableau : README § 8 point 19. L'accord publié du tuyau (SST +1.8 %, k-ω −0.1 %)
+  venait en partie de là (+4.4 et +2.4 % sur mailles 4 fois plus fines). Prototype ajusté d'ordre 2 : meilleur sous y⁺ ≈ 1, bien pire
+  au-dessus de 3 : pas intégré (`c66_prototype.patch`, détail dans `a_faire.md`).
+
 ## 2026-12-26 — T4 : trou radial tournant en 3D ; U23
 
 - `mesh3d/hole.py` : trou d'axe z et sa chambre cylindrique, papillon (carré central + couronnes), arête vive ; frontières inlet,
@@ -16,7 +28,7 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
   relax_p = 1 ne converge pas sur 16 224 mailles (1 500 it), 468 it avec 0.7, même résultat que le couplé (359 it) : c'est
   l'algorithme. En 3D sur le maillage de l'exemple, `kappa` ne converge pas même avec 0.7 ; `linearUpwind` : 251 it.
 - Chaleur en axisymétrique : 9.65, 9.90, 10.08, 10.18e-3 (1 001 à 64 896 mailles) : lente. Bulle d'abord, puis aval (+1 % par
-  doublement à y⁺ < 0.4), cause non trouvée.
+  doublement à y⁺ < 0.4), cause trouvée ensuite : C66.
 - Écarté : `fmg_levels = 1` sur l'exemple (466 it, 346 s contre 298 it, 216 s) ; Numba : −16 % de temps (machine chargée).
 
 ## 2026-12-26 — T3 : thermique et flottabilité centrifuge ; C65

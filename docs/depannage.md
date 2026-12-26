@@ -249,7 +249,7 @@ converger (efforts dans `history.csv`) ; c'est un cycle limite, pas une solution
 ### y⁺ trop grand pour le traitement de paroi
 
 Avec un modèle de turbulence et `wall_treatment = "resolved"` (défaut), la première maille
-doit être à y⁺ ≲ 1. Mesuré sur la plaque plane SST (exemple `plaque_plane_loi_de_paroi`,
+doit être à y⁺ ≲ 1 (k-ω et SST : 0.2 à 0.3 pour un frottement juste à 5 % ; README, § 8, point 19). Mesuré sur la plaque plane SST (exemple `plaque_plane_loi_de_paroi`,
 première maille à y⁺ ≈ 50) :
 
 | Traitement de paroi | Cd (frottement) |

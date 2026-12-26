@@ -19,6 +19,10 @@
   sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
   **Turbulent pas validé** ; chaleur sous-estimée d'environ 8 % sur le maillage de l'exemple (docs § 3.17).
   Réglages à garder en 3D turbulent : `convection_U = "linearUpwind"`, `relax_p = 0.7`.
+- **T5 fait (26 décembre)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, **ne converge pas** ;
+  ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites.
+- **C66 (ouvert)** : k-ω et SST, frottement et chaleur trop faibles, d'ordre 1 en hauteur de première maille (y⁺ 1.4 : Nu −6 %,
+  λ −13 %). README § 8 point 19, `a_faire.md`, `c66_prototype.patch`.
 - Références de T2 : cambridge.org, arxiv.org, kth.se, ansyshelp, altair, openfoam.com refusés par le réseau ;
   seuls des extraits du moteur de recherche sont lisibles (à dire dans la doc).
 - Pause du 24 au 26 décembre, levée par l'utilisateur (« Go »). Les relances programmées restent
@@ -55,9 +59,9 @@
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **6c09e4f** (T3, C65 ; sans le trou ni l'exemple de T4) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/51983000935 (Windows : artefact 17926065666,
-  Linux : 17926280084 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
+- Exécutables de **9b34e42** (T4, U23 : trou et exemple compris) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/52002720443 (Windows : artefact 17933358387,
+  Linux : 17933885535 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
 - Suite de tests : 850 passés, 3 ignorés (`--parties 2`, 26 décembre, T4) ; 10.9 min avec d'autres calculs en même temps.
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D

@@ -21,11 +21,26 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
 - [x] T3 Thermique et flottabilité centrifuge : fait le 26 décembre (C65). Laminaire validé. Reste : échange de
       chaleur turbulent en rotation sans référence lisible (NASA CR-4396) ; champs `cp`, `gravity` de l'interface (avec T4).
 - [x] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface : fait le 26 décembre
-      (U23). Restes : (a) SST, chaleur en aval +1 % par doublement du maillage à y⁺ < 0.4 (axisymétrique, docs § 3.17) :
-      cause à chercher (ω à la paroi ?) ; (b) `relax_p` = 1 par défaut en SIMPLEC tourne en rond sur maillage fin :
+      (U23). Restes : (a) SST, chaleur en aval +1 % par doublement du maillage à y⁺ < 0.4 : cause trouvée, C66
+      ci-dessous ; (b) `relax_p` = 1 par défaut en SIMPLEC tourne en rond sur maillage fin :
       essayer 0.7 par défaut en 3D turbulent (banc + exemples 3D) ; (c) `kappa` ne converge pas sur l'exemple.
-- [ ] T5 Mesure du temps et de la mémoire sur ce cas (objectif : tenir sur le PC de l'utilisateur ;
-      ses caractéristiques ne sont pas connues).
+- [ ] **C66 (à faire juste après T5)** : k-ω / SST, ω à la paroi d'ordre 1 : à y⁺ = 1.4 (centre), Nu −6 %, λ −13 % ; à 0.35,
+      −2.3 % et −5 % (tuyau établi, README § 8 point 19). Prototype d'ordre 2 mesuré (mêmes limites, U_b 14.97, Nu 30.37 ;
+      débit −0.7 % à y⁺ 0.35 ; à y⁺ 1.4 : −9 % sur 13 mailles dans le rayon (actuel : +7 %), −4 % sur 40 ; **à y⁺ 3 à 8 : −12 à −22 %,
+      l'actuel ±5 %** : le facteur suppose ω ∝ 1/y² partout, faux dès y⁺ ≈ 10). Code : `c66_prototype.patch` (même dossier,
+      `git apply`). Piste : exposant local m = ln(ω_N/ω_P)/ln(y_N/y_P) au lieu de −2, et k ajusté aussi (k ∝ y^3.23 près de la
+      paroi : k 1.2 à 1.9 fois trop grand vers y⁺ 7 à 9). Piste sœur, mesurée : ν_t interpolée aux faces en log-log, SA à y⁺ = 3 passe
+      de −4.9 % à −0.7 %, à y⁺ = 5 de −16 % à −5.9 % (tuyau). Principe : coefficients qui
+      rendent ω = 6ν/(β₁y²) solution exacte du schéma. Face entre P et N (distances y_P, y_N, face y_f) : diffusion ×
+      (2/y_f³) / [(1/y_P² − 1/y_N²)/|y_P − y_N|] ; puits βω² × y_P⁴ (1/y_a³ − 1/y_b³) / (3(y_b − y_a)), y_a et y_b bords de la
+      maille ; première maille : ω = 6ν/(β₁y_P²) imposé. À vérifier : triangles, 3D, coins, SST-γ, lois de paroi, 1D.
+      Refaire tous les tableaux SST / k-ω du README (tuyau, plaque, profils, canal tournant) : l'accord du tuyau
+      (+1.8 %, −0.1 %) devient +4 à +5 % et +2 à +3 % sur maillage fin.
+- [x] T5 Mesure du temps et de la mémoire sur ce cas : fait le 26 décembre (docs § 5). 152 s et 0.28 Go pour l'exemple. Reste :
+      ×2 (145 536 mailles) ne converge pas avec `relax_p = 0.7` (essais en cours : relax_p 0.4, relax_U 0.7 et 0.8) ; PC de
+      l'utilisateur pas mesuré.
+- [ ] **T6 (débloqué si l'utilisateur autorise ntrs.nasa.gov et arxiv.org)** : lire NASA CR-4396 (Wagner, Johnson, Hajek : chaleur
+      turbulente en rotation) et la DNS de Brethouwer, comparer §§ 3.6 et 3.14 aux vrais chiffres.
 
 Une étape validée (référence exacte ou publiée, écart mesuré) avant de commencer la suivante ; à chaque
 étape, dire ce qui est validé et ce qui ne l'est pas. Le reste de la liste (S10…) attend.
