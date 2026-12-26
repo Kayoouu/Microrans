@@ -277,6 +277,7 @@ class ImplicitStepper:
         st = s.settings
         self.roe = str(getattr(st, "implicit_jacobian", "roe")).lower() == "roe"
         self.method = str(getattr(st, "linear_solver", "gmres")).lower()
+        self.stuck = 0                           # pas de suite avec des mailles bloquées
         if self.method not in ("gmres", "sgs"):
             raise ValueError(f"linear_solver = '{self.method}' : gmres | sgs.")
 
@@ -422,8 +423,16 @@ class ImplicitStepper:
                 break
             alpha[bad] *= 0.25
         else:
-            raise FloatingPointError("Pas implicite : état non physique malgré la "
-                                     "sous-relaxation (réduire cfl / cfl_max).")
+            # ces mailles gardent leur état ; le CFL baisse (retour False). Échec si cela dure
+            self.stuck += 1
+            if self.stuck > 50:
+                raise FloatingPointError("Pas implicite : état non physique malgré la "
+                                         "sous-relaxation (réduire cfl / cfl_max ; flux = \"hllc\").")
+            alpha[bad] = 0.0
+            s.Q = Q + alpha * dQ
+            self.limited = float(np.mean(alpha < 1.0))
+            return False
+        self.stuck = 0
         s.Q = Qn
         self.limited = float(np.mean(alpha < 1.0))
         return self.limited < 0.05

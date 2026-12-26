@@ -442,6 +442,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `linear_sweeps` | implicite : balayages SGS |  | 2 | compressible seulement |
 | `linear_tol` | gmres : tolérance |  | 0.05 | compressible seulement |
 | `log_every` | affichage tous les N itérations / pas (défaut 100) |  | 100 |  |
+| `low_mach` | true (défaut) : dissipation du flux réduite par le Mach local, précis quand M → 0 ; false : flux de Roe ou HLLC d'origine |  | true | compressible seulement |
 | `max_co` | Courant visé si adjust_dt (défaut 1) | 1 |  | incompressible seulement |
 | `max_dt` | pas de temps maximal si adjust_dt | aucun |  | incompressible seulement |
 | `max_iter` | itérations maximales (stationnaire) | 3000 | 5000 |  |
@@ -463,6 +464,7 @@ Contenu libre, sous la forme `nom = valeur`.
 | `relax_turb` | sous-relaxation de la turbulence (défaut 0.8) | 0.8 |  | incompressible seulement |
 | `relax_turb_cfl` | stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C) | 20 |  | incompressible seulement |
 | `rhie_chow` | facteur de la dissipation de Rhie-Chow (couplage pression-vitesse), > 0 et ≤ 1 ; auto (défaut) : 0.25 dans les quadrangles et hexaèdres, 1 ailleurs | `auto` |  | incompressible seulement |
+| `shock_fix` | true (défaut) : flux HLL près des chocs forts (pression plus que triplée entre une maille et ses voisines), contre l'instabilité des chocs alignés avec le maillage ; false : sans |  | true | compressible seulement |
 | `solver_U` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |
 | `solver_p` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |
 | `solver_turb` | auto \| direct \| amg \| bicgstab \| pyamg | `auto` |  | incompressible seulement |

@@ -762,12 +762,18 @@ Trois réglages ont été corrigés après mesure (NACA 0012, M = 0.8, 12 288 ce
   dépassement juste avant le choc. Effet sur C_l : 0.15 % au plus.
 
 **L'« écart de 4.5 % » au C_l publié venait du maillage en O** (C36, corrigé le 23 décembre
-2026) : C_l passe de 0.3333 à **0.3527** et C_d de 0.02178 à 0.02273 (384 × 128, champ lointain C59 compris ; en C : 0.3548 et 0.02282), contre
-0.3529 et 0.02275 pour la référence de l'atelier High-Order CFD (lue dans un extrait de
+2026) : C_l passait de 0.3333 à 0.3527 et C_d de 0.02178 à 0.02273 (384 × 128, champ lointain C59 compris) ;
+**0.3522 et 0.02266 depuis C62**, contre 0.3529 et 0.02275 pour la référence de l'atelier High-Order CFD (lue dans un extrait de
 recherche). Les explications données ici auparavant (profil de la référence à bord de fuite
 ouvert, seuil du limiteur) étaient **fausses** : `docs/compressible.md` § 3.5.
 `[[bodies]] trailing_edge = "closed" | "open" | "sharp"` choisit la définition du bord de
 fuite du NACA (effet sur C_l en transsonique : 1.3 %).
+
+**Faibles Mach, sillages et corps épais (C62, 26 décembre 2026).** Jusque-là, les efforts étaient faux
+à faible Mach sans aucun message (profil à Re = 1 000 et M = 0.05 : C_l +26 % ; +2 % maintenant), un champ
+lointain à 20 diamètres freinait le sillage (C_d d'un cylindre +3.6 %, 0.8 % maintenant) et un corps épais à M ≥ 2
+s'arrêtait dès les premières itérations (`docs/compressible.md` § 3.7 à 3.9). Pour M < 0.3, le solveur
+incompressible reste plus précis et 5 à 35 fois plus rapide en itérations.
 
 ---
 
@@ -805,12 +811,14 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 
 | Cas | Grandeur | microrans | Référence |
 |-----|----------|-----------|-----------|
-| Tube à choc de Sod, 400 mailles | positions choc / contact / milieu de détente | 0.8508 / 0.6861 / 0.3753 | 0.8504 / 0.6855 / 0.3747 (solution exacte) |
+| Tube à choc de Sod, 400 mailles | positions choc / contact / milieu de détente | 0.8507 / 0.6861 / 0.3751 | 0.8504 / 0.6855 / 0.3747 (solution exacte) |
 | Rampe M = 2, θ = 10°, 21 600 cellules | angle de choc β ; p2/p1 | 39.30° ; 1.707 | 39.31° ; 1.7066 (choc oblique) |
-| Plaque plane laminaire M = 0.2, Re = 1e5 | C_f moyen sur 0.1 < x < 0.95 ; C_d | écart 0.8 % ; 0.004231 | Blasius ; 0.00420 |
+| Plaque plane laminaire M = 0.2, Re = 1e5 | C_f moyen sur 0.1 < x < 0.95 ; C_d | écart 0.4 % ; 0.004211 | Blasius ; 0.00420 |
 | Couette avec dissipation visqueuse | u ; T ; τ_w, q_w | 1e-8 ; 0.2 % de ΔT ; 3e-8 | solution exacte |
-| NACA 0012 Euler, M = 0.5, α = 1.25° | C_l ; C_d parasite (96×32 → 192×64) | 0.1749 → 0.1777 ; 0.0012 → 0.0002 | C_d = 0 (Euler subsonique) |
-| NACA 0012 Euler, M = 0.8, α = 1.25° (bord de fuite fermé) | C_l ; C_d (384×128) | 0.3527 ; 0.02273 (avant C36 : 0.3333 ; 0.02178) | 0.3529 ; 0.02275 (atelier High-Order CFD, valeurs lues dans un extrait, voir `docs/compressible.md` § 3.5) |
+| NACA 0012 Euler, M = 0.5, α = 1.25° | C_l ; C_d parasite (96×32 → 192×64) | 0.1753 → 0.1778 ; 0.0007 → 0.0001 | C_d = 0 (Euler subsonique) |
+| NACA 0012, Re = 1 000, 4°, 96 mailles | C_l à M = 0.05, 0.1, 0.3 | 0.2242 ; 0.2238 ; 0.2217 (avant C62 : 0.2775 ; 0.2642 ; 0.2425) | 0.2196 (solveur incompressible, même maillage) |
+| Cylindre Euler, M = 2, 3, 6 | pression d'arrêt / p∞ | 5.617 ; 12.133 ; 45.996 | 5.640 ; 12.061 ; 46.815 (Rayleigh, exact) |
+| NACA 0012 Euler, M = 0.8, α = 1.25° (bord de fuite fermé) | C_l ; C_d (384×128) | 0.3522 ; 0.02266 (avant C36 : 0.3333 ; 0.02178) | 0.3529 ; 0.02275 (atelier High-Order CFD, valeurs lues dans un extrait, voir `docs/compressible.md` § 3.5) |
 
 ### 2D axisymétrique
 
@@ -1035,9 +1043,9 @@ Utile pour les écoulements laminaires ou à recirculation ; quasi inutile pour 
 limites turbulentes, dont la convergence est dominée par les équations de turbulence.
 
 **Compressible** (implicite) : ~8-9 µs par itération et par cellule ; NACA 0012
-transsonique convergé (résidus < 1e-8) en 50 s pour 12 288 cellules (452 itérations), 6 min
-50 s pour 49 152 cellules (868 itérations), avec `venkat_k = 0.3` (avant : 1 min 50 s et
-~13 min avec 0.05, deux fois plus d'itérations). Détails : `docs/compressible.md` § 4.
+transsonique convergé (résidus < 1e-8) en 41 s pour 12 288 cellules (451 itérations), 9 min
+pour 49 152 cellules (955 itérations, trois calculs à la fois sur 4 cœurs), avec `venkat_k = 0.3`
+(26 décembre 2026, C62). Détails : `docs/compressible.md` § 4.
 
 **Balayages et polaires en parallèle** (`--jobs N`, `[sweep] jobs`, interface « Calculs en
 parallèle ») : un point par processus (4 cœurs, détails `docs/multicoeur.md`).
@@ -1150,7 +1158,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      aucun cas mesuré.
 4. **Physique** :
    - **Compressible sans turbulence** (Euler ou laminaire, 2D plan, CPU) ; NACA 0012
-     transsonique : C_l à −0.15 % et C_d à −0.4 % d'une référence publiée (même géométrie),
+     transsonique : C_l à −0.2 % et C_d à −0.4 % d'une référence publiée (même géométrie),
      mais lue seulement dans un extrait de recherche (`docs/compressible.md` § 3.5). Pas de
      LES/DES.
    - **Transition (`sst_gamma`)** : validée
@@ -1252,8 +1260,20 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    plans de symétrie. Elle ne s'applique pas en 3D véritable (erreur en 1/R², plus petite), ni en
    axisymétrique, ni avec flottabilité, zone poreuse ou force de volume. Compressible :
    [`docs/compressible.md`](docs/compressible.md), § 2.
-7. **Cylindre Re = 100** : St 0.160–0.162 contre 0.164–0.167 publié ; pas d'étude complète de
-   convergence en maillage et en taille de domaine. À Re = 20, C_d varie de 0.9 % quand le
+7. **Cylindre Re = 100** : St 0.160–0.163 contre 0.164–0.167 publié (1 à 3 % trop bas). Mesuré (C61,
+   Crank-Nicolson, 200 temps) :
+
+   | Ce qui change | St | C_d | amplitude C_l |
+   |---|---|---|---|
+   | maillage, Δt = 0.025, R = 30 : 48 × 32 | 0.1505 | 1.272 | 0.279 |
+   | 96 × 64 | 0.1613 | 1.315 | 0.326 |
+   | 192 × 128 | 0.1628 | 1.323 | 0.333 |
+   | domaine, 96 × 64 : R = 15 | 0.1620 | 1.324 | 0.330 |
+   | R = 60 et 120 | 0.1611 ; 0.1610 | 1.313 ; 1.313 | 0.325 ; 0.325 |
+   | Δt = 0.01, 96 × 64, R = 30 | 0.1614 | 1.310 | 0.314 |
+
+   Restent, à l'exemple (96 × 64, Δt = 0.05, R = 30) : environ 1 % de maillage sur St, 1 % de Δt sur C_d,
+   10 % de Δt sur C_l ; le domaine compte pour 0.2 %. À Re = 20, C_d varie de 0.9 % quand le
    rayon du domaine double (R = 20 → 40 ; 2 % avant C59), plus que l'incertitude de maillage (§ 6).
 8. **Schémas explicites 2D** sur maillage colocalisé : erreur O(Δt·h²) de Rhie-Chow (§ 5.1) ;
    le couplage de flottabilité n'a pas la correction aux faces dans la projection explicite

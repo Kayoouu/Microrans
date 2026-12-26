@@ -60,7 +60,8 @@ from .compressible import (CompressibleSettings, CompressibleSolver2D, Gas, make
 from .farfield import FAR_TEXT, reference_length_note
 from .report import MODES, quality_text
 
-_SETTINGS = {"flux", "order", "limiter", "venkat_k", "limiter_freeze", "entropy_fix", "cfl",
+_SETTINGS = {"flux", "order", "limiter", "venkat_k", "limiter_freeze", "entropy_fix",
+             "low_mach", "shock_fix", "cfl",
              "steady_scheme", "cfl_max", "cfl_growth", "first_order_iter",
              "viscous_factor", "max_iter", "tol", "monitor_tol", "monitor_window",
              "forces_check", "log_every", "linear_sweeps", "implicit_jacobian", "linear_solver",

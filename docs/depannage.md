@@ -169,11 +169,16 @@ Runge-Kutta RK3, `cfl = 2`) :
 | `cfl = 2` (exemple) | converge, 722 itérations, 12 s |
 | `cfl = 4` ou `8` | s'arrête dès les premières itérations (« État non physique ») |
 | `cfl = 4` ou `8` avec `first_order_iter = 300` | s'arrête aussi : ne rattrape pas un CFL trop grand |
-| `cfl = 8`, `steady_scheme = "implicit"` | converge, 63 itérations, 1.9 s ; même solution (Cp à 5·10⁻⁹ près) |
+| `cfl = 8`, `steady_scheme = "implicit"` | converge, 64 itérations, 1.9 s ; même solution (pression à 3·10⁻⁸ près) |
 | `limiter = "none"`, flux roe ou hllc | converge (488 itérations) |
 
 En stationnaire, le schéma implicite est donc à essayer en premier. Il est déjà utilisé
 par les exemples NACA transsonique et plaque plane.
+
+**Corps épais à M ≥ 2** (cylindre, nez arrondi) : jusqu'à C61, arrêt dès les premières itérations, quels
+que soient le schéma et le CFL. Depuis C62, un cylindre en fluide parfait converge à M = 2, 3, 6 et 10 en
+implicite avec `cfl = 2`, `cfl_max = 50`. « Pas implicite : état non physique malgré la sous-relaxation »
+signifie maintenant 50 pas bloqués de suite : baisser `cfl_max`, puis `cfl`.
 
 En instationnaire, `cfl` est rapporté à la somme des flux sur les faces d'une cellule. Sur
 le tube de Sod (une seule rangée de cellules carrées), `cfl = 3` reste stable et précis :

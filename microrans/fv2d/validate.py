@@ -375,6 +375,10 @@ _SOLVER_DOC = {
                 "0.3, le défaut limite aussi hors des chocs, voir docs/compressible.md § 3.5)",
     "limiter_freeze": "limiteur gelé après N itérations (défaut 0 : jamais)",
     "entropy_fix": "correction d'entropie de Harten (défaut 0.1)",
+    "low_mach": "true (défaut) : dissipation du flux réduite par le Mach local, précis quand M → 0 ; "
+                "false : flux de Roe ou HLLC d'origine",
+    "shock_fix": "true (défaut) : flux HLL près des chocs forts (pression plus que triplée entre une "
+                 "maille et ses voisines), contre l'instabilité des chocs alignés avec le maillage ; false : sans",
     "cfl": "nombre CFL", "steady_scheme": "rk3 (défaut) | rk5 | implicit",
     "cfl_max": "implicite : CFL maximal", "cfl_growth": "implicite : croissance du CFL",
     "cfl_adapt": "implicite : réduction du CFL si le résidu croît",
@@ -972,6 +976,8 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
             errors.append(f"[solver] order = {sc['order']!r} : 1 ou 2 attendu.")
         V.num("solver", sc, "venkat_k", gt=0)
         V.num("solver", sc, "entropy_fix", ge=0)
+        for k in ("low_mach", "shock_fix"):
+            V.boolean("solver", sc, k)
         V.num("solver", sc, "viscous_factor", gt=0)
         for k in ("cfl_growth", "cfl_adapt"):
             V.num("solver", sc, k, ge=1)

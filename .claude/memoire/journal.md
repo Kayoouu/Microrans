@@ -3,6 +3,21 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-26 — C62 terminé (compressible : faibles Mach, champ lointain, corps épais)
+
+- Pression de paroi : réduction z = x (2 − x), x = min(2 M, 1). z = M (version du 24) décalait C_l de −0.4 % à
+  M = 0.8 à tout raffinement ; z = min(4 M, 1) (coude) empêchait la convergence sans limiteur.
+- `shock_fix` : le premier détecteur (saut d'une face à l'autre, 1.5 à 3) se déclenchait pendant le démarrage du NACA
+  à M = 0.8 : 4 000 itérations sans converger (sans limiteur, 192 × 64) contre 442 ; O 384 : 1 622 it. au lieu de 748.
+  Trouvé en remesurant le tableau « sans limiteur » de la doc, pas par la suite de tests. Remplacé par le saut sur une
+  maille et ses voisines (2 à 4) : indépendant du nombre de mailles du choc ; 482 et 955 it. Seuils essayés : 9
+  combinaisons (par face 1.5–3, 2–4, 2.5–5, 3–6 ; voisines 2–3, 2–4). Aucun ne converge partout : à M = 3, 64 × 32
+  couches, résidus bloqués à 1e-5 (C_l < 2e-6, p d'arrêt stable) ; 64 × 42 : converge.
+- Coût : ≈ 25 % d'itérations de plus en transsonique (champ lointain à pression imposée surtout).
+- Preuves : `echoue_avant.py` sur c00b09a, 9 tests en preuve forte, 7 (`wall_pressure`) en preuve faible (fonction
+  absente) ; le 17e (transsonique inerte) vise une régression interne au lot, il ne peut pas échouer sur C61.
+- `tools/validation/compressible_tableaux.py` refait tous les tableaux. README § 8 point 7 : cylindre Re = 100.
+
 ## 2026-12-24 — C62 commencé, puis pause demandée par l'utilisateur
 
 - Aucun travail de 22:45 UTC le 23 à 16:49 UTC le 24 (session inactive, cause non établie ; 32 relances

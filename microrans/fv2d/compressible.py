@@ -13,7 +13,9 @@ Choix numériques (et pourquoi)
   défaut), ou HLLC (Toro, Spruce & Speares 1994 ; Toro 2009 § 10.4 ; vitesses d'onde
   d'Einfeldt / Roe, Batten et al. 1997), positif et robuste pour les chocs forts et les
   détentes vers le vide. Roe est le choix par défaut : contact et couches de cisaillement
-  exacts (dissipation minimale en couche limite) ; HLLC en option.
+  exacts (dissipation minimale en couche limite) ; HLLC en option. Pour les deux, saut de
+  vitesse normale réduit par le Mach local (low_mach, C62) : précis aussi quand M → 0 ; et flux
+  HLL près des chocs forts (shock_fix, C62) ; à la paroi, pression de Riemann exacte.
 - Ordre 2 : reconstruction MUSCL linéaire des variables PRIMITIVES (ρ, u, v, p) aux faces,
   φ_f = φ_P + ψ_P ∇φ_P·(x_f − x_P), gradient de Green-Gauss (même opérateur que fvm.grad,
   assemblé ici en matrice creuse pour traiter les 4-5 variables d'un coup), limiteur :
@@ -303,6 +305,57 @@ def hllc_flux(WL, WR, nx, ny, g, eps: float = 0.0):
     return tuple(out)
 
 
+def hll_flux(WL, WR, nx, ny, g):
+    """Flux HLL (Harten, Lax & van Leer 1983 ; vitesses d'onde d'Einfeldt 1988) : ni contact ni
+    cisaillement, mais pas d'instabilité de choc. Seulement près des chocs forts (shock_fix)."""
+    (rL, uL, vL, pL), (rR, uR, vR, pR) = WL, WR
+    qL, qR = uL * nx + vL * ny, uR * nx + vR * ny
+    cL, cR = np.sqrt(g * pL / rL), np.sqrt(g * pR / rR)
+    sL, sR = np.sqrt(rL), np.sqrt(rR)
+    iw = 1.0 / (sL + sR)
+    EL = pL / (g - 1.0) + 0.5 * rL * (uL * uL + vL * vL)
+    ER = pR / (g - 1.0) + 0.5 * rR * (uR * uR + vR * vR)
+    u, v = (sL * uL + sR * uR) * iw, (sL * vL + sR * vR) * iw
+    H = (sL * (EL + pL) / rL + sR * (ER + pR) / rR) * iw
+    c = np.sqrt(np.maximum((g - 1.0) * (H - 0.5 * (u * u + v * v)), 1e-300))
+    q = u * nx + v * ny
+    a = np.minimum(np.minimum(qL - cL, q - c), 0.0)
+    b = np.maximum(np.maximum(qR + cR, q + c), 0.0)
+    FL, FR = (np.array(euler_flux(*W, nx, ny, g)) for W in (WL, WR))
+    dU = np.array([rR - rL, rR * uR - rL * uL, rR * vR - rL * vL, ER - EL])
+    return (b * FL - a * FR + a * b * dU) / (b - a)
+
+
+def wall_pressure(W, qn, g, z=1.0):
+    """Pression à une paroi imperméable, solution exacte du problème de Riemann avec l'état miroir
+    (Toro 2009, § 4.2 et 6.3.3) : choc si le fluide arrive (qn > 0), détente s'il s'éloigne.
+    À M = 2 vers l'extérieur : 0.028 p ; le flux de Roe y donne 2.84 p et HLLC −1.8 p, d'où l'arrêt
+    des calculs de corps épais à M ≥ 2 dès les premières itérations, quels que soient le schéma en
+    temps et le CFL (C62). z : réduction de qn à faible Mach local."""
+    r, p = W[0], W[3]
+    m = z * qn / np.sqrt(g * p / r)
+    a = (g + 1.0) * m
+    return p * np.where(m > 0.0, 1.0 + 0.25 * g * m * (a + np.sqrt(16.0 + a * a)),
+                        np.maximum(1.0 + 0.5 * (g - 1.0) * np.minimum(m, 0.0), 0.0)
+                        ** (2.0 * g / (g - 1.0)))
+
+
+def low_mach_weight(WL, WR, g):
+    """min(max(M_g, M_d), 1) : part du saut de vitesse normale gardée par la dissipation (C62)."""
+    m2 = np.maximum(*((W[1] ** 2 + W[2] ** 2) * W[0] / (g * W[3]) for W in (WL, WR)))
+    return np.sqrt(np.minimum(m2, 1.0))
+
+
+def low_mach_states(WL, WR, nx, ny, g):
+    """États reconstruits dont le saut de vitesse normale est multiplié par le Mach local (Rieper 2011,
+    J. Comput. Phys. 230 ; Thornber et al. 2008, J. Comput. Phys. 227). Sans cela, la dissipation de
+    Roe et de HLLC sur ce saut vaut ρ c Δq/2, sans rapport avec ρ U² quand M → 0 : l'erreur grandit
+    comme 1/M. Sans effet à M ≥ 1 (chocs forts)."""
+    h = 0.5 * (1.0 - low_mach_weight(WL, WR, g)) * ((WR[1] - WL[1]) * nx + (WR[2] - WL[2]) * ny)
+    return ((WL[0], WL[1] + h * nx, WL[2] + h * ny, WL[3]),
+            (WR[0], WR[1] - h * nx, WR[2] - h * ny, WR[3]))
+
+
 _FLUX_FUNCS = {"roe": roe_flux, "hllc": hllc_flux}
 
 
@@ -317,6 +370,8 @@ class CompressibleSettings:
     gradient: str = "auto"                # auto | gauss | corrected (gradient.py)
     limiter_freeze: int = 0               # > 0 : limiteur gelé après cette itération
     entropy_fix: float = 0.1              # Harten : δ = entropy_fix · c̃ (Roe)
+    low_mach: bool = True                 # dissipation adaptée aux faibles Mach (C62)
+    shock_fix: bool = True                # flux HLL près des chocs forts (C62)
     cfl: float = 0.8
     steady_scheme: str = "rk3"            # rk3 (SSP, pas local) | rk5 | implicit
     cfl_max: float = 1e3                  # implicite : CFL atteint progressivement
@@ -644,6 +699,7 @@ class CompressibleSolver2D:
         if np.any(kind < 0):
             raise ValueError("Faces frontières sans condition aux limites.")
         self._vortex = None
+        self._p_out = False                # pression imposée aux faces sortantes (_farfield)
         subsonic = 0.0 < fs.mach < 1.0
         if isinstance(center, np.ndarray):
             if not subsonic:
@@ -713,16 +769,17 @@ class CompressibleSolver2D:
                 G[3, s] = pb
             elif code == _OUTLET:
                 qn = u * nx[s] + v * ny[s]
-                c = np.sqrt(g * p / r)
-                pb = np.where(qn < c, self.bc_p[s], p)     # supersonique : extrapolation
-                rb = r * (pb / p) ** (1.0 / g)
-                cb = np.sqrt(g * pb / rb)
-                dq = 2.0 * (c - cb) / gm1
-                G[0, s] = rb
-                G[1, s] = u + dq * nx[s]
-                G[2, s] = v + dq * ny[s]
-                G[3, s] = pb
+                pb = np.where(qn < np.sqrt(g * p / r), self.bc_p[s], p)  # supersonique : extrapolé
+                G[:, s] = self._pressure_state(W[:, s], pb, nx[s], ny[s])
         return G
+
+    def _pressure_state(self, W, pb, nx, ny):
+        """Sortie subsonique : pression pb, entropie et invariant sortant de l'intérieur."""
+        g = self.gas.gamma
+        r, u, v, p = W
+        rb = r * (pb / p) ** (1.0 / g)
+        dq = 2.0 * (np.sqrt(g * p / r) - np.sqrt(g * pb / rb)) / (g - 1.0)
+        return np.vstack([rb, u + dq * nx, v + dq * ny, pb])
 
     def _vortex_update(self):
         """Correction du champ lointain (farfield.py) : l'état amont des faces « farfield »
@@ -767,7 +824,12 @@ class CompressibleSolver2D:
         self.bc_p[vx["faces"][out]] = (p + vx["p"])[out]
 
     def _farfield(self, W, Winf, nx, ny):
-        """Invariants de Riemann normaux (Blazek § 8.4 ; Jameson & Baker 1983)."""
+        """Invariants de Riemann normaux (Blazek § 8.4 ; Jameson & Baker 1983). En stationnaire, faces
+        sortantes subsoniques : pression amont imposée (_p_out). Les invariants y prennent le déficit
+        de vitesse Δu d'un sillage pour une onde de pression, ρ c Δu/2, ce qui freine sa sortie :
+        cylindre Re = 20, C_d +3.6 % à M = 0.1 et +3.3 % à M = 0.4 entre R = 80 et 20 ; avec la pression
+        imposée, +0.8 % et +0.3 % (C62). Sans correction de tourbillon, un profil en fluide parfait
+        y perd : invariants gardés."""
         g = self.gas.gamma
         gm1 = g - 1.0
         r, u, v, p = W
@@ -790,6 +852,9 @@ class CompressibleSolver2D:
         sup_out = qn >= c
         G[:, sup_in] = Winf[:, sup_in]
         G[:, sup_out] = W[:, sup_out]
+        if self._p_out:
+            o = out & ~sup_in & ~sup_out
+            G[:, o] = self._pressure_state(W[:, o], pi[o], nx[o], ny[o])
         return G
 
     def boundary_values(self, W):
@@ -835,12 +900,20 @@ class CompressibleSolver2D:
                 pos, neg = d > 0.0, d < 0.0
                 return np.where(pos, dmax[:, cells] / np.where(pos, d, 1.0),
                                 np.where(neg, dmin[:, cells] / np.where(neg, d, -1.0), 1.0))
+
+        def bounded(d, cells):
+            # ρ et p : au plus ± 50 % entre le centre et la face. Les seuils ci-dessus sont globaux :
+            # dans le quasi-vide derrière un corps à M ≥ 2, ils ne limitent plus rien (C62)
+            f = psi(d, cells)
+            for k in (0, 3):
+                np.minimum(f[k], 0.5 * W[k, cells] / np.maximum(np.abs(d[k]), 1e-300), out=f[k])
+            return f
         out = np.ones((4, self._st_m, self.nc))
         sP, sN, sB = self._slots
-        out[:, sP, self.P] = psi(dP, self.P)
-        out[:, sN, self.N] = psi(dN, self.N)
+        out[:, sP, self.P] = bounded(dP, self.P)
+        out[:, sN, self.N] = bounded(dN, self.N)
         if self.nb:
-            out[:, sB, self.Pb] = psi(db, self.Pb)
+            out[:, sB, self.Pb] = bounded(db, self.Pb)
         return np.minimum(out.min(axis=1), 1.0)
 
     # ------------------------------------------------------------------ résidu
@@ -889,13 +962,25 @@ class CompressibleSolver2D:
         else:
             WL, WR, Wf = _take(W, P), _take(W, N), _take(W, Pb)
         flux = _FLUX_FUNCS[s.flux]
-        Fi = np.vstack(flux(WL, WR, self.nx, self.ny, g, s.entropy_fix))
-        Fb = np.vstack(flux(Wf, self.ghost(Wf), self.nbx, self.nby, g, s.entropy_fix))
-        w = self.is_noslip
+        WG = self.ghost(Wf)
+        w = self.is_wall
         if w.any():
-            # paroi adhérente : pression seule. Le flux de Roe avec l'état miroir (−u, −v) y
-            # laissait passer ρ u_t u_n (reconstruit, ≠ 0), un frottement non affiché (C49)
-            pn = Fb[1, w] * self.nbx[w] + Fb[2, w] * self.nby[w]
+            qn = ((Wf[1] - self.bc_Uw[0]) * self.nbx + (Wf[2] - self.bc_Uw[1]) * self.nby)[w]
+            # réduction seulement sous un Mach local de 0.5 : z = M déplaçait le choc d'un profil
+            # transsonique (bord de fuite : C_l −0.4 % à M = 0.8 sur 96 comme sur 192 mailles) ;
+            # min(4 M, 1), non dérivable, empêchait la convergence sans limiteur (C62)
+            x = np.minimum(2.0 * low_mach_weight(Wf[:, w], Wf[:, w], g), 1.0)
+            pn = wall_pressure(Wf[:, w], qn, g, x * (2.0 - x) if s.low_mach else 1.0)
+        if s.low_mach:
+            WL, WR = low_mach_states(WL, WR, self.nx, self.ny, g)
+            Wf, WG = low_mach_states(Wf, WG, self.nbx, self.nby, g)
+        Fi = np.vstack(flux(WL, WR, self.nx, self.ny, g, s.entropy_fix))
+        if s.shock_fix:
+            self._blend_hll(Fi, W[3], WL, WR)
+        Fb = np.vstack(flux(Wf, WG, self.nbx, self.nby, g, s.entropy_fix))
+        if w.any():
+            # paroi : pression seule. Le flux de Roe avec l'état miroir (−u, −v) y laissait passer
+            # ρ u_t u_n (reconstruit, ≠ 0), un frottement non affiché (C49)
             Fb[:, w] = 0.0
             Fb[1, w], Fb[2, w] = pn * self.nbx[w], pn * self.nby[w]
         if viscous:
@@ -910,6 +995,34 @@ class CompressibleSolver2D:
             if viscous:
                 self._last["Fvb"] = Fvb
         return R
+
+    def _blend_hll(self, F, p, WL, WR):
+        """Flux HLL sur les faces des mailles d'un choc fort : de 0 à 1 quand le saut de pression
+        (max − min) / min sur une maille et ses voisines va de 2 à 4 (choc droit : M = 1.65 à 2.1).
+        Roe et HLLC sont instables sur un choc aligné avec le maillage (« carbuncle » : Quirk 1994, Int.
+        J. Numer. Methods Fluids 18 ; remède de même nature) : cylindre à M = 3 et 6, pas de convergence
+        le plus souvent, pression d'arrêt jusqu'à +7 % et C_l jusqu'à 0.016 ; ici, 0.6 et −1.8 %, C_l nul.
+        Rien ne change au-dessous (profils transsoniques, rampe à M = 2). Le saut d'une face à
+        l'autre, plus simple, dépend du nombre de mailles du choc : à 1.5, il se déclenchait pendant le
+        démarrage d'un profil à M = 0.8, qui ne convergeait plus sans limiteur (C62)."""
+        P, N = self.P, self.N
+        pP, pN = p[P], p[N]
+        # hi / lo d'une maille ≤ (plus grand rapport d'une face)² : rien à faire si toutes sont < √3
+        if not len(P) or float(np.max(np.maximum(pP, pN) / np.minimum(pP, pN))) ** 2 <= 3.0:
+            return
+        hi, lo = p.copy(), p.copy()
+        np.maximum.at(hi, P, pN)
+        np.maximum.at(hi, N, pP)
+        np.minimum.at(lo, P, pN)
+        np.minimum.at(lo, N, pP)
+        m = hi / lo - 1.0
+        x = np.clip(0.5 * np.maximum(m[P], m[N]) - 1.0, 0.0, 1.0)
+        i = np.nonzero(x)[0]
+        if not len(i):
+            return
+        z = x[i] * x[i] * (3.0 - 2.0 * x[i])
+        WL, WR = (np.asarray(X)[:, i] for X in (WL, WR))
+        F[:, i] += z * (hll_flux(WL, WR, self.nx[i], self.ny[i], self.gas.gamma) - F[:, i])
 
     def _viscous_flux(self, X, Xb, gx, gy):
         """Flux visqueux (4, ·) par unité de surface aux faces internes et frontières.
@@ -1054,6 +1167,7 @@ class CompressibleSolver2D:
             cfl, cfl_cap, prev = c["cfl"], c["cfl_cap"], c["prev"]
             best, since, cuts, path = c["best"], c["since"], c["cuts"], c["path"]
             q_start, forces_hist = c["q_start"], list(c["forces_hist"])
+        self._p_out = self.gas.viscous or self._vortex is not None
         closed = bool(np.all(self.is_wall))      # aucune frontière ne fixe la pression
         if closed and self.mass0 is None:
             self.mass0 = float(np.sum(self.Q[0] * self.V))
@@ -1244,6 +1358,7 @@ class CompressibleSolver2D:
         log_every = log_every or s.log_every
         t0 = time.perf_counter()
         n = 0
+        self._p_out = False                      # invariants : laissent sortir les ondes
         series = self.series = []
         while self.time < t_end * (1.0 - 1e-12) and n < max_steps:
             n += 1

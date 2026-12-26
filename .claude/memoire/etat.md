@@ -1,13 +1,18 @@
-# État du projet (mis à jour le 2026-12-24)
+# État du projet (mis à jour le 2026-12-26)
 
 ## Où on en est
 
-- **PAUSE, durée indéterminée** (message de l'utilisateur le 2026-12-24 vers 17:05 UTC : « pause durée
-  indéterminée »). Le sprint de 3 jours est interrompu environ 25 h avant sa fin. Désactivées :
-  relance horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, rappel de fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`,
-  relance quotidienne `trig_01RCTjquBZw82GuKW83rPuSG`. Ne rien reprendre sans un message de l'utilisateur.
-- **C62 (compressible) non terminé** : correctif et notes dans `.claude/memoire/en_cours/` (`c62.md` à lire
-  en premier à la reprise). Le code publié est C61 (b677a11).
+- **Priorité depuis le 2026-12-26 : trou radial tournant** (thermique, fluide, centrifuge, Coriolis) sur
+  le PC de l'utilisateur ; 5 étapes, texte exact en tête de `a_faire.md`. Périmètre élargi autorisé pour ça.
+- Pause du 24 au 26 décembre, levée par l'utilisateur (« Go »). Les relances programmées restent
+  désactivées (horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`, quotidienne
+  `trig_01RCTjquBZw82GuKW83rPuSG`) : ne pas les réactiver sans demande.
+- **C62** (26 décembre, dernier lot) : **compressible faux à faible Mach sans message** (profil Re = 1 000, M = 0.05 :
+  C_l +24 à 26 %), sillage freiné par le champ lointain, corps épais à M ≥ 2 incalculables ; tous corrigés
+  (`low_mach`, `shock_fix`, pression imposée en sortie du champ lointain). `docs/compressible.md` § 3.7 à 3.9.
+- `en_cours/prototype_interface.patch` : assistant de mise en données (`microrans/assistant.py`,
+  `gui/assistant.py`, tests ; base 83054a7), écrit par un agent, non intégré : **attend la décision de
+  l'utilisateur** (question posée le 22 décembre).
 - microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
   PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
 - **C61** (23 décembre, dernier lot) : **instationnaire implicite faux ou divergent depuis C55, souvent sans
@@ -38,7 +43,7 @@
   Linux : 17708170326 ; expirent le 2027-03-23) ; tests :
   https://github.com/Kayoouu/Microrans/actions/runs/51438672935. L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 749 passés, 3 ignorés, 7.5 min (`--parties 2`, 23 décembre, C61).
+- Suite de tests : 766 passés, 3 ignorés, 6.8 min (`--parties 2`, 26 décembre, C62).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de
@@ -60,8 +65,8 @@
 | Distance à la paroi 10⁶ cellules (E2, côte à côte) | 206 s → 25.5 s, identique au bit près |
 | Calcul complet 10⁶ cellules, 10 it (E2, côte à côte) | 375 s → 195 s (préparation 254 s → 78 s) |
 | Distance à la paroi 2D, 490 000 cellules | 91 s → 2.7 s |
-| NACA 0012 Euler M = 0.8, exemple (venkat_k 0.3), résidus < 1e-8 | 192 × 64 : 452 it, 50 s ; 384 × 128 : 868 it, 409 s (avant, K 0.05 : 1 011 it / 112 s ; ~13 min) |
-| Même cas après C36 et C59 (23 déc.), C_l ; C_d (384 × 128, bord de fuite fermé) | 0.3527 ; 0.02273 (référence atelier High-Order CFD, lue dans un extrait : 0.3529 ; 0.02275) ; ancien 0.3333 faux |
+| NACA 0012 Euler M = 0.8, exemple (venkat_k 0.3), résidus < 1e-8, C62 | 192 × 64 : 451 it, 41 s ; 384 × 128 : 955 it, 538 s (3 calculs à la fois) |
+| Même cas (C62), C_l ; C_d (384 × 128, bord de fuite fermé) | 0.3522 ; 0.02266 (avant C62 : 0.3527 ; 0.02273 ; référence atelier High-Order CFD, lue dans un extrait : 0.3529 ; 0.02275) ; ancien 0.3333 faux |
 
 Préparation 3D maintenant dominée par la construction du maillage (~35 s à 10⁶) ; un
 calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1.5 h.

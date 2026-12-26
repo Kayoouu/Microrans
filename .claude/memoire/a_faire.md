@@ -1,13 +1,32 @@
-# Liste de travail (ordre = priorité ; mise à jour le 2026-12-24 ; jalons A, B, C)
+# Liste de travail (ordre = priorité ; mise à jour le 2026-12-26 ; jalons A, B, C)
 
 Méthode pour chaque tâche : mesurer d'abord (profil, chiffres de départ), changer, mesurer
 côte à côte dans les mêmes conditions, tests, docs (README, chiffres), commit, CI verte,
 mémoire à jour, compte rendu. Une tâche à la fois. Si une tâche s'avère impossible ou
 inutile (mesure à l'appui), l'écrire dans le journal et passer à la suivante.
 
-## EN PAUSE depuis le 2026-12-24 (demande de l'utilisateur) — sprint du 2026-12-22 interrompu
+## PRIORITÉ de l'utilisateur (2026-12-26) : trou radial tournant
 
-**À la reprise** (seulement sur demande) : finir C62, `.claude/memoire/en_cours/c62.md`, puis S10.
+Pause levée le 26 décembre (« Go »), puis, textuel : « Nouvelle priorité : simuler sur mon PC un trou
+radial tournant (thermique, fluide, force centrifuge, Coriolis). Termine C62 proprement, puis ajoute dans
+l'ordre, en validant chaque étape avant la suivante : […] Je t'autorise à élargir le périmètre du projet
+pour ça. Dis-moi clairement ce qui n'est pas validé. »
+
+- [x] T0 C62 : fait le 26 décembre. Reste : NACA M 0.8 en C 384 × 128 à remesurer ; cylindre M = 3 sur 64 × 32
+      dont les résidus plafonnent à 1e-5 (efforts stables).
+- [ ] T1 Repère tournant en 2D et 3D (centrifuge et Coriolis), vérifié sur la rotation solide et la couche
+      d'Ekman.
+- [ ] T2 Canal ou conduite en rotation, laminaire puis turbulent, avec une correction de rotation du modèle
+      de turbulence.
+- [ ] T3 Thermique et flottabilité centrifuge.
+- [ ] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface.
+- [ ] T5 Mesure du temps et de la mémoire sur ce cas (objectif : tenir sur le PC de l'utilisateur ;
+      ses caractéristiques ne sont pas connues).
+
+Une étape validée (référence exacte ou publiée, écart mesuré) avant de commencer la suivante ; à chaque
+étape, dire ce qui est validé et ce qui ne l'est pas. Le reste de la liste (S10…) attend.
+
+## Sprint du 2026-12-22 (interrompu le 24 par une pause, levée le 26)
 
 Demande de l'utilisateur (22 décembre) : « Je suis extrêmement intéressé à ce que tu donnes
 tout ce que tu peux sur l'outil en permanence, quite à épuiser les limites hebdomadaires et

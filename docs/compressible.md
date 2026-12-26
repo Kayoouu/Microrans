@@ -29,13 +29,15 @@ Mach, Cp, entropie ; figures ; `checkpoint.npz` et reprise exacte ou interpolée
 
 | Élément | Choix | Référence |
 |---|---|---|
-| Flux convectifs | Roe (défaut) avec correction d'entropie de Harten (δ = 0.1 c̃) ; HLLC en option | Roe 1981 ; Blazek (2015) éq. 4.89-4.91 ; Toro (2009) § 10.4 |
+| Flux convectifs | Roe (défaut) avec correction d'entropie de Harten (δ = 0.1 c̃) ; HLLC en option ; **faible Mach** : saut de vitesse normale multiplié par le Mach local (`low_mach`, § 3.7) ; **chocs forts** : mélange avec le flux HLL (`shock_fix`, § 3.9) | Roe 1981 ; Blazek (2015) éq. 4.89-4.91 ; Toro (2009) § 10.4 ; Rieper 2011 ; Thornber et al. 2008 ; Quirk 1994 |
+| Paroi | pression de la solution exacte du problème de Riemann avec l'état miroir (choc ou détente) | Toro (2009) § 4.2, 6.3.3 |
 | Ordre 2 | reconstruction MUSCL des variables primitives, gradient de Green-Gauss, corrigé de l'asymétrie du maillage si besoin (triangles, profils : `[solver] gradient`) | Blazek § 5.3 |
 | Limiteur | Venkatakrishnan (seuil ε de Wang : indépendant des unités ; `venkat_k` = 0.05 par défaut, comme SU2, **0.3 pour les profils** : § 3.5), Barth-Jespersen, aucun ; gel optionnel (`limiter_freeze`, **à éviter** : voir § 3.5) | Venkatakrishnan 1995 ; Wang 2000 ; SU2 |
+| Garde-fous | ρ et p reconstruits à ± 50 % au plus de la valeur de la maille ; pas implicite : une maille qui deviendrait non physique garde son état et le CFL baisse (arrêt après 50 pas de suite) | |
 | Flux visqueux | gradient aux faces moyen + correction selon PN | Blazek § 5.4 ; Weiss et al. 1999 |
 | Temps (instationnaire) | SSP-RK3, pas global au CFL | Shu & Osher 1988 |
 | Stationnaire | pas local ; RK3, RK5 (van Leer, Tai & Powell 1989) ou **implicite** : Euler implicite linéarisé, jacobienne d'ordre 1 (dissipation de Roe exacte), GMRES préconditionné par Gauss-Seidel symétrique par blocs, CFL adaptatif (plafond divisé par 2 seulement si la solution oscille sans converger : § 3.5) | Blazek § 6.2 ; SU2 |
-| Conditions | champ lointain (invariants de Riemann) + **vitesse induite par le corps** (automatique, en stationnaire subsonique), entrée subsonique (p0, T0, direction), sortie subsonique (p), entrée / sortie supersoniques, paroi glissante, paroi adhérente adiabatique ou isotherme (mobile), symétrie, périodicité | Blazek § 8.4-8.5 ; Thomas & Salas 1986 |
+| Conditions | champ lointain (invariants de Riemann ; pression imposée aux faces sortantes subsoniques en stationnaire, § 3.8) + **vitesse induite par le corps** (automatique, en stationnaire subsonique), entrée subsonique (p0, T0, direction), sortie subsonique (p), entrée / sortie supersoniques, paroi glissante, paroi adhérente adiabatique ou isotherme (mobile), symétrie, périodicité | Blazek § 8.4-8.5 ; Thomas & Salas 1986 |
 
 **Champ lointain corrigé de la vitesse induite par le corps** (C59, 23 décembre 2026 ; automatique
 pour un corps isolé, `[boundary.<champ lointain>] vortex = "none"` pour l'enlever, `[x, y]` pour
@@ -63,14 +65,16 @@ Toro 2009 chap. 4).
 
 | Flux | Mailles | L1(ρ) | L1(u)/a | L1(p)/p_L | choc (exact 0.8504) | contact (0.6855) | milieu de détente (0.3747) | masse |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Roe | 100 | 6.03e-3 | 1.07e-2 | 4.67e-3 | 0.8514 | 0.6848 | 0.3771 | −9e-10 |
-| Roe | 200 | 3.33e-3 | 5.49e-3 | 2.41e-3 | 0.8510 | 0.6858 | 0.3759 | −1e-14 |
-| Roe | 400 | 1.92e-3 | 2.90e-3 | 1.26e-3 | 0.8508 | 0.6861 | 0.3753 | −2e-14 |
-| HLLC | 100 | 6.32e-3 | 1.12e-2 | 4.90e-3 | 0.8515 | 0.6845 | 0.3769 | −8e-10 |
-| HLLC | 200 | 3.48e-3 | 5.74e-3 | 2.54e-3 | 0.8510 | 0.6856 | 0.3758 | −1e-14 |
-| HLLC | 400 | 1.99e-3 | 3.02e-3 | 1.32e-3 | 0.8507 | 0.6860 | 0.3752 | −2e-14 |
+| Roe | 100 | 5.69e-3 | 9.25e-3 | 4.13e-3 | 0.8514 | 0.6850 | 0.3765 | −1e-10 |
+| Roe | 200 | 3.18e-3 | 4.82e-3 | 2.17e-3 | 0.8509 | 0.6858 | 0.3756 | −8e-15 |
+| Roe | 400 | 1.85e-3 | 2.58e-3 | 1.16e-3 | 0.8507 | 0.6861 | 0.3751 | −1e-14 |
+| HLLC | 100 | 5.78e-3 | 9.39e-3 | 4.20e-3 | 0.8514 | 0.6849 | 0.3763 | −1e-10 |
+| HLLC | 200 | 3.22e-3 | 4.90e-3 | 2.21e-3 | 0.8509 | 0.6858 | 0.3755 | −8e-15 |
+| HLLC | 400 | 1.87e-3 | 2.62e-3 | 1.18e-3 | 0.8507 | 0.6861 | 0.3751 | −1e-14 |
 
-Ordre observé en L1(ρ) : 0.86 puis 0.80 — attendu inférieur à 1 avec des discontinuités
+(Remesuré le 26 décembre 2026, C62 ; avant : erreurs 3 à 17 % plus grandes.)
+
+Ordre observé en L1(ρ) : 0.84 puis 0.78 — attendu inférieur à 1 avec des discontinuités
 (l'ordre 2 ne vaut que dans les zones régulières). Roe est un peu plus précis que HLLC.
 Petit dépassement (~1 %) en tête et en queue de détente (limiteur de Venkatakrishnan,
 qui n'est pas strictement monotone).
@@ -85,8 +89,8 @@ M2 = 1.6405.
 | Cellules | β | p2/p1 | M2 | C_d de la rampe (exact 0.0445) | Itérations (implicite) |
 |---:|---:|---:|---:|---:|---:|
 | 1 350 | 39.28° | 1.708 | 1.639 | 0.04449 | 55 |
-| 5 400 | 39.33° | 1.707 | 1.640 | 0.04449 | 70 |
-| 21 600 | 39.30° | 1.707 | 1.640 | 0.04450 | 87 |
+| 5 400 | 39.33° | 1.707 | 1.640 | 0.04449 | 75 |
+| 21 600 | 39.30° | 1.707 | 1.640 | 0.04450 | 88 |
 
 ![Rampe](compressible_rampe.png)
 
@@ -97,12 +101,13 @@ compressibilité < 1 % à ce Mach).
 
 | Cellules | C_d (Blasius 0.00420) | écart C_f x = 0.1 | 0.4 | 0.8 | 0.95 | écart moyen (0.1 < x < 0.95) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 3 840 | 0.004225 | −2.1 % | −0.4 % | +1.3 % | +1.8 % | 1.1 % |
-| 15 360 | 0.004231 | −1.4 % | +0.1 % | +1.7 % | +2.7 % | 0.8 % |
+| 3 840 | 0.004205 | −0.7 % | −0.6 % | −0.8 % | +0.7 % | 0.6 % |
+| 15 360 | 0.004211 | −0.1 % | −0.4 % | −0.9 % | −1.9 % | 0.4 % |
 
-L'écart près du bord de fuite (+2.7 %) **ne diminue pas** avec le maillage : c'est la
-sortie à pression imposée placée au bord de fuite (x = 1), qui perturbe la couche limite
-sur les derniers pourcents ; il faudrait prolonger le domaine en aval.
+(C62 ; avant : écarts moyens 1.1 et 0.8 %, C_d 0.004225 et 0.004227.) L'écart près du bord de fuite
+**ne diminue pas** avec le maillage : c'est la sortie à pression imposée placée au bord de fuite
+(x = 1), qui perturbe la couche limite sur les derniers pourcents ; il faudrait prolonger le domaine
+en aval.
 
 ![Plaque](compressible_plaque.png)
 
@@ -110,7 +115,7 @@ sur les derniers pourcents ; il faudrait prolonger le domaine en aval.
 
 μ constante, parois isothermes, T = T_w + Pr U²/(2c_p) η(1 − η) (White, « Viscous Fluid
 Flow », § 3-2) : vitesse exacte à 1e-8, température à 0.2 % de ΔT_max, frottement et flux
-de chaleur pariétaux à 3e-8 (201 itérations implicites, 0.8 s).
+de chaleur pariétaux à 4e-8 (208 itérations implicites, 0.7 s).
 
 ### 3.5 Profil NACA 0012 (Euler)
 
@@ -122,23 +127,25 @@ de 1re maille 2e-3 × 192 / n_autour. Tous les calculs ci-dessous sont convergé
 relatifs < 1e-7).
 
 **M = 0.8, α = 1.25°** (transsonique : choc à l'extrados vers x = 0.64, choc faible à
-l'intrados vers x = 0.34), remesuré le 23 décembre 2026 (C60 : points selon la courbure ; avant : C36, maillage
-en O ; C37, gradient ; C59, champ lointain) :
+l'intrados vers x = 0.34), remesuré le 26 décembre 2026 (C62) ; entre parenthèses, avant C62 :
 
-| Maillage | Cellules | C_l | C_d | C_m (¼ de corde, cabreur > 0) | Itérations |
-|---|---:|---:|---:|---:|---:|
-| O 96 × 32 | 3 072 | 0.3472 | 0.02332 | −0.0371 | 195 |
-| O 192 × 64 (exemple) | 12 288 | 0.3517 | 0.02280 | −0.0380 | 352 |
-| **O 384 × 128** | 49 152 | **0.3527** | **0.02273** | −0.0382 | 748 |
-| C 96 × 32 | 5 120 | 0.3526 | 0.02330 | −0.0383 | 283 |
-| C 192 × 64 | 20 480 | 0.3504 | 0.02266 | −0.0376 | 538 |
-| C 384 × 128 | 81 920 | 0.3548 | 0.02282 | −0.0388 | 1147 |
-| référence de l'atelier High-Order CFD (RWTH) | | 0.35291 | 0.022746 | | |
+| Maillage | Cellules | C_l | C_d | Itérations |
+|---|---:|---:|---:|---:|
+| O 96 × 32 | 3 072 | 0.3474 (0.3472) | 0.02307 (0.02332) | 216 (195) |
+| O 192 × 64 (exemple) | 12 288 | 0.3516 (0.3517) | 0.02273 (0.02280) | 451 (352) |
+| **O 384 × 128** | 49 152 | **0.3522** (0.3527) | **0.02266** (0.02273) | 955 (748) |
+| C 96 × 32 | 5 120 | 0.3528 (0.3526) | 0.02304 (0.02330) | 284 (283) |
+| C 192 × 64 | 20 480 | 0.3511 (0.3504) | 0.02263 (0.02266) | 570 (538) |
+| C 384 × 128 | 81 920 | pas remesuré (0.3548) | (0.02282) | (1 147) |
+| référence de l'atelier High-Order CFD (RWTH) | | 0.35291 | 0.022746 | |
+
+Coefficient de moment au quart de corde (cabreur > 0) : −0.0371 (O 96 × 32) et −0.0379 (O 192 × 64).
 
 ![NACA 0012 M = 0.8](compressible_naca0012_M0.8.png)
 
-**C_l à −0.06 % et C_d à −0.07 % de la référence en O** (384 × 128), à +0.5 % et +0.3 % en C : prendre
-0.5 % comme incertitude, pas 0.06 %. Cette référence
+**C_l à −0.2 % et C_d à −0.4 % de la référence en O** (384 × 128) : prendre 0.5 % comme
+incertitude. C62 fait gagner sur la traînée du maillage grossier, pas sur ce cas fin, et demande un quart
+d'itérations de plus. Cette référence
 (C_l = 0.3529140, C_d = 0.02274636) est citée dans un document du 3e atelier international
 High-Order CFD (2015) ; elle a été **lue dans un extrait de recherche**, le document n'a pas pu
 être ouvert depuis la machine de développement (accès réseau filtré).
@@ -151,7 +158,7 @@ le raffinement (C36), et les trois maillages « convergeaient » vers une valeur
 Le maillage en C, qui n'a pas ce défaut, donnait déjà 0.349 sur 96 × 32. Les deux
 explications avancées alors (lot 30) ne tiennent plus une fois le maillage corrigé :
 
-(Tableaux ci-dessous mesurés avant C59 et C60 ; O 192 × 64 depuis : C_l +0.0012, C_d +0.00008.)
+(Tableaux ci-dessous mesurés avant C59 et C60 ; O 192 × 64 depuis : C_l +0.0011, C_d +0.00001.)
 
 1. **Bord de fuite** (`trailing_edge`) : l'effet est de 1.3 %, et non de 4 %.
 
@@ -187,15 +194,15 @@ une erreur numérique)
 
 | Maillage | Cellules | C_l (K = 0.3) | C_d (exact : 0) | C_l (K = 0.05) | C_d (K = 0.05) | C_l (sans limiteur) |
 |---|---:|---:|---:|---:|---:|---:|
-| O 96 × 32 | 3 072 | 0.1749 | 0.00125 | 0.1740 | 0.00170 | 0.1752 |
-| O 192 × 64 | 12 288 | 0.1777 | 0.00023 | 0.1772 | 0.00034 | 0.1778 |
-| C 96 × 32 | 5 120 | 0.1746 | 0.00103 | | | |
-| C 192 × 64 | 20 480 | 0.1777 | 0.00016 | | | |
+| O 96 × 32 | 3 072 | 0.1753 | 0.00067 | 0.1745 | 0.00088 | 0.1755 |
+| O 192 × 64 | 12 288 | 0.1778 | 0.00014 | 0.1774 | 0.00018 | 0.1778 |
+| C 96 × 32 | 5 120 | 0.1752 | 0.00046 | | | |
+| C 192 × 64 | 20 480 | 0.1779 | 0.00007 | | | |
 
-(Remesuré avec C60 ; avant, points en cosinus : C_d de 0.00194 et 0.00030 en O, 0.00211 et 0.00021 en C.)
+(Remesuré avec C62 ; avant, C_d de 0.00125 et 0.00023 en O, 0.00103 et 0.00016 en C.)
 
 Même en écoulement régulier, K = 0.05 limite au bord d'attaque et augmente la traînée
-parasite (+36 % sur 96 × 32). Contrôle indépendant du C_l
+parasite (+31 % sur 96 × 32). Contrôle indépendant du C_l
 subsonique : méthode des panneaux (Hess-Smith, vérifiée sur des profils de Joukowski et de
 Kármán-Trefftz à solution exacte) sur le même profil : C_l incompressible = 0.15093 ; à
 M = 0.5, Prandtl-Glauert 0.1743, Kármán-Tsien (appliqué aux C_p) 0.1821 : la valeur
@@ -271,6 +278,76 @@ l'effort coûte 5 % d'itérations de moins, mais laisse jusqu'à 1.9e-4 d'erreur
 Limites : les champs loin des parois ne sont pas contrôlés. Sans paroi, seuls les résidus
 comptent.
 
+### 3.7 Faibles nombres de Mach (`low_mach`, C62)
+
+Avec le flux d'origine de Roe ou de HLLC, la dissipation sur le saut de vitesse normale vaut ρ c Δq/2,
+sans rapport avec ρ U² quand M → 0 : l'erreur grandit comme 1/M. Ce saut est maintenant multiplié par le
+Mach local ; à la paroi, la réduction n'agit que sous un Mach local de 0.5. `low_mach = false` rend le
+flux d'origine. NACA 0012 en fluide parfait, α = 1.25°, O 96 × 32 (C_d exact : 0) :
+
+| M | C_d, flux d'origine | C_d, `low_mach` | C_l, flux d'origine | C_l, `low_mach` | Itérations (`low_mach`) |
+|---:|---:|---:|---:|---:|---:|
+| 0.5 | 0.00125 | 0.00067 | 0.1749 | 0.1753 | 159 |
+| 0.3 | 0.00178 | 0.00063 | 0.1559 | 0.1563 | 212 |
+| 0.2 | 0.00249 | 0.00062 | 0.1513 | 0.1518 | 296 |
+| 0.1 | 0.00458 | 0.00061 | 0.1492 | 0.1492 | 591 |
+| 0.05 | 0.00857 | 0.00061 | 0.1496 | 0.1486 | 1 276 |
+
+En laminaire, comparé au solveur incompressible sur le même maillage :
+
+| Cas | Incompressible | M = 0.05, flux d'origine | M = 0.05, `low_mach` | M = 0.1 | M = 0.3 |
+|---|---:|---:|---:|---:|---:|
+| NACA 0012, Re = 1 000, 4°, 48 mailles : C_l | 0.2400 | 0.3374 (+41 %) | 0.2485 (+3.5 %) | 0.2473 | 0.2446 |
+| idem, 96 mailles : C_l | 0.2196 | 0.2775 (+26 %) | 0.2242 (+2.1 %) | 0.2238 | 0.2217 |
+| idem, 96 mailles : C_d | 0.1267 | 0.1439 (+14 %) | 0.1284 (+1.3 %) | 0.1285 | 0.1305 |
+| Cylindre Re = 20, 96 mailles : C_d | 2.0113 | 2.0948 (+4.2 %) | 2.0126 (+0.1 %) | 2.0164 | 2.0631 |
+
+L'écart restant sur le profil diminue avec le maillage (3.5 → 2.1 % sur C_l) : les deux solveurs n'ont
+pas le même schéma. Le coût, lui, augmente quand M diminue : 145, 409 et 1 009 itérations à M = 0.3,
+0.1 et 0.05 (NACA laminaire, 96 mailles), contre 29 en incompressible.
+
+### 3.8 Sillage et champ lointain (C62)
+
+Les invariants de Riemann prennent le déficit de vitesse Δu d'un sillage pour une onde de pression
+ρ c Δu/2, ce qui freine sa sortie. En stationnaire, les faces sortantes subsoniques d'un champ lointain
+imposent maintenant la pression amont (corrigée du tourbillon et de la source). Cylindre à Re = 20,
+64 mailles autour, C_d selon la distance R du champ lointain (en diamètres) :
+
+| | R = 20 | R = 40 | R = 80 | écart 20 / 80 |
+|---|---:|---:|---:|---:|
+| incompressible | 2.0336 | 2.0162 | 2.0103 | 1.2 % |
+| M = 0.1, avant C62 | 2.1096 | 2.0570 | 2.0358 | 3.6 % |
+| M = 0.1 | 2.0359 | 2.0243 | 2.0204 | 0.8 % |
+| M = 0.4, avant C62 | 2.2044 | 2.1533 | 2.1331 | 3.3 % |
+| M = 0.4 | 2.1246 | 2.1198 | 2.1181 | 0.3 % |
+
+En fluide parfait sans correction de tourbillon (`vortex = "none"`), la pression imposée faisait moins
+bien : les invariants y sont gardés. En instationnaire aussi, pour laisser sortir les ondes.
+
+### 3.9 Corps épais en supersonique (`shock_fix`, C62)
+
+Cylindre complet en fluide parfait, O 64 × 32, champ lointain à 6 diamètres du centre, implicite
+(`cfl = 2`, `cfl_max = 50`). Jusqu'à C61, tous ces calculs s'arrêtaient dès les premières itérations.
+Pression d'arrêt exacte : formule de Rayleigh ; distance du choc : corrélation de Billig (approchée).
+
+| M | Flux | p d'arrêt / p∞ (exact) | Choc devant le corps, en rayons (Billig) | C_d | Itérations | Sans `shock_fix` : p d'arrêt ; C_l ; convergé |
+|---:|---|---:|---:|---:|---:|---|
+| 2 | Roe | 5.617 (5.640) | 1.33 (1.24) | 1.450 | 369 | 5.643 ; −0.005 ; oui |
+| 2 | HLLC | 5.617 | 1.33 | 1.450 | 324 | 5.655 ; −0.005 ; oui |
+| 3 | Roe | 12.133 (12.061) | 0.69 (0.65) | 1.348 | > 2 000 | 12.015 ; +0.016 ; oui |
+| 3 | HLLC | 12.134 | 0.69 | 1.348 | > 2 000 | 12.874 ; +0.004 ; non |
+| 6 | Roe | 45.996 (46.815) | 0.45 (0.44) | 1.266 | 405 | 45.903 ; +0.005 ; non |
+| 6 | HLLC | 45.993 | 0.45 | 1.266 | 1 008 | 48.333 ; −0.002 ; non |
+
+C_l (exact : 0) : au plus 1.4·10⁻⁶ avec `shock_fix`. **À M = 3 sur ce maillage, les résidus plafonnent vers
+10⁻⁵** : « non convergé » est annoncé, alors que la pression d'arrêt et C_l ne bougent plus ; avec 42 couches au
+lieu de 32, le calcul converge (676 itérations en Roe, 415 en HLLC ; p d'arrêt 11.96). M = 10 converge aussi sur ce second
+maillage (532 itérations, p d'arrêt 126.7).
+
+`shock_fix` mélange le flux HLL sur les faces des mailles où la pression fait plus que tripler entre une
+maille et ses voisines, complètement si elle est multipliée par 5. Un profil transsonique n'y arrive pas
+(choc à M = 0.8 : ≈ 2.4), une rampe à M = 2 non plus (1.7).
+
 ## 4. Performances (un cœur)
 
 Machine de développement (4 cœurs logiques Intel Xeon 2.1 GHz virtualisés), un seul
@@ -292,14 +369,15 @@ itérations implicites (~5 s) contre 16 136 itérations RK3 (177 s, mesuré avec
 calcul en parallèle ; ancien seuil `venkat_k` = 0.05). Durées totales de l'exemple
 (implicite, `venkat_k` = 0.3, résidus < 1e-8, machine libre, 2026-10-03) : 50 s pour
 12 288 cellules (452 itérations ; 112 s et 1 011 itérations avec l'ancien seuil 0.05, même
-jour), 6 min 50 s pour 49 152 cellules (868 itérations ; ~13 min avant).
+jour), 6 min 50 s pour 49 152 cellules (868 itérations ; ~13 min avant). Depuis C62 (26 décembre
+2026, trois calculs à la fois sur 4 cœurs) : 41 s et 451 itérations ; 9 min et 955 itérations.
 
 ## 5. Limites
 
 1. **Pas de turbulence** (ni RANS ni LES), **pas d'axisymétrique**, **CPU seulement**,
    gaz parfait. Un écoulement compressible turbulent (profil à Reynolds de vol, tuyère
    réelle) n'est pas calculable.
-2. **Transsonique (NACA 0012, M = 0.8)** : C_l à −0.15 % et C_d à −0.4 % (384 × 128) d'une
+2. **Transsonique (NACA 0012, M = 0.8)** : C_l à −0.2 % et C_d à −0.4 % (384 × 128) d'une
    référence **lue seulement dans un extrait** (§ 3.5). Chocs vers x = 0.64 (extrados) et 0.34 (intrados),
    comme dans la littérature (≈ 0.6 et ≈ 0.35) ; forme de C_p non comparée point par point.
    Le résultat dépend un peu de la définition du bord de fuite (ouvert : +1.3 % sur C_l) ; le
@@ -309,12 +387,12 @@ jour), 6 min 50 s pour 49 152 cellules (868 itérations ; ~13 min avant).
 4. **Pilotage du CFL implicite** calibré sur deux cas (NACA transsonique, plaque plane).
    Si les résidus cyclent : baisser `cfl_max` ; `cfl_cuts` règle le nombre de réductions
    automatiques.
-5. **Plaque plane** : C_f +2.7 % près du bord de fuite, qui ne diminue pas avec le maillage
-   (sortie placée au bord de fuite, § 3.3).
-6. **Bas Mach** : flux de Roe / HLLC sans préconditionnement. Mesuré correct à M = 0.2
-   (plaque plane) ; plus bas, non mesuré — la littérature (Guillard & Viozat 1999)
-   montre une perte de précision quand M → 0. En dessous de M ≈ 0.3, le solveur
-   incompressible est le bon outil.
+5. **Plaque plane** : C_f −1.9 % près du bord de fuite sur le maillage fin (sortie placée au bord
+   de fuite, § 3.3).
+6. **Bas Mach** : précis depuis C62 (§ 3.7), mais **lent** : pas de préconditionnement du pas de
+   temps, donc de plus en plus d'itérations quand M diminue (profil à Re = 1 000, 96 mailles :
+   145, 409 et 1 009 itérations à M = 0.3, 0.1 et 0.05). En dessous de M ≈ 0.3, le solveur incompressible reste le
+   bon outil : 29 itérations sur le même maillage.
 7. **Coût** : ~8-9 µs par itération et par cellule en implicite ; au-delà de ~50 000
    cellules, compter plus de 10 minutes par calcul stationnaire.
 8. **Le limiteur dépend un peu des axes** : il agit sur chaque composante de la vitesse
@@ -325,3 +403,7 @@ jour), 6 min 50 s pour 49 152 cellules (868 itérations ; ~13 min avant).
    0.3, employé pour les profils.
 9. **Couverture de la validation** : pas de cas visqueux avec choc (interaction choc /
    couche limite), un seul cas instationnaire (Sod).
+10. **Instationnaire** : pas de correction du champ lointain (ni vitesse induite, ni pression imposée
+    aux faces sortantes) : un sillage y est freiné comme avant C62 (§ 3.8). Placer la frontière loin.
+11. **Corps épais en supersonique** (§ 3.9) : validés en fluide parfait seulement, pression d'arrêt et
+    distance du choc ; le culot d'un écoulement sans viscosité n'a pas de référence.

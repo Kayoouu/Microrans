@@ -325,13 +325,13 @@ def test_monitor_tol_follows_slow_explicit_convergence():
     """monitor_tol en RK3 : la fenêtre fixe de 200 itérations, comparée à ses deux bouts,
     annonçait « convergé (efforts stabilisés) » à 1 100 itérations avec C_l à −2.5 % et C_d
     à −3.1 % (48 × 16, M = 0.7, α = 4°, monitor_tol = 1e-3 ; maillage d'avant C36). Référence :
-    résidus à 1e-9 en implicite (remesurée après C60 ; C59 : 0.6442 ; 192 × 64 : 0.7238)."""
+    résidus à 1e-9 en implicite (remesurée après C62 ; C60 : 0.6800 ; 192 × 64 : 0.7238)."""
     S = _naca(48, 16, 0.7, 4.0, steady_scheme="rk3", cfl=2.0, tol=1e-30, monitor_tol=1e-3,
               max_iter=6000)
     assert S.run_steady() and S.converged == "forces"
     cd, cl = _cd_cl(S)
-    assert cl == pytest.approx(0.680025, rel=2e-3)
-    assert cd == pytest.approx(0.0295398, rel=2e-3)
+    assert cl == pytest.approx(0.678237, rel=2e-3)
+    assert cd == pytest.approx(0.0273932, rel=2e-3)
 
 
 def test_no_stop_during_first_order_phase():
@@ -561,8 +561,8 @@ def test_implicit_cfl_cap_kept_during_transonic_startup():
 
 
 def test_transonic_example_lift_independent_of_limiter_threshold():
-    """NACA 0012, M = 0.8, 96 × 32 : C_l = 0.3471 sans limiteur (C59 : 0.3441 ; 384 × 128 :
-    0.3527), le même à 3e-4 près avec celui de l'exemple, à 1e-3 près avec K = 0.05.
+    """NACA 0012, M = 0.8, 96 × 32 : C_l = 0.3476 sans limiteur (C60 : 0.3471 ;
+    192 × 64 : 0.3515), le même à 3e-4 près avec celui de l'exemple, à 1e-3 près avec K = 0.05.
     Avant C36 (bord de fuite du maillage en O couvert par 5 rangées de mailles) : 0.3308, et
     0.3139 avec K = 0.05, écart attribué à tort au limiteur (tâche #30)."""
     from microrans.cli import examples_dir
@@ -583,7 +583,7 @@ def test_transonic_example_lift_independent_of_limiter_threshold():
     ex = load_config(examples_dir() / "compressible_naca0012_transsonique.toml")
     assert ex["solver"]["venkat_k"] == 0.3
     assert cl["exemple"] == pytest.approx(cl["sans limiteur"], abs=3e-4)
-    assert cl["sans limiteur"] == pytest.approx(0.3471, abs=5e-4)
+    assert cl["sans limiteur"] == pytest.approx(0.3476, abs=5e-4)
     assert cl["K = 0.05"] == pytest.approx(cl["sans limiteur"], abs=1e-3)
 
 
