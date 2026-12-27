@@ -3,6 +3,20 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-27 — T6 : chaleur turbulente en rotation contre des mesures (NASA CR-4396) et une DNS
+
+- Hôtes ntrs.nasa.gov et arxiv.org autorisés par l'utilisateur. Lus : CR-4396 vol. 1 (NTRS 19910021175, 39 essais, conduit carré, figures 15, 19, 29)
+  et Brethouwer 1710.10931 (tableau I ; figure 17a relevée dans le tracé vectoriel). `u_τ` instable à 2Ωh/U = 0.45 : 0.964, pas
+  0.988 (extrait de moteur de recherche faux).
+- Canal plan : frottement SST −0 à −7 % ; chaleur −19 à −60 %, car le Prandtl turbulent réel tombe sous 0.2 côté instable (0.85 ici).
+- Conduit carré 3D (52 800 mailles, 200 à 500 it, 3 à 8 min) : 5 essais tournants, 30 valeurs. Écart avec correction : paroi trailing −7 à
+  +18 % ; leading −62 à +18 % (moyenne −39 %) ; sans : −24 à +4 % et +1 à +86 % (+36 %). Mesure entre les deux : 25 / 30.
+- Sensibilités à (0.24, 0.13) : mailles ×1.5, 4 et 17 % ; entrée plate −27 % au premier point ; L = 26 d, 1 et 9 % ; SA +26 à +34 / −40 à −76 %.
+- 0.475 avec correction : pas stationnaire. Dernière itération (3.51, 4.18, 4.34) publiée un moment dans le brouillon ; moyenne
+  d'un calcul en temps : 3.35, 3.98, 4.01. Exemple du trou : avec / sans correction, chaleur 9.89 / 9.92e-3, Nu côté +x au bout 9.9 / 11.2.
+- Écarté : profil de jet du premier essai (débit 0.73 remis à l'échelle → cœur à 2.2 V au lieu de 1.6) ; faux numéro NTRS écrit de mémoire,
+  corrigé avant envoi. Paroi de chambre frottante : chaleur −0.03 %, perte de charge +0.02 % (les deux chiffres de la doc étaient justes).
+
 ## 2026-12-26 — T5 : temps et mémoire du trou radial tournant ; C66 trouvé (ouvert)
 
 - `tools/validation/cout_trou_tournant.py`, machine libre, une mesure : 18 192 mailles 152 s (0.59 s/it, 0.28 Go) ; 57 216 : 798 s

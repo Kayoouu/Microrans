@@ -1,4 +1,4 @@
-# Liste de travail (ordre = priorité ; mise à jour le 2026-12-26 ; jalons A, B, C)
+# Liste de travail (ordre = priorité ; mise à jour le 2026-12-27 ; jalons A, B, C)
 
 Méthode pour chaque tâche : mesurer d'abord (profil, chiffres de départ), changer, mesurer
 côte à côte dans les mêmes conditions, tests, docs (README, chiffres), commit, CI verte,
@@ -27,9 +27,11 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
 - [x] T5 Mesure du temps et de la mémoire sur ce cas : fait le 26 décembre (docs § 5). 152 s et 0.28 Go pour l'exemple. Reste :
       oscillation lente dans la bulle d'entrée, seulement en rotation (docs § 4 point 9) : résidu plancher 5e-6 (×1), 3.5e-5 (×2,
       relax_p 0.4), puis remontée ; physique ou algorithme : pas tranché (calcul en temps d'au moins 60 ms à 20 µs, ≈ 2 h).
-      PC de l'utilisateur pas mesuré. En-tête de l'exemple : « effet mesuré 0.02 % », doc « 0.03 % » : à vérifier.
-- [ ] **T6 (débloqué si l'utilisateur autorise ntrs.nasa.gov et arxiv.org)** : lire NASA CR-4396 (Wagner, Johnson, Hajek : chaleur
-      turbulente en rotation) et la DNS de Brethouwer, comparer §§ 3.6 et 3.14 aux vrais chiffres.
+      PC de l'utilisateur pas mesuré.
+- [x] T6 Chaleur turbulente en rotation contre NASA CR-4396 et la DNS de Brethouwer : fait le 27 décembre (docs § 3.6, 3.18).
+      Pistes (pas décidées) : (a) Prandtl turbulent variable en rotation ; (b) correction de rotation moins forte sur la paroi
+      stable (la mesure est entre avec et sans) : ne rien régler sur ces 30 points seuls ; (c) deuxième branche (écoulement vers l'axe),
+      même rapport, figure 30, et autres Re (essais 5, 6) ; (d) volume 2 et 3 : parois à perturbateurs.
 
 - [ ] **C66 (lot suivant)** : k-ω / SST, ω à la paroi d'ordre 1 : à y⁺ = 1.4 (centre), Nu −6 %, λ −13 % ; à 0.35, −2.3 % et −5 %
       (tuyau établi, README § 8 point 19). Code des essais : `c66_prototype.patch` (même dossier, `git apply` ; interrupteurs

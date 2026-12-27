@@ -13,8 +13,8 @@ Outil de simulation d'écoulements **incompressibles** (laminaires ou turbulents
   fluides non newtoniens (loi puissance, Carreau, Cross, Bingham, Herschel-Bulkley, Casson) ;
   zones poreuses (filtres, échangeurs : Darcy-Forchheimer, anisotropes) ; rotation propre
   (swirl) en axisymétrique et disques actuateurs (hélices, éoliennes, ventilateurs) ;
-  **repère tournant** 2D et 3D, laminaire et turbulent, avec flottabilité centrifuge (échange de chaleur
-  turbulent en rotation pas validé, `docs/repere_tournant.md`) ;
+  **repère tournant** 2D et 3D, laminaire et turbulent, avec flottabilité centrifuge (chaleur turbulente
+  en rotation : bonne sur une paroi, fausse sur l'autre, `docs/repere_tournant.md` § 3.18) ;
   polaires et balayages de paramètres ; reprise de calcul ; mailleur intégré et
   import/export Gmsh / SU2 / VTK / OpenFOAM ;
 - **compressible, 2D plan** : solveur en densité (flux de Roe ou HLLC, ordre 2 limité,
@@ -861,7 +861,8 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | idem, rotation propre (`swirl`), loi puissance n = 0.5 et 1.5 | couple (32 cellules) | −0.3 % ; +0.004 % | exact |
 | Repère tournant : couche d'Ekman (24 / 48 / 96 mailles sur 6 δ) ; Taylor-Couette (128 × 32) | vitesse ; vitesse et pression | 0.32 / 0.10 / 0.029 % ; 0.11 et 0.46 % (repère fixe : 0.11 et 0.46 %) ; autres : `docs/repere_tournant.md` | exact |
 | Conduite ronde tournante, laminaire (K_l = 1e3 et 1e5, 1 280 mailles) | débit à gradient de pression donné | −0.03 % ; +0.25 % | code spectral indépendant |
-| Canal tournant turbulent, SST corrigé, Re_b = 20 000, 2Ωh/U = 0.15 et 0.45 (128 mailles) | u_τ / u_τ sans rotation : paroi stable ; paroi instable | 0.769 et 0.576 ; 1.029 et 0.922 | DNS (extraits) : 0.825 et 0.594 ; – et 0.988 |
+| Canal tournant turbulent, SST corrigé, Re_b = 20 000, 2Ωh/U = 0.15 et 0.45 (128 mailles) | u_τ / u_τ sans rotation : paroi stable ; paroi instable | 0.769 et 0.576 ; 1.029 et 0.922 | DNS (Brethouwer, arXiv 1710.10931) : 0.825 et 0.594 ; 1.107 et 0.964 |
+| Conduit carré chauffé tournant, SST, Re = 25 000, Ωd/V = 0.24, Δρ/ρ = 0.13, à 4.7 / 8.5 / 12.4 d de l'entrée | Nu / Nu établi immobile, avec / sans correction de rotation | paroi bien refroidie 2.15, 2.36, 2.48 / 1.86, 2.02, 2.09 ; paroi opposée 0.33, 0.36, 0.43 / 0.78, 0.80, 0.95 | mesures NASA CR-4396 : 1.92, 2.10, 2.38 ; 0.74, 0.43, 0.77 |
 | Conduite ronde tournante, turbulente, SST, Re = 20 000, 2Ωd/U = 0.1 / 0.25 / 0.5 | λ / λ sans rotation | 1.141 / 1.265 / 1.387 | loi d'Ito et Nanbu (de mémoire) : 1.117 / 1.235 / 1.346 |
 | Conduite radiale tournante chauffée, laminaire, paroi chaude / froide (1 280 mailles) | débit ; température de mélange | +0.16 / +0.26 % ; 0.00 / −0.16 % | code spectral indépendant |
 | Convection centrifuge dans un anneau (384 × 64) | Ra critique | +0.47 % | stabilité linéaire (spectral) : 1 777 |
@@ -1372,12 +1373,14 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      en 2D), le gradient n'y convergeait pas du tout ;
    - LU directe seulement sous 2 000 cellules en 3D (au-delà : AMG ; LU 3D de 32 768
      cellules : 7 s par résolution contre 0.04 s en AMG).
-18. **Repère tournant** (`[rotation]`) : laminaire validé, thermique comprise. **L'échange de chaleur
-   turbulent en rotation est calculé, pas validé** : ne pas dimensionner un canal de refroidissement
-   réel avec. Frottement turbulent : SST (corrigé) est à 3 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres modèles
-   ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Trou court avec son entrée
-   (`trou_radial_tournant_3d`) : vérifié en laminaire, pas validé en turbulent ; temps et mémoire : § 5 du même document. Pas de
-   comparaison directe avec une expérience ; `docs/repere_tournant.md` § 4.
+18. **Repère tournant** (`[rotation]`) : laminaire validé, thermique comprise. **Chaleur
+   turbulente en rotation** : comparée à des mesures de la NASA (conduit carré, Re = 25 000), bonne sur la paroi vers laquelle Coriolis
+   pousse l'air, **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 62 % trop faible avec le réglage par défaut,
+   jusqu'à 86 % trop fort sans la correction de rotation ; la mesure est presque toujours entre les deux). Ne pas dimensionner
+   une pièce sur un seul calcul. Frottement turbulent : SST (corrigé) est à 0 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
+   modèles ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Trou rond court avec son entrée
+   (`trou_radial_tournant_3d`) : vérifié en laminaire, aucune mesure trouvée en turbulent ; temps et mémoire : § 5 du même document ;
+   `docs/repere_tournant.md` § 3.18 et 4.
 19. **k-ω et SST : frottement et chaleur trop faibles si la première maille est trop haute, même à y⁺ ≈ 1.** L'erreur est
    d'ordre 1 : ω varie comme 1/y² près de la paroi, et la valeur imposée à la paroi (recette de Menter, 60ν/(β₁y²)) laisse ω trop
    grand. Tuyau établi SST, Re_τ = 265, Pr = 0.7, écart à la limite des maillages fins (y⁺ au centre de la première maille) :

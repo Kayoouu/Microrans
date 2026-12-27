@@ -1,4 +1,4 @@
-# État du projet (mis à jour le 2026-12-26)
+# État du projet (mis à jour le 2026-12-27)
 
 ## Où on en est
 
@@ -9,11 +9,10 @@
   **C63** : schémas explicites faux sans message dès
   qu'une force est normale à une paroi (convection naturelle RK3 : vitesse fausse de 31 %, flux +5.6 %), corrigé.
 - **T2 fait (C64, U22, 26 décembre)** : canal et conduite tournants. Laminaire : 0.04 à 0.33 % d'un code spectral ;
-  turbulent : SST corrigé (Spalart-Shur) à 3 à 7 % de la DNS du canal, 2 à 3 % de la loi d'Ito et Nanbu ; SA jusqu'à 35 %
+  turbulent : SST corrigé (Spalart-Shur) à 0 à 7 % de la DNS du canal, 2 à 3 % de la loi d'Ito et Nanbu ; SA jusqu'à 35 %
   trop bas. SST pas convergé à 2Ωh/U ≥ 0.9.
 - **T3 fait (C65, 26 décembre)** : flottabilité centrifuge, échauffement par compression (`[energy] cp`). Laminaire validé
   (conduite chauffée tournante : ≤ 0.3 % d'un code spectral). **C65** : repère tournant faux sur triangles (vitesse 5 à 50 %).
-  **Pas validé : échange de chaleur turbulent en rotation** (calculé, aucune mesure lisible), trou court avec entrée.
 - **T4 fait (U23, 26 décembre)** : `[mesh] type = "hole"` (trou + chambre, hexaèdres), exemple `trou_radial_tournant_3d`
   (18 192 mailles, 251 it, 2 min 30), formulaires de l'interface (trou, repère tournant, cp, gravité), table « Entrées et
   sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
@@ -24,8 +23,12 @@
   incomplète** (oscillation dans la bulle d'entrée, sans effet > 0.05 % sur les bilans ; docs § 4 point 9).
 - **C66 (ouvert)** : k-ω et SST, frottement et chaleur trop faibles, d'ordre 1 en hauteur de première maille (y⁺ 1.4 : Nu −6 %,
   λ −13 %). README § 8 point 19, `a_faire.md`, `c66_prototype.patch`.
-- Références de T2 : cambridge.org, arxiv.org, kth.se, ansyshelp, altair, openfoam.com refusés par le réseau ;
-  seuls des extraits du moteur de recherche sont lisibles (à dire dans la doc).
+- **T6 fait (27 décembre)** : ntrs.nasa.gov et arxiv.org autorisés par l'utilisateur ; DNS de Brethouwer (1710.10931) et NASA CR-4396
+  (NTRS 19910021175) lues. Chaleur turbulente en rotation, conduit carré, contre 30 mesures : paroi où pousse Coriolis −7 à +18 %,
+  **paroi opposée refroidie jusqu'à 62 % trop peu** (sans correction de rotation : jusqu'à 86 % trop) ; mesure entre
+  les deux calculs 25 fois sur 30. En canal plan, chaleur −20 à −60 % (Prandtl turbulent réel < 0.2, ici 0.85).
+  `docs/repere_tournant.md` § 3.6 et 3.18, `tools/validation/conduit_carre_nasa.py`. Trou rond court à arête vive : aucune mesure trouvée.
+- Toujours refusés par le réseau : cambridge.org, kth.se, ansyshelp, altair, openfoam.com, turbmodels.larc.nasa.gov, export.arxiv.org.
 - Pause du 24 au 26 décembre, levée par l'utilisateur (« Go »). Les relances programmées restent
   désactivées (horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`, quotidienne
   `trig_01RCTjquBZw82GuKW83rPuSG`) : ne pas les réactiver sans demande.

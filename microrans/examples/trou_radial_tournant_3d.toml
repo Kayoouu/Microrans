@@ -2,7 +2,9 @@
 # Force centrifuge, Coriolis, flottabilité centrifuge et échauffement par compression.
 # Trou d'axe z (diamètre 10 mm, longueur 100 mm), percé dans une pièce qui tourne autour de l'axe y : l'entrée du
 # trou est à 250 mm de l'axe de rotation, la sortie à 350 mm. Air à 400 K, 20 m/s dans le trou (Re = 7 700).
-# PAS VALIDÉ par une mesure : l'échange de chaleur turbulent en rotation (docs/repere_tournant.md § 3 et 4).
+# Chaleur : PAS VALIDÉE sur un trou rond. Sur un conduit carré mesuré par la NASA (docs/repere_tournant.md § 3.18), bonne du
+# côté −x (vers lequel Coriolis pousse l'air), faussement faible du côté +x : refaire le calcul avec
+# [physics.model_options] rotation_correction = false ; la mesure y est presque toujours entre les deux.
 # microrans run2d trou_radial_tournant_3d
 [mesh]
 type = "hole"                      # trou de z = 0 à z = length, chambre en z < 0 ; hexaèdres
@@ -47,7 +49,7 @@ U = [0.0, 0.0, 1.25]
 T = 400.0
 
 [boundary.chamber]
-type = "symmetry"                  # paroi latérale glissante : sa couche limite n'est pas maillée (effet mesuré : 0.02 %)
+type = "symmetry"                  # paroi latérale glissante : sa couche limite n'est pas maillée (effet mesuré : 0.03 % sur la chaleur)
 
 [boundary.plate]                   # face percée ; sans T ni q : adiabatique
 type = "wall"
