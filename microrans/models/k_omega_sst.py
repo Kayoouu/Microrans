@@ -4,7 +4,7 @@ Réf. : Menter, Kuntz & Langtry, « Ten Years of Industrial Experience with the 
        Turbulence Model », Turbulence, Heat and Mass Transfer 4 (2003) ;
        https://turbmodels.larc.nasa.gov/sst.html
 ν_t = a1 k / max(a1 ω, S F2), limiteur de production 10 β* k ω, CD_kω borné à 1e-10.
-Condition pariétale : ω_w = 10 · 6ν / (β1 Δy₁²).
+Condition pariétale : 1/√ω = 0 (les solveurs résolvent g = 1/√ω) ; sorties : ω_w = 10 · 6ν / (β1 Δy₁²).
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ class MenterSST(TurbulenceModel):
     def wall_value(self, name, d1):
         d1 = float_array(d1)
         if name == "omega":
-            return 60.0 * self.nu / (self.beta1 * d1 ** 2)      # Menter ; 2D et 3D : sorties (1/√ω = 0)
+            return 60.0 * self.nu / (self.beta1 * d1 ** 2)      # Menter ; sorties seulement (1/√ω = 0)
         return d1 * 0.0
 
     def initial_state(self, flow, nut0):

@@ -348,7 +348,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE à projection incrémentale rotationnelle (instationnaire ; Guermond & Shen 2004), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
 | Temps | Euler, BDF2 à pas variable, Crank-Nicolson (θ automatique), RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique, message si le calcul oscille d'un pas à l'autre | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
-| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
+| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66, 1D : C71) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
 | Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` | buoyantBoussinesq d'OpenFOAM |
@@ -386,6 +386,9 @@ automatiques, écoulement de Womersley où la pression est uniforme) :
 | `rk3` (SSP) | explicite | 3 | 3.01 | 3.07 | Courant ≲ 1.2, Dn ≲ 1.25 |
 | `rk4` | explicite | 4 | 4.1 | 4.10 | Courant ≲ 1.4, Dn ≲ 1.39 |
 | `ab2` | explicite multipas | 2 | 2.0 | 2.01 | Courant ≲ 0.5, Dn ≲ 0.5 |
+
+Avec un modèle de turbulence (canal pulsé 1D, k-ω et SST, Re_τ = 395, 96 mailles, contre SDIRK3 à 2 048 pas, 28 décembre 2026) :
+euler 1.0, bdf2 2.0, cn 2.0, sdirk2 2.0, sdirk3 2.9 à 3.0 en moyenne ; k-ω, 48 mailles : rk2 2.0, rk3 3.1, ab2 2.0. Comme avant C71.
 
 (limites de Courant. Théorie 1D, rk2 / rk3 / rk4 / ab2 : 0.87 / 1.62 / 1.74 / 0.58 avec `kappa`,
 1.00 / 1.17 / 1.38 / 0.49 avec `linearUpwind`. Mesure, tourbillon advecté 24² : stable jusqu'à
@@ -884,7 +887,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | idem, maillage fin (27 720 cellules) | minimum / mi-transition / C_f max | 1.42e5 / 1.94e5 / 0.00467 | écart de maillage : 3 % |
 | T3A-, U = 19.8 m/s, Tu = 0.85 % | minimum de C_f ; 90 % de la transition | 1.28e6 ; 1.38e6 ; **maillage fin : 1.42e6 ; 1.51e6** | ≈ 1.45e6 ; > 2.0e6 (lecture graphique ±5 %) |
 | T3B, U = 9.4 m/s, Tu = 6.1 % | minimum / maximum de C_f ; C_f min | 7.0e4 / 1.4e5 ; 0.0048 | ≈ 6e4 / 1.25e5 ; ≈ 0.0034 (lecture graphique) |
-| Canal 1D Re_τ = 395 (entièrement turbulent) | U_b⁺ | 17.18 (SST seul 17.38) | 17.20 (Dean) |
+| Canal 1D Re_τ = 395 (entièrement turbulent) | U_b⁺ | 17.06 (SST seul 17.25) | 17.20 (Dean) |
 
 Avant C66 : T3A, minimum à 1.43e5 et maximum de 0.00449 (fin : 1.49e5 et 0.00452) ; T3A-, 1.36e6 (fin : 1.42e6). Les deux schémas
 tendent vers les mêmes valeurs ; le nouveau demande un bord d'attaque plus fin, l'ancien une première maille plus fine.
@@ -1013,8 +1016,12 @@ Remesuré le 23 décembre 2026 avec les schémas de C55 et, pour le cylindre, le
 |--------|-----------:|-----------:|------------:|-----------:|
 | SA     | 17.63 | +2.5 % | 23.80 | −4.3 % |
 | k-ε LS | 18.68 | +8.6 % | 24.55 | −1.2 % |
-| k-ω 06 | 17.52 | +1.9 % | 24.34 | −2.1 % |
-| SST    | 17.38 | +1.0 % | 23.89 | −3.9 % |
+| k-ω 06 | 17.40 | +1.1 % | 24.19 | −2.7 % |
+| SST    | 17.25 | +0.3 % | 23.75 | −4.5 % |
+
+Remesuré le 28 décembre 2026 (C71 : ω à la paroi, comme en 2D depuis C66 ; avant : k-ω 17.52 et 24.34, SST 17.38 et
+23.89). Écart à un maillage 4 fois plus fin (768 mailles, y₁⁺ = 0.05), aux deux Re_τ : 0.1 % en k-ω et SST (avant 0.3 à 0.6 %),
+0.1 à 0.2 % en SA, 0.6 à 1 % en k-ε. Même débit que le solveur 2D, à 0.1 % près jusqu'à y₁⁺ = 0.8 (SA : 0.2 %).
 
 Dean (1978) est une corrélation empirique à quelques % près : ces écarts ne valident ni
 n'invalident un modèle. URANS pulsé (ω⁺ = 0.01, A = 10) : ⟨τ_w⟩ = 1.0000(4) pour tous les
@@ -1401,8 +1408,8 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    | 8 | −3.4, +7.2, +2.8 % | −8.6, +20, +8.2 % | −8.3, +19, +7.8 % | −6.0, +4.9 % |
 
    Jusqu'à C65, k-ω et SST gardaient une erreur d'ordre 1 même à y⁺ < 1 : ω varie comme 1/y² près de la paroi, et le schéma ne le
-   suivait pas. C'est maintenant g = 1/√ω, linéaire en y, qui est résolu. **Le solveur 1D (canal) n'est pas corrigé** : débit trop grand
-   de 0.7 % à y₁⁺ = 0.2 (défaut) et de 2.1 % à 0.8, en k-ω et SST (Re_τ = 395).
+   suivait pas. C'est maintenant g = 1/√ω, linéaire en y, qui est résolu, en 2D, en 3D et, depuis C71, dans le solveur 1D (canal,
+   Re_τ = 395, k-ω et SST : débit à 0.1 % de la limite à y₁⁺ = 0.2, à 0.3 % à 0.8 ; avant : +0.6 et +2.1 %).
    Corriger cette erreur ne corrige pas les modèles : SST surestime le transfert de chaleur en canal et en conduit droits (+11 % sur
    une DNS à Re_b = 20 000, +20 % sur Gnielinski à Re_τ = 2 000), ce que l'ancienne erreur cachait en partie.
 

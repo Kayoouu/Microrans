@@ -18,14 +18,76 @@ import numpy as np
 from .flow import FlowField, bulk_velocity, centerline_velocity, initial_guess, wall_shear
 from .grid import Grid
 from .models.base import TurbulenceModel
-from .numerics import diffusion, solve_transport
+from .numerics import at_faces, ddy, diffusion, nut_faces, solve_transport
 
 
-class ImplicitStep:
+def transported(fields: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Grandeurs intégrées en temps et en espace : g = 1/√ω, nul aux parois, à la place de ω ; les autres
+    inchangées.
+
+    Près d'une paroi, ω = 6ν/(βy²) : un schéma centré ne le suit pas (erreur d'ordre 1 : débit du canal +0.6 %
+    à y₁⁺ = 0.2, +2.1 % à 0.8), alors que g y est linéaire, donc exact (C66 en 2D et 3D ; Kalitzin, Gould et
+    Benton, 1996, de mémoire). L'état (`Solution.state`), les modèles et les sorties gardent ω."""
+    out = dict(fields)
+    if "omega" in out:
+        g = 1.0 / np.sqrt(out["omega"])
+        g[0] = g[-1] = 0.0
+        out["omega"] = g
+    return out
+
+
+def physical(model, fields: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Inverse de `transported` ; ω aux parois : valeur du modèle (sorties seulement)."""
+    out = dict(fields)
+    if "omega" in out:
+        w = np.empty_like(out["omega"])
+        w[1:-1] = 1.0 / out["omega"][1:-1] ** 2
+        w[0], w[-1] = model.wall_values("omega")
+        out["omega"] = w
+    return out
+
+
+def _g_equation(grid: Grid, g, gamma, source, sink):
+    """Équation de ω multipliée par −g³/2, g = 1/√ω, comme en 2D (Step2D._g_sources, FVM.downhill) :
+    ∂g/∂t = ∂/∂y(Γ ∂g/∂y) − 3Γ g'²/g − (g³/2)(S − Dω).
+
+    Renvoie la source et le puits de g (Newton, ≥ 0), puis le terme en g'²/g sous la forme de deux coefficients
+    c ≥ 0 vers les noeuds voisins plus bas (Σ c (g_P − g_N) = 3Γg'²/g) : implicite, il ne crée pas d'extremum."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w = 1.0 / g ** 2
+        w[0] = w[-1] = 0.0                       # parois : pas de source (g y est imposé)
+        q = source - sink * w
+        newton = np.maximum(sink + 1.5 * g ** 2 * q, 0.0)
+        src = newton * g - 0.5 * g * g * g * q
+        puits = newton + np.where(src < 0.0, -src / g, 0.0)
+        jump = np.diff(g)
+        west, east = np.maximum(jump[:-1], 0.0), np.maximum(-jump[1:], 0.0)
+        cw, ce = west / grid.dy[:-1], east / grid.dy[1:]
+        slope2 = np.minimum(ddy(grid, g)[1:-1] ** 2, 4.0 * np.maximum(cw, ce) ** 2)
+        total = 3.0 * gamma[1:-1] * slope2 / g[1:-1]
+        drop = cw * west + ce * east
+        share = np.where(drop > 0.0, total / np.where(drop > 0.0, drop, 1.0), 0.0)
+    return np.maximum(src, 0.0), puits, (cw * share, ce * share)
+
+
+class _Step:
+    """Partie commune : diffusivité aux faces et équation de ω écrite pour g. `state` : itéré courant
+    (variables du modèle), à donner avant chaque appel de `model.update`."""
+
+    state: dict[str, np.ndarray] = {}
+
+    def _faces(self, name, gamma, model):
+        if model is None or name == "nu_tilde":      # SA diffuse ν̃, linéaire près de la paroi
+            return gamma
+        return model.nu + nut_faces(self.grid, gamma - model.nu)
+
+
+class ImplicitStep(_Step):
     """Un pas implicite  a0·φ^{n+1} + hist = S_exp − D_imp·φ^{n+1} + ∂/∂y(Γ ∂φ/∂y).
 
     Euler implicite : a0 = 1/Δt,  hist = −φ^n/Δt
     BDF2            : a0 = 3/(2Δt), hist = (−4φ^n + φ^{n−1})/(2Δt)
+    `history` : grandeurs transportées (g = 1/√ω pour ω) ; `solve` rend les variables du modèle (ω).
     """
 
     def __init__(self, grid: Grid, a0: float, history: dict[str, np.ndarray]):
@@ -36,9 +98,16 @@ class ImplicitStep:
     def solve(self, name, gamma, source, sink, wall_values=(0.0, 0.0), model=None):
         if model is not None:
             wall_values = model.wall_values(name)
+        gamma_f, links = self._faces(name, gamma, model), None
+        if name == "omega":
+            old = transported({name: self.state[name]})[name]
+            source, sink, links = _g_equation(self.grid, old, gamma, source, sink)
         rhs = np.asarray(source, dtype=float) - self.history[name]
         diag = self.a0 + np.asarray(sink, dtype=float)
-        phi = solve_transport(self.grid, gamma, diag, rhs, wall_values)
+        phi = solve_transport(self.grid, gamma_f, diag, rhs,
+                              (0.0, 0.0) if name == "omega" else wall_values, links)
+        if name == "omega":
+            phi = physical(model, {name: np.maximum(phi, 0.01 * old)})[name]
         if model is not None and name in model.floors:
             phi[1:-1] = np.maximum(phi[1:-1], model.floors[name])
         return phi
@@ -55,20 +124,30 @@ class ImplicitStep:
                    {k: (-2.0 * current[k] + 0.5 * previous[k]) / dt for k in current})
 
 
-class EvalStep:
+class EvalStep(_Step):
     """« Pas » d'évaluation explicite : calcule F(φ) = S − D·φ + d/dy(Γ dφ/dy) pour chaque
     variable que le modèle résoudrait, sans rien résoudre (φ inchangé : évaluation de
-    Jacobi, chaque équation voit l'état de départ). Utilisé par les schémas explicites."""
+    Jacobi, chaque équation voit l'état de départ). Utilisé par les schémas explicites.
+    F porte sur les grandeurs transportées (g = 1/√ω pour ω) ; `sink` : taux local, pour
+    `explicit_dt_limit`."""
 
     def __init__(self, grid: Grid, state: dict[str, np.ndarray]):
         self.grid, self.state, self.F, self.gamma, self.sink = grid, state, {}, {}, {}
 
     def solve(self, name, gamma, source, sink, wall_values=(0.0, 0.0), model=None):
         phi = self.state[name]
-        self.gamma[name] = np.broadcast_to(np.asarray(gamma, dtype=float), phi.shape)
-        self.sink[name] = np.broadcast_to(np.asarray(sink, dtype=float), phi.shape)
-        f = (np.asarray(source, dtype=float) - np.asarray(sink, dtype=float) * phi
-             + diffusion(self.grid, np.asarray(gamma, dtype=float), phi))
+        old, links = transported({name: phi})[name], None
+        gamma = np.broadcast_to(np.asarray(gamma, dtype=float), phi.shape)
+        if name == "omega":
+            source, sink, links = _g_equation(self.grid, old, gamma, source, sink)
+        self.gamma[name] = self._faces(name, gamma, model)
+        self.sink[name] = np.array(np.broadcast_to(np.asarray(sink, dtype=float), phi.shape))
+        f = (np.asarray(source, dtype=float) - np.asarray(sink, dtype=float) * old
+             + diffusion(self.grid, self.gamma[name], old))
+        if links is not None:
+            jump = np.diff(old)
+            f[1:-1] += links[1] * jump[1:] - links[0] * jump[:-1]
+            self.sink[name][1:-1] += 4.0 * (links[0] + links[1])     # d(g'²/g) = 2 g' dg'/g : 2 fois 2 noeuds
         f[0] = f[-1] = 0.0
         self.F[name] = f
         return phi
@@ -116,8 +195,8 @@ def explicit_dt_limit(grid: Grid, gammas, sinks=None, scheme: str = "rk4") -> fl
     """Δt max de stabilité d'un schéma explicite (borne de Gershgorin du spectre).
 
     Pour chaque équation : λ_max ≤ max_i [2(Γ_w/Δy_w + Γ_e/Δy_e)/vol_i + D_i], avec Γ la
-    diffusivité (U : ν + ν_t ; SA : (ν + ν̃)/σ...) et D le puits linéarisé (ex. 2βω pour
-    ω, très raide près de la paroi en k-ω). En proche paroi (Δy ~ y⁺/Re_τ) cette limite
+    diffusivité (U : ν + ν_t ; SA : (ν + ν̃)/σ...), aux noeuds ou aux faces, et D le puits
+    linéarisé (très raide près de la paroi pour ω). En proche paroi (Δy ~ y⁺/Re_τ) cette limite
     est minuscule : c'est pourquoi le RANS/URANS résolu à la paroi utilise l'implicite.
     """
     if isinstance(gammas, np.ndarray):
@@ -125,7 +204,7 @@ def explicit_dt_limit(grid: Grid, gammas, sinks=None, scheme: str = "rk4") -> fl
     sinks = list(sinks) if sinks is not None else [None] * len(gammas)
     lam = 0.0
     for gam, snk in zip(gammas, sinks):
-        g = 0.5 * (gam[:-1] + gam[1:]) / grid.dy
+        g = at_faces(grid, gam) / grid.dy
         rate = 2.0 * (g[:-1] + g[1:]) / grid.volumes[1:-1]
         if snk is not None:
             rate = rate + np.maximum(snk[1:-1], 0.0)
@@ -138,7 +217,7 @@ def model_diffusivities(model, grid, nu, U, state):
     flow = FlowField.from_velocity(grid, U)
     ev = EvalStep(grid, dict(state))
     model.update(dict(state), flow, ev)
-    return ([nu + model.eddy_viscosity(state, flow), *ev.gamma.values()],
+    return ([nu + nut_faces(grid, model.eddy_viscosity(state, flow)), *ev.gamma.values()],
             [None, *ev.sink.values()])
 
 
@@ -221,18 +300,20 @@ def solve_steady(model: TurbulenceModel, grid: Grid, nu: float, forcing: float =
     residuals = []
     converged = False
     it = 0
+    old = transported({"U": U, **state})
     for it in range(1, max_iter + 1):
-        old = {"U": U, **state}
         flow = FlowField.from_velocity(grid, U)
         nut = model.eddy_viscosity(state, flow)
         step = ImplicitStep.euler(grid, dt, old)
-        U = step.solve("U", nu + nut, source, 0.0)
+        step.state = state
+        U = step.solve("U", nu + nut_faces(grid, nut), source, 0.0)
         flow = FlowField.from_velocity(grid, U)
-        state_new = model.update(state, flow, step)
-        state = {k: state[k] + relax * (state_new[k] - state[k]) for k in state_new}
-        new = {"U": U, **state}
+        solved = transported(model.update(state, flow, step))
+        new = {"U": U, **{k: old[k] + relax * (solved[k] - old[k]) for k in solved}}
+        state = physical(model, {k: new[k] for k in solved})
         _check_finite(new, f"itération {it}")
         res = _relative_change(new, old)
+        old = new
         residuals.append(res)
         if verbose and (it % log_every == 0 or it == 1):
             txt = "  ".join(f"{k}={v:.2e}" for k, v in res.items())
@@ -266,22 +347,26 @@ class UnsteadyResult:
 
 
 def _explicit_rhs(model, grid, nu, f, Y):
-    """F(Y, t) de tous les champs (U et turbulence), évaluation explicite."""
+    """F(Y, t) de tous les champs transportés (U et turbulence), évaluation explicite."""
     U = Y["U"]
-    state = {k: Y[k] for k in model.variables}
+    state = physical(model, {k: Y[k] for k in model.variables})
     flow = FlowField.from_velocity(grid, U)
     nut = model.eddy_viscosity(state, flow)
-    FU = f + diffusion(grid, nu + nut, U)
+    FU = f + diffusion(grid, nu + nut_faces(grid, nut), U)
     FU[0] = FU[-1] = 0.0
     ev = EvalStep(grid, state)
     model.update(state, flow, ev)
     return {"U": FU, **ev.F}
 
 
-def _clip(model, Y):
-    """Valeurs pariétales et planchers après un étage explicite."""
+def _clip(model, Y, old):
+    """Valeurs pariétales et planchers après un étage explicite (`old` : début du pas)."""
     Y["U"][0] = Y["U"][-1] = 0.0
     for k in model.variables:
+        if k == "omega":                             # g = 1/√ω : nul aux parois, ω borné
+            Y[k][0] = Y[k][-1] = 0.0
+            Y[k] = np.clip(Y[k], 0.01 * old[k], 1.0 / np.sqrt(model.floors[k]))
+            continue
         Y[k][0], Y[k][-1] = model.wall_values(k)
         if k in model.floors:
             Y[k][1:-1] = np.maximum(Y[k][1:-1], model.floors[k])
@@ -309,7 +394,8 @@ def solve_unsteady(model: TurbulenceModel, grid: Grid, nu: float,
         raise ValueError("t_end doit être > temps initial + dt.")
     linear = len(model.variables) == 0
 
-    current = {"U": initial.U.copy(), **{k: v.copy() for k, v in initial.state.items()}}
+    # `current`, `previous`, Y, F : grandeurs transportées (g = 1/√ω pour ω)
+    current = transported({"U": initial.U.copy(), **{k: v.copy() for k, v in initial.state.items()}})
     previous = None
     F_prev = None
     rec = {k: np.empty(n_steps + 1) for k in ("t", "f", "tb", "tt", "ub", "uc", "inner")}
@@ -321,20 +407,23 @@ def solve_unsteady(model: TurbulenceModel, grid: Grid, nu: float,
         rec["uc"][i] = centerline_velocity(grid, U)
         rec["inner"][i] = n_inner
 
-    def implicit_solve(step, f, U, state):
+    def implicit_solve(step, f, Y):
+        """Sous-itérations à partir de Y (grandeurs transportées)."""
         source = np.full(grid.n, f)
         inner = 0
+        state = physical(model, {k: Y[k] for k in model.variables})
         for inner in range(1, max_inner + 1):
-            nut = model.eddy_viscosity(state, FlowField.from_velocity(grid, U))
-            U_new = step.solve("U", nu + nut, source, 0.0)
-            flow = FlowField.from_velocity(grid, U_new)
-            state_new = model.update(state, flow, step)
-            state_new = {k: state[k] + relax * (state_new[k] - state[k]) for k in state_new}
-            change = _relative_change({"U": U_new, **state_new}, {"U": U, **state})
-            U, state = U_new, state_new
+            nut = model.eddy_viscosity(state, FlowField.from_velocity(grid, Y["U"]))
+            step.state = state
+            U = step.solve("U", nu + nut_faces(grid, nut), source, 0.0)
+            solved = transported(model.update(state, FlowField.from_velocity(grid, U), step))
+            new = {"U": U, **{k: Y[k] + relax * (solved[k] - Y[k]) for k in solved}}
+            state = physical(model, {k: new[k] for k in solved})
+            change = _relative_change(new, Y)
+            Y = new
             if linear or max(change.values()) < inner_tol:
                 break
-        return U, state, inner
+        return Y, inner
 
     if scheme in ERK_TABLES or scheme == "ab2":
         dt_lim = explicit_dt_limit(grid, *model_diffusivities(
@@ -357,18 +446,14 @@ def solve_unsteady(model: TurbulenceModel, grid: Grid, nu: float,
                 step = ImplicitStep.euler(grid, dt, current)
             else:
                 step = ImplicitStep.bdf2(grid, dt, current, previous)
-            if previous is None:
-                U = current["U"]
-                state = {k: current[k] for k in model.variables}
-            else:
+            Y = current
+            if previous is not None:
                 # Prédicteur : extrapolation linéaire en temps (réduit les sous-itérations).
-                U = 2.0 * current["U"] - previous["U"]
-                state = {}
+                Y = {"U": 2.0 * current["U"] - previous["U"]}
                 for k in model.variables:
                     guess = 2.0 * current[k] - previous[k]
-                    state[k] = np.where(guess > 0.0, guess, current[k])
-            U, state, inner = implicit_solve(step, f, U, state)
-            new = {"U": U, **state}
+                    Y[k] = np.where(guess > 0.0, guess, current[k])
+            new, inner = implicit_solve(step, f, Y)
         elif scheme in DIRK_TABLES:
             A, c = DIRK_TABLES[scheme]
             Fs, inner = [], 0
@@ -382,10 +467,8 @@ def solve_unsteady(model: TurbulenceModel, grid: Grid, nu: float,
                 known = {k: current[k] + dt * sum(A[i][j] * Fs[j][k] for j in range(i))
                          for k in current}
                 step = ImplicitStep(grid, a0, {k: -a0 * v for k, v in known.items()})
-                U, state, it_i = implicit_solve(step, float(forcing(ti)), Y["U"].copy(),
-                                                {k: Y[k].copy() for k in model.variables})
+                Y, it_i = implicit_solve(step, float(forcing(ti)), Y)
                 inner += it_i
-                Y = {"U": U, **state}
                 Fs.append({k: a0 * (Y[k] - known[k]) for k in Y})
             new = Y                                  # schémas raides-précis : yⁿ⁺¹ = dernier étage
         elif scheme in ERK_TABLES:
@@ -394,10 +477,10 @@ def solve_unsteady(model: TurbulenceModel, grid: Grid, nu: float,
             for i in range(len(b)):
                 Yi = current if i == 0 else _clip(model, {
                     k: current[k] + dt * sum(A[i][j] * Fs[j][k] for j in range(i) if A[i][j])
-                    for k in current})
+                    for k in current}, current)
                 Fs.append(_explicit_rhs(model, grid, nu, float(forcing(tn + c[i] * dt)), Yi))
             new = _clip(model, {k: current[k] + dt * sum(bj * Fj[k] for bj, Fj in zip(b, Fs))
-                                for k in current})
+                                for k in current}, current)
             inner = len(b)
         else:                                        # ab2
             Fn = _explicit_rhs(model, grid, nu, float(forcing(tn)), current)
@@ -405,12 +488,12 @@ def solve_unsteady(model: TurbulenceModel, grid: Grid, nu: float,
                 new = {k: current[k] + dt * Fn[k] for k in current}
             else:
                 new = {k: current[k] + dt * (1.5 * Fn[k] - 0.5 * F_prev[k]) for k in current}
-            new = _clip(model, new)
+            new = _clip(model, new, current)
             F_prev = Fn
             inner = 1
         U = new["U"]
-        state = {k: new[k] for k in model.variables}
-        _check_finite(new, f"t = {t:.4g}")
+        state = physical(model, {k: new[k] for k in model.variables})
+        _check_finite({"U": U, **state}, f"t = {t:.4g}")
         previous, current = current, new
         record(n, t, f, U, inner)
         if store_from is not None and t > store_from - 1e-12 * max(1.0, abs(t)):
@@ -425,7 +508,7 @@ def solve_unsteady(model: TurbulenceModel, grid: Grid, nu: float,
                   f"U_b={rec['ub'][n]:.4f}  sous-it={inner}")
 
     final = Solution(model, grid, nu, current["U"],
-                     {k: current[k] for k in model.variables}, time=t0 + n_steps * dt)
+                     physical(model, {k: current[k] for k in model.variables}), time=t0 + n_steps * dt)
     empty = np.empty((0, grid.n))
     return UnsteadyResult(
         final=final, times=rec["t"], forcing=rec["f"], tau_bottom=rec["tb"],

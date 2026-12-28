@@ -28,7 +28,14 @@ class Ops1D:
         return ddy(self.grid, f) ** 2
 
     def grad_dot(self, f, g, fname=None, gname=None):
-        return ddy(self.grid, f) * ddy(self.grid, g)
+        return self._ddy(f, fname) * self._ddy(g, gname)
+
+    def _ddy(self, f, name):
+        if name != "omega":
+            return ddy(self.grid, f)
+        g = 1.0 / np.sqrt(f)                     # ∇ω = −2 g⁻³ ∇g, g = 1/√ω, nul aux parois
+        g[0] = g[-1] = 0.0
+        return -2.0 * f * np.sqrt(f) * ddy(self.grid, g)
 
 
 class TurbulenceModel(ABC):
