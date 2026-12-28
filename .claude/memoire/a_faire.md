@@ -61,6 +61,9 @@ manquer, mais veut que les agents fassent leur travail jusqu'au bout : missions 
 - C69 : termes D et E d'ordre 2 ; limite exacte du modèle en tuyau λ −7.48 % (le modèle est faible, plus le code). NACA k-ε : C_d −4.3 %.
 - C70 : détection « tourne en rond » qui baisse relax_U et relax_turb ; pas encore prouvée sur le gros trou (145 536 mailles).
 - C71 : ω 1D en g = 1/√ω : débit à 0.1 % de la limite à y₁⁺ 0.2 (avant +0.6 %), 0.3 % à 0.8 (avant +2.1 %).
+- **Copies de secours** envoyées le 28 décembre à 20:50 UTC (accord de l'utilisateur) : `claude/sauvegarde-c67-prandtl`, `-c68-rotation`,
+  `-c69-keps`, `-c70-convergence`, `-c71-solveur-1d` ; [skip ci], provisoires. Conteneur perdu : repartir de là. Les remettre à jour sans
+  envoi forcé : `git commit-tree <arbre> -p <tête de l'agent> -p <copie précédente>`. À supprimer par l'utilisateur une fois les lots intégrés.
 Reste ensuite : S10 (e) cylindre Re 100 ; décisions de l'utilisateur (prototype d'interface, release, essai sur un vrai PC).
 
 Une étape validée (référence exacte ou publiée, écart mesuré) avant de commencer la suivante ; à chaque
