@@ -51,6 +51,16 @@ rapport dans `<scratchpad>/ag/<nom>/RAPPORT.md` ; consignes communes : `<scratch
 - [ ] C70 `robustesse` : réglages automatiques en 3D turbulent (T4 b, c), `convection_turb` d'ordre 2 (C66 f), non-convergences en
       rotation, perte de charge du maillage léger.
 - [ ] C71 `un_d` : solveur 1D (C66 d), avertissement y⁺ (C66 e), gradient de bord (S10 b), lignes « avant C55 / C66 » (S10 d).
+**Point d'étape du 28 décembre, 20:35 UTC** (chiffres des agents, pas encore revérifiés ; l'utilisateur prévient que les tokens peuvent
+manquer : agents limités à conclure, pas de nouvel agent, intégrer d'abord C71, C69, C67) :
+- C67 : Kays-Crawford (Pr_t 1.7 à la paroi, 0.85 au loin) par défaut sauf k-ε : SST +9.9 → +2.7 % en moyenne (Pr 0.3 à 1.5, tuyau et canal,
+  60 valeurs de DNS). Moins bon : conduite carrée (+0.3 → −6.8 %, Pr 1), SA à Pr > 1.5 (−2 → −7.4 %).
+- C68 : l'écart à la DNS côté instable vient en partie du calcul 1D, qui ne contient pas les rouleaux longitudinaux. Calcul dans le plan (y, z),
+  SST corrigé : Ro 0.15 : −5 à −1 % (3πh), Ro 0.45 : −9 %, Ro 0.65 : −37 % (1D : −18, −44, −59 %). EARSM : négatif (ne converge pas à
+  Ro ≥ 0.45, frottement +15 à +46 %). Flottabilité dans k et ω : petit gain, calcul NASA pas convergé.
+- C69 : termes D et E d'ordre 2 ; limite exacte du modèle en tuyau λ −7.48 % (le modèle est faible, plus le code). NACA k-ε : C_d −4.3 %.
+- C70 : détection « tourne en rond » qui baisse relax_U et relax_turb ; pas encore prouvée sur le gros trou (145 536 mailles).
+- C71 : ω 1D en g = 1/√ω : débit à 0.1 % de la limite à y₁⁺ 0.2 (avant +0.6 %), 0.3 % à 0.8 (avant +2.1 %).
 Reste ensuite : S10 (e) cylindre Re 100 ; décisions de l'utilisateur (prototype d'interface, release, essai sur un vrai PC).
 
 Une étape validée (référence exacte ou publiée, écart mesuré) avant de commencer la suivante ; à chaque
