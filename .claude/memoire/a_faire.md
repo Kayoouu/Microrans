@@ -39,6 +39,20 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
       (d) solveur 1D : garde l'ancien ω à la paroi (débit +0.7 % à y₁⁺ = 0.2, +2.1 % à 0.8) ;
       (e) avertir dès y⁺ > 2 (aujourd'hui 5) : λ +5 à +7 % à y⁺ = 3 en k-ω et SST ; (f) `convection_turb` d'ordre 2 par défaut (chaleur de l'exemple : 4.7 % d'écart).
 
+## En cours : « Corrige tout et continue, utilise plusieurs agents » (utilisateur, 28 décembre 2026, soir)
+
+Cinq agents lancés le 28 décembre vers 19:10 UTC, chacun dans sa copie (`git worktree list`, sous `.claude/worktrees/`), commits locaux,
+rapport dans `<scratchpad>/ag/<nom>/RAPPORT.md` ; consignes communes : `<scratchpad>/ag/CONSIGNES.md`. L'agent principal seul intègre
+(un lot à la fois : relecture, suite, bancs, poussée, CI) et tient la mémoire. Conteneur remplacé = copies perdues : relancer.
+- [ ] C67 `prandtl` : Prandtl turbulent variable (Kays…), chaleur SST +11 % sans rotation (reste C66 b).
+- [ ] C68 `rotation` : paroi chaude en rotation (reste C66 a, pistes T6) : flottabilité dans k et ω, corrections publiées, EARSM + flux
+      algébrique ; jugé sur la DNS du canal, vérifié sans réglage sur la NASA. Résultat négatif possible.
+- [ ] C69 `keps` : k-ε dépendant du maillage (C66 c), k-ε sur profil (S10 c).
+- [ ] C70 `robustesse` : réglages automatiques en 3D turbulent (T4 b, c), `convection_turb` d'ordre 2 (C66 f), non-convergences en
+      rotation, perte de charge du maillage léger.
+- [ ] C71 `un_d` : solveur 1D (C66 d), avertissement y⁺ (C66 e), gradient de bord (S10 b), lignes « avant C55 / C66 » (S10 d).
+Reste ensuite : S10 (e) cylindre Re 100 ; décisions de l'utilisateur (prototype d'interface, release, essai sur un vrai PC).
+
 Une étape validée (référence exacte ou publiée, écart mesuré) avant de commencer la suivante ; à chaque
 étape, dire ce qui est validé et ce qui ne l'est pas. Le reste de la liste (S10…) attend.
 
