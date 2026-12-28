@@ -15,7 +15,9 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
 - Prototype B d'avant (exposant local) : perte de charge −4 à −5 % sur le trou, jugé moins bon ; c'était l'ancienne valeur qui était
   fausse dans l'autre sens. Limite commune des deux codes : perte 130, chaleur 10.3e-3.
 - Bancs : 20/20 et 20/20 (stationnaire et en temps). NACA k-ω 413 → 334 it, SST 324 → 225, tuyau SST 245 → 159 ; T3A 500 → 603, T3A- 731 → 1 521.
-- **L'exemple du trou converge maintenant complètement** (p à 3e-9 en 500 it ; avant : plancher 5e-6 puis remontée).
+- **L'exemple du trou converge maintenant complètement** (p à 3e-9 en 500 it ; avant : plancher 5e-6 puis remontée). À 145 536 mailles,
+  bloqué à 5e-3 avec `relax_U` automatique (0.9), 4.6e-6 en 425 it avec 0.8 : chaleur 10.84e-3 (10.61, 10.75 sur les deux premiers), encore en hausse.
+  `upwind` pour k, ω et `relax_p` 0.4 ou 0.7 : bloqués aussi. Un essai d'abord lancé muet (ancienne copie du script) : relancé.
 - **Des accords publiés reposaient sur une compensation d'erreurs** : canal chauffé SST +7 → +11 % ; conduit NASA, paroi bien refroidie, −3 à
   +16 → +3 à +24 % ; Nu du tuyau +6 → +15 % (Gnielinski). Frottement du tuyau à Re_τ 550 et 2 000 : SST +5.4 et +2.7 %, k-ω +3.4 et −0.2 % (Prandtl).
 - **CI rouge après le premier envoi (9e92c15), Python 3.12 seulement** : `g ** 3` arrondi différemment sur une machine sans AVX-512, amplifié à 1e-7

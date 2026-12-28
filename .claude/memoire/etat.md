@@ -18,7 +18,7 @@
   sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
   **Turbulent pas validé** (docs § 3.17).
   Réglages à garder en 3D turbulent : `convection_U = "linearUpwind"`, `relax_p = 0.7`.
-- **T5 fait (26 décembre, avant C66)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
+- **T5 fait (26 décembre ; depuis C66 : exemple 193 s, ×2 avec `relax_U = 0.8` ≈ 425 it, docs § 5)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
   ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. L'oscillation de la
   bulle d'entrée, en rotation, a disparu avec C66 (docs § 4 point 9).
 - **C66 fait (28 décembre, « Corriger la chaleur »)** : ω résolu sous la forme g = 1/√ω (2D, 3D), ν_t aux faces en puissance de y. Tuyau : λ à
@@ -65,9 +65,9 @@
   `docs/audit_utilisateur.md`).
 - Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
   `journal.md`.
-- Exécutables de **9b34e42** (T4, U23 : trou et exemple compris) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/52002720443 (Windows : artefact 17933358387,
-  Linux : 17933885535 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
+- Exécutables de **b060bd4** (C66 compris) : run
+  https://github.com/Kayoouu/Microrans/actions/runs/52292930395 (Windows : artefact 18047704877,
+  Linux : 18050020179 ; expirent le 2027-03-28). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
 - Suite de tests : 857 passés, 3 ignorés, 10.6 min (28 décembre, C66), d'autres calculs en même temps.
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D

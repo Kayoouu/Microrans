@@ -198,7 +198,7 @@ type = "symmetry"
 microrans run2d conduite_carree_3d     # conduite carrée laminaire, solution exacte (8 s)
 microrans run2d canal_turbulent_3d     # canal Re_τ = 395 extrudé, SA (12 s)
 microrans run2d cavite_cubique_re100_3d   # cavité cubique (démonstration, 25 s)
-microrans run2d trou_radial_tournant_3d   # trou radial tournant, chauffé, k-ω SST (2 à 3 min)
+microrans run2d trou_radial_tournant_3d   # trou radial tournant, chauffé, k-ω SST (3 min)
 microrans mesh mon_cas_3d.toml         # maillage seul : .vtk (ParaView)
 ```
 

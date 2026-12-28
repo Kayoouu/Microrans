@@ -21,8 +21,8 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
 - [x] T3 Thermique et flottabilité centrifuge : fait le 26 décembre (C65). Laminaire validé. Reste : échange de
       chaleur turbulent en rotation sans référence lisible (NASA CR-4396) ; champs `cp`, `gravity` de l'interface (avec T4).
 - [x] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface : fait le 26 décembre
-      (U23). Restes : (a) réglé par C66 ; (b) `relax_p` = 1 par défaut en SIMPLEC tourne en rond sur maillage fin :
-      essayer 0.7 par défaut en 3D turbulent (banc + exemples 3D) ; (c) `kappa` ne converge pas sur l'exemple.
+      (U23). Restes : (a) réglé par C66 ; (b) `relax_p` = 1 et `relax_U` = 0.9 par défaut en SIMPLEC tournent en rond sur maillage
+      fin (trou à 145 536 mailles) : essayer 0.7 et 0.8 par défaut en 3D turbulent, et dans l'exemple (banc + exemples 3D) ; (c) `kappa` ne converge pas sur l'exemple.
 - [x] T5 Mesure du temps et de la mémoire sur ce cas : fait le 26 décembre (docs § 5). 152 s et 0.28 Go pour l'exemple. L'oscillation
       lente de la bulle d'entrée a disparu avec C66. PC de l'utilisateur pas mesuré.
 - [x] T6 Chaleur turbulente en rotation contre NASA CR-4396 et la DNS de Brethouwer : fait le 27 décembre (docs § 3.6, 3.18).
