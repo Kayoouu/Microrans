@@ -240,6 +240,11 @@ def _solved(name, v):
 SOURCE_RATE = 0.2
 # k-ε stationnaire : itérations de SST au départ (× 4 avec SIMPLEC), start_from_sst
 SST_START = 100
+# stationnaire, sous-relaxations automatiques : baisse quand le calcul tourne en rond (_watch_cycle) : fenêtre
+# (itérations), |U_n − U_début| / Σ|ΔU| au plus, baisse minimale du plus petit résidu, nombre de baisses.
+# Mesuré sur 50 itérations : 0.13 à 0.15 dans un cycle (trou tournant 3D, 145 536 mailles, relax_p = 0.7), 0.85 à 1
+# quand la convergence est lente mais régulière (canal périodique 3D, résidu × 0.8 en 50 itérations)
+CYCLE_WINDOW, CYCLE_DRIFT, CYCLE_DROP, CYCLE_CUTS = 50, 0.3, 0.8, 3
 # algorithm = "auto" : au-delà, SIMPLEC (factorisation LU : ~1 Go à 100 000 cellules)
 AUTO_COUPLED_MAX = 100_000
 
@@ -873,6 +878,8 @@ class Solver2D:
         self.has_fixed_p = bool(np.any(kindP_h == 0))
         self.p = self.p + self._pressure_level()
         rc = self.rot is not None and getattr(self.model, "rotation_correction", False)
+        self._auto_relax_turb = self.settings.relax_turb is None
+        self.relax_cuts = 0                       # baisses automatiques (_watch_cycle)
         if self.settings.relax_turb is None:
             self.settings.relax_turb = 0.5 if rc else 0.8
         if self.settings.relax_turb_cfl is None:
@@ -2410,6 +2417,41 @@ class Solver2D:
             self.algorithm_choice += (" ; pseudo-temps de pas h/u_τ = "
                                       f"{s.pseudo_dt:.3g} : écoulement poussé par une force")
 
+    def _watch_cycle(self, w: dict, tol: float) -> str | None:
+        """Le calcul stationnaire tourne-t-il en rond ? Oui si, sur CYCLE_WINDOW itérations, le plus petit résidu
+        n'a presque pas baissé et si le champ de vitesse est revenu près de son point de départ (chemin parcouru bien plus
+        long que le déplacement). Une convergence lente mais régulière avance tout droit : elle n'est pas touchée,
+        une sous-relaxation plus forte l'allongerait. Alors (1 − α)/α est doublé pour les sous-relaxations automatiques
+        (0.9 → 0.82 → 0.69 → 0.53), CYCLE_CUTS fois au plus ; la solution convergée n'en dépend pas. w : état de la
+        surveillance, vide au départ. Renvoie un message, ou None."""
+        norm, r = self.xp.linalg.norm, max(float(v) for v in self.residuals_now.values())
+        if w:
+            w["path"] += float(norm(self.U - w["last"]))
+            w["low"], w["n"] = min(w["low"], r), w["n"] + 1
+            w["last"] = self.U.copy()
+            if w["n"] < CYCLE_WINDOW:
+                return None
+            turning = (w["low"] > max(tol, 1e-6, CYCLE_DROP * w["best"])
+                       and float(norm(self.U - w["start"])) < CYCLE_DRIFT * w["path"])
+            best = r if turning else min(w["best"], w["low"])
+        else:
+            turning, best = False, r
+        w.update(start=self.U.copy(), last=self.U.copy(), path=0.0, low=r, best=best, n=0)
+        s, text = self.settings, []
+        if not turning or self.relax_cuts >= CYCLE_CUTS:
+            return None
+        for key, auto in (("relax_U", self._auto_relax_U and not (s.pseudo_dt or s.pseudo_cfl)),
+                          ("relax_turb", self._auto_relax_turb and bool(self.model.variables))):
+            a = getattr(s, key)
+            if auto:
+                new = 0.9 if a >= 1.0 else a / (2.0 - a)
+                setattr(s, key, new)
+                text.append(f"{key} {a:.2g} → {new:.2g}")
+        if not text:
+            return None
+        self.relax_cuts += 1
+        return f"le calcul tourne en rond (résidu {r:.1e}) : " + ", ".join(text)
+
     def run_steady(self, max_iter=None, tol=None, verbose=False, log_every=50, callback=None,
                    probes=None):
         """Calcul stationnaire. Couplé choisi par algorithm = "auto" : s'il diverge, reprise
@@ -2422,7 +2464,7 @@ class Solver2D:
         if self.algorithm_choice is None or self.settings.algorithm != "coupled":
             return self._run_steady(**args)
         start = {k: c for k, v in self.__dict__.items() if (c := _copy_fields(v)) is not None}
-        t0 = time.perf_counter()
+        relax_turb, t0 = self.settings.relax_turb, time.perf_counter()
         try:
             return self._run_steady(**args)
         except (FloatingPointError, RuntimeError, MemoryError) as e:    # LU : singulière, mémoire
@@ -2431,9 +2473,10 @@ class Solver2D:
         for k, v in start.items():
             setattr(self, k, v)
         self._coupled_lin = None
-        self.settings.algorithm = "SIMPLEC"
+        self.settings.algorithm, self.relax_cuts = "SIMPLEC", 0
         if self._auto_relax_U:
             self.settings.relax_U = self._segregated_relax_U()
+        self.settings.relax_turb = relax_turb
         if self._auto_pseudo_dt:
             self.settings.pseudo_dt = None
         self.algorithm_choice = f"automatique : le couplé a {what} à l'itération {n}"
@@ -2470,6 +2513,7 @@ class Solver2D:
         coupled = s.algorithm.upper() == "COUPLED"
         window = min(s.monitor_window, 20) if coupled and full else s.monitor_window
         held = False                                  # arrêt sur les résidus retenu (message)
+        cycle = {}                                    # surveillance (_watch_cycle)
         for it in range(1, max_iter + 1):
             self.residuals_now = {}
             self._it_now = self.iterations_total + it
@@ -2579,6 +2623,9 @@ class Solver2D:
                           f"(> {guard:g} relatif) : poursuite ([solver] forces_check)")
             if converged:
                 break
+            note = self._watch_cycle(cycle, tol)
+            if note and verbose:
+                print(f"  it {it} : {note}")
         self.converged = converged
         self.iterations = it
         self.iterations_total += it
