@@ -2,9 +2,9 @@
 # Force centrifuge, Coriolis, flottabilité centrifuge et échauffement par compression.
 # Trou d'axe z (diamètre 10 mm, longueur 100 mm), percé dans une pièce qui tourne autour de l'axe y : l'entrée du
 # trou est à 250 mm de l'axe de rotation, la sortie à 350 mm. Air à 400 K, 20 m/s dans le trou (Re = 7 700).
-# Chaleur : PAS VALIDÉE sur un trou rond. Sur un conduit carré mesuré par la NASA (docs/repere_tournant.md § 3.18), bonne du
-# côté −x (vers lequel Coriolis pousse l'air), faussement faible du côté +x : refaire le calcul avec
-# [physics.model_options] rotation_correction = false ; la mesure y est presque toujours entre les deux.
+# Chaleur : PAS VALIDÉE sur un trou rond. Sur un conduit carré mesuré par la NASA (docs/repere_tournant.md § 3.18), souvent trop
+# forte (jusqu'à +24 %) du côté −x (vers lequel Coriolis pousse l'air), faussement faible du côté +x : refaire le calcul avec
+# [physics.model_options] rotation_correction = false ; du côté +x, la mesure est presque toujours entre les deux.
 # microrans run2d trou_radial_tournant_3d
 [mesh]
 type = "hole"                      # trou de z = 0 à z = length, chambre en z < 0 ; hexaèdres
@@ -68,6 +68,7 @@ viscosity_ratio = 5.0
 
 [solver]
 convection_U = "linearUpwind"      # le schéma par défaut (kappa) ne converge pas sur ce maillage (il converge 1.5 fois plus fin)
+convection_turb = "linearUpwindLimited"   # k et ω : ordre 2 ; avec "upwind" (défaut), chaleur + 4.7 % sur ce maillage
 relax_p = 0.7                      # 1 par défaut : peut empêcher la convergence quand on raffine
 max_iter = 1500
 tol = 1e-5

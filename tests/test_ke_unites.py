@@ -27,7 +27,8 @@ def plaque(tmp_path, U=1.0, L=1.0, max_iter=1000, **kw):
 
 def test_flat_plate_turbulent_and_independent_of_units(tmp_path):
     ref = plaque(tmp_path)
-    assert ref["plate"]["Cd"] == pytest.approx(0.00662, rel=5e-3)     # laminaire : 0.00083
+    # laminaire : 0.00083 ; C65 : 0.00662 ; 4 fois plus de mailles en hauteur : 0.00579
+    assert ref["plate"]["Cd"] == pytest.approx(0.006237, rel=5e-3)
     assert ref["converged"] and ref["nut_ratio_max"] > 100
     for kw in ({"U": 100.0}, {"L": 1e-3}):
         s = plaque(tmp_path, **kw)
@@ -35,11 +36,11 @@ def test_flat_plate_turbulent_and_independent_of_units(tmp_path):
         assert s["plate"]["Cd"] == pytest.approx(ref["plate"]["Cd"], rel=1e-7)
 
 
-@pytest.mark.parametrize("U", [1 / 128, 128.0])
+@pytest.mark.parametrize("U", [1 / 256, 256.0])
 def test_coupled_iterations_do_not_depend_on_the_velocity_unit(tmp_path, U):
     """C41 : la norme du résidu du système couplé additionnait U²·L (quantité de mouvement) et
-    U·L (continuité) ; 5 itérations à U = 1 et U = 100 différaient de 4e-4. Puissances de 2 :
-    mêmes arrondis (à U = 100, amplifiés à 2e-7 par les 100 itérations de SST du départ)."""
+    U·L (continuité) ; 5 itérations à U = 1 et U = 100 différaient de 4e-4. Puissances de 4
+    (racine de ω) : mêmes arrondis (à U = 100, amplifiés à 2e-7 par les 100 itérations de SST du départ)."""
     s = [plaque(tmp_path, U=u, max_iter=5, return_solver=True)[1] for u in (1.0, U)]
     assert s[1].settings.algorithm == "coupled"
     assert np.abs(s[1].U / U - s[0].U).max() < 1e-10

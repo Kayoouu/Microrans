@@ -115,7 +115,7 @@ def test_turbulent_square_duct_converges():
     """Conduite carrée turbulente établie (4 parois, coins), SST, Re_τ = 180 : converge, pas
     d'écoulement secondaire (attendu : un modèle à viscosité turbulente linéaire ne prédit pas
     les écoulements secondaires de 2e espèce), coefficient de perte de charge proche de Blasius
-    (contrôle d'ordre de grandeur seulement : mesuré λ = 0.0419 contre 0.0410)."""
+    (contrôle d'ordre de grandeur seulement : mesuré λ = 0.0447 contre 0.0414 ; 0.0419 avant C66)."""
     from microrans.mesh2d.blocks import grading_for_first_cell
     re_tau, n = 180.0, 32
     r = grading_for_first_cell(n // 2, 0.5 / re_tau)

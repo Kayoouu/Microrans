@@ -249,20 +249,21 @@ converger (efforts dans `history.csv`) ; c'est un cycle limite, pas une solution
 ### y⁺ trop grand pour le traitement de paroi
 
 Avec un modèle de turbulence et `wall_treatment = "resolved"` (défaut), la première maille
-doit être à y⁺ ≲ 1 (k-ω et SST : 0.2 à 0.3 pour un frottement juste à 5 % ; README, § 8, point 19). Mesuré sur la plaque plane SST (exemple `plaque_plane_loi_de_paroi`,
+doit être à y⁺ ≤ 1.5 (à son centre). Entre 2 et 10, le frottement devient trop fort (jusqu'à +20 %) et l'échange de chaleur
+aussi (jusqu'à +8 %) ; README, § 8, point 19. Mesuré sur la plaque plane SST (exemple `plaque_plane_loi_de_paroi`,
 première maille à y⁺ ≈ 50) :
 
 | Traitement de paroi | Cd (frottement) |
 |---|---|
-| `"wall_function"` (exemple) | 0.00547 |
-| `"resolved"` | **0.00144**, affiché « Convergé » |
-| référence : maillage fin, y⁺ ≈ 0.9 | 0.00552 |
+| `"wall_function"` (exemple) | 0.00551 |
+| `"resolved"` | **0.00181**, affiché « Convergé » |
+| référence : maillage fin, y⁺ ≈ 0.5 | 0.00579 |
 
 Le résumé de fin de calcul le signale désormais :
 
 ```
 ATTENTION : y⁺ max = 50 sur « plate » avec le traitement résolu (il faut y⁺ ≲ 1 à la 1re
-maille) : frottement et traînée sous-estimés …
+maille) : frottement faux, trop fort à y⁺ = 5 à 8 …
 ```
 
 À faire : affiner la première maille (`first_height`, `[mesh.layers]`, ou `grading` des
@@ -272,8 +273,8 @@ Où lire y⁺ :
 - colonne `y⁺ max` du tableau des efforts ;
 - colonne `yplus` de `wall_<paroi>.csv`.
 
-Dans les exemples fournis, y⁺ max vaut au plus 1.8 en traitement résolu, et 143 avec lois
-de paroi.
+Dans les exemples fournis, y⁺ max vaut au plus 1.8 en traitement résolu (3.7 pour `trou_radial_tournant_3d`,
+maillage léger), et 143 avec lois de paroi.
 
 ### « Turbulence éteinte »
 

@@ -33,11 +33,13 @@ def say(what, *values):
     print(f"{what:58s}", *values, flush=True)
 
 
-def example(name, tag="", **sections):
-    """Exemple fourni, sections modifiées ; renvoie le résumé et le solveur (attributs utiles)."""
+def example(name, tag="", prep=None, **sections):
+    """Exemple fourni, sections modifiées (puis prep(cas)) ; renvoie le résumé et la durée."""
     c = copy.deepcopy(load_config(examples_dir() / f"{name}.toml"))
     for sec, kv in sections.items():
         c.setdefault(sec, {}).update(kv)
+    if prep is not None:
+        prep(c)
     c["output"] = {**c.get("output", {}), "vtk": False, "checkpoint": False, "plots": False}
     t0 = time.perf_counter()
     with contextlib.redirect_stdout(io.StringIO()):
@@ -205,10 +207,10 @@ def transition():
     def fine(c):
         for b in c["mesh"]["blocks"]:
             b["cells"] = [round(1.4 * b["cells"][0]), 114]
-        return c
-    for tag, U, tu, ratio, L in (("T3A", 5.4, 0.037, 12.4, 1), ("T3A-", 19.8, 0.00874, 8.72, 1),
-                                 ("T3B", 9.4, 0.065, 100.0, 1)):
-        s = example(ref, "_" + tag, initial={"U": [U, 0.0]},
+    for tag, U, tu, ratio, prep in (("T3A", 5.4, 0.037, 12.4, None), ("T3A-", 19.8, 0.00874, 8.72, None),
+                                    ("T3B", 9.4, 0.065, 100.0, None), ("T3A fin", 5.4, 0.037, 12.4, fine),
+                                    ("T3A- fin", 19.8, 0.00874, 8.72, fine)):
+        s = example(ref, "_" + tag, prep, initial={"U": [U, 0.0]},
                     turbulence={"intensity": tu, "viscosity_ratio": ratio},
                     physics={"reference_velocity": U},
                     boundary={"inlet": {"type": "inlet", "U": [U, 0.0]}})

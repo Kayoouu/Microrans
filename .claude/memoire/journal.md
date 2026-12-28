@@ -3,6 +3,25 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-28 — C66 : ω à la paroi, frottement et chaleur trop faibles en k-ω et SST (« Corriger la chaleur »)
+
+- Deux causes. (1) ω = 6ν/(βy²) ne peut pas être suivi par un schéma centré : l'erreur sur la diffusion ne diminue pas près de la paroi.
+  Remède : transporter g = 1/√ω, linéaire en y, nul à la paroi ; l'état, les sorties et les reprises gardent ω. (2) ν_t aux faces, interpolée
+  linéairement alors qu'elle varie comme y⁴ : interpolée en puissance de y là où Δy est grand devant y (tous modèles).
+- **Pièges, dans l'ordre où ils sont venus** : terme 3Γ|∇g|²/g traité aux itérations → oscille au bord d'attaque d'une plaque (réparti
+  implicitement sur les faces descendantes, `FVM.downhill`) ; à un minimum de g, ∇g par les faces n'est pas nul, 1/g vide la maille (ω infini
+  dans le sillage, k-ω) → |∇g| borné par 2 fois la pente descendante ; tétraèdres : `descent` recevait une valeur de face extrapolée
+  sous φ_P → ω à 1e300 ; il faut φ_P si gradient nul ; unités : `1/sqrt(ω)`, exact pour les puissances de 4 seulement.
+- Prototype B d'avant (exposant local) : perte de charge −4 à −5 % sur le trou, jugé moins bon ; c'était l'ancienne valeur qui était
+  fausse dans l'autre sens. Limite commune des deux codes : perte 130, chaleur 10.3e-3.
+- Bancs : 20/20 et 20/20 (stationnaire et en temps). NACA k-ω 413 → 334 it, SST 324 → 225, tuyau SST 245 → 159 ; T3A 500 → 603, T3A- 731 → 1 521.
+- **L'exemple du trou converge maintenant complètement** (p à 3e-9 en 500 it ; avant : plancher 5e-6 puis remontée).
+- **Des accords publiés reposaient sur une compensation d'erreurs** : canal chauffé SST +7 → +11 % ; conduit NASA, paroi bien refroidie, −3 à
+  +16 → +3 à +24 % ; Nu du tuyau +6 → +15 % (Gnielinski). Frottement du tuyau à Re_τ 550 et 2 000 : SST +5.4 et +2.7 %, k-ω +3.4 et −0.2 % (Prandtl).
+- Trouvé en passant : k-ε, λ −3.5 % puis −7.5 % en raffinant (ancien code aussi), pas corrigé. Solveur 1D pas corrigé.
+- Transition, bord d'attaque : première maille de 3 mm trop longue ; raffinée, ancien et nouveau code donnent le même C_f. Conclure
+  « le nouveau code est moins bon » sur le premier tableau aurait été faux.
+
 ## 2026-12-27 — T6 : chaleur turbulente en rotation contre des mesures (NASA CR-4396) et une DNS
 
 - Hôtes ntrs.nasa.gov et arxiv.org autorisés par l'utilisateur. Lus : CR-4396 vol. 1 (NTRS 19910021175, 39 essais, conduit carré, figures 15, 19, 29)

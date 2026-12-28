@@ -75,8 +75,8 @@ def test_mesh_quality_shown_at_run_start():
 
 
 def test_yplus_too_high_for_resolved_wall_flagged(tmp_path):
-    # audit D2 : plaque plane SST, 1re maille à y⁺ ≈ 50 en traitement résolu : Cd 0.00144 au
-    # lieu de 0.0055, affiché « convergé » sans autre signe
+    # audit D2 : plaque plane SST, 1re maille à y⁺ ≈ 50 en traitement résolu : Cd 0.00181 au
+    # lieu de 0.0058, affiché « convergé » sans autre signe
     from microrans.tomlio import loads as toml_loads
     from pathlib import Path
 

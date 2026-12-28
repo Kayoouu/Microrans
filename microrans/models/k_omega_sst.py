@@ -48,7 +48,7 @@ class MenterSST(TurbulenceModel):
     def wall_value(self, name, d1):
         d1 = float_array(d1)
         if name == "omega":
-            return 60.0 * self.nu / (self.beta1 * d1 ** 2)
+            return 60.0 * self.nu / (self.beta1 * d1 ** 2)      # Menter ; 2D et 3D : sorties (1/√ω = 0)
         return d1 * 0.0
 
     def initial_state(self, flow, nut0):

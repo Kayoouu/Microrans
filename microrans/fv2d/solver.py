@@ -54,6 +54,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from ..linalg import array_module
 from ..mesh2d.mesh import Mesh2D
 from ..models import canonical_name, get_model
 from .farfield import FarField, body_center
@@ -220,6 +221,17 @@ class Settings:
 # ramenés à leur plancher, et ν_t s'emballait : k-ω et k-ε divergeaient autour du NACA de
 # l'exemple, k-ε sur tétraèdres (C40) ; bornée comme dans FVM.assemble (C56)
 POSITIVE = ("k", "eps", "omega")
+
+
+def _solved(name, v):
+    """Grandeur transportée par Step2D pour la variable `name` : g = 1/√ω pour ω, sinon elle-même.
+
+    Près d'une paroi résolue, ω = 6ν/(βy²) : un schéma centré ne le suit pas (l'erreur, d'ordre 1, était de
+    7 % sur le débit et 6 % sur la chaleur à y⁺ = 1.4, C66), alors que g y est linéaire, donc exact, avec
+    g = 0 à la paroi (Kalitzin, Gould et Benton, 1996). L'état garde ω : modèles, reprise et sorties inchangés."""
+    return 1.0 / array_module(v).sqrt(v) if name == "omega" else v
+
+
 # relaxation locale, Spalart-Allmaras : part du taux S/ν̃ de la source explicite dans la borne.
 # Une itération ne peut alors multiplier ν̃ que par 1 + 1/0.2 = 6 au plus. Sans elle, c_b2|∇ν̃|²
 # (quadratique, explicite) emballait ν̃ derrière le bord de fuite : maillage en C, couplé,
@@ -514,6 +526,9 @@ class Ops2D:
     def _grad(self, f, name):
         xp = self.s.xp
         s = self.s
+        if name == "omega":                       # ∇ω = −2 g⁻³ ∇g, g = 1/√ω (voir _solved)
+            g = _solved(name, f)
+            return (-2.0 * f / g)[:, None] * s.fvm.grad(g, s.boundary_g(g))
         fb = f[s.fvm.Pb].copy()
         if name is not None and xp.any(s.is_wall) and not (
                 s.wall_function and name in ("k", "sqrt_k")):
@@ -537,6 +552,7 @@ class Step2D:
 
     def __init__(self, solver: "Solver2D", a0: float, hist: dict, relax: float, flow=None):
         self.s, self.a0, self.hist, self.relax = solver, a0, hist, relax
+        self.nu = solver.model.nu
         self._bound = None
         cfl = solver.settings.relax_turb_cfl
         if relax < 1.0 and cfl and "eps" not in solver.state:
@@ -547,19 +563,39 @@ class Step2D:
                 rate = rate + 0.45 * solver.state["omega"]
             self._bound = solver.fvm.V * rate
 
+    def _g_sources(self, w, g, g_b, grad, gamma, source, sink):
+        """Équation de ω multipliée par −g³/2 : ∂g/∂t + U·∇g = ∇·(Γ∇g) − 3Γ|∇g|²/g − (g³/2)(S − Dω),
+        S − Dω : sources du modèle (βω² y devient β/(2g)). Renvoie source et puits de g (Newton, ≥ 0), puis
+        3Γ|∇g|²/g, à répartir sur les faces (FVM.downhill) : calculé avec les voisines de l'itération
+        précédente, il faisait osciller ω sans fin au bord d'attaque d'une plaque (SST, y⁺ < 0.3).
+
+        À un minimum de g, ∇g calculé par les faces n'est pas nul, et 1/g vidait la maille sans frein (ω infini
+        dans le sillage d'un profil, k-ω) : |∇g| est borné par 2 fois la plus forte pente descendante."""
+        xp = self.s.xp
+        q = source - sink * w
+        newton = xp.maximum(sink + 1.5 * g ** 2 * q, 0.0)
+        src = newton * g - 0.5 * g ** 3 * q
+        slope2 = xp.minimum(xp.sum(grad ** 2, axis=1), 4.0 * self.s.fvm.descent(g, g_b) ** 2)
+        return xp.maximum(src, 0.0), newton + xp.maximum(-src, 0.0) / g, 3.0 * gamma * slope2 / g
+
     def solve(self, name, gamma, source, sink, model=None):
         xp = self.s.xp
         s = self.s
         fvm = s.fvm
-        phi = s.state[name]
-        bc = s.scalar_bc(name)
-        gam_i = fvm.interp(gamma)
+        phi = _solved(name, s.state[name])        # ω : g = 1/√ω
+        bc = s.solved_bc(name)
+        # ν_t aux faces : voir nut_faces (SA diffuse ν̃, linéaire près de la paroi)
+        gam_i = fvm.interp(gamma) if name == "nu_tilde" else self.nu + s.nut_faces(gamma - self.nu)
         gam_b = gamma[fvm.Pb]
         # gradient : correction non orthogonale et/ou convection linearUpwind(Limited)
         # (auparavant ignoré sur maillage orthogonal : linearUpwind y retombait sur upwind)
         scheme = s.settings.convection_turb
-        phib = fvm.face_values(phi, bc[0] * phi[fvm.Pb] + bc[1], bc[0] != 0.0)
-        grad = None if fvm.orthogonal and scheme == "upwind" else fvm.grad(phi, phib)
+        near_b = bc[0] * phi[fvm.Pb] + bc[1]      # sans extrapolation : φ_P si gradient nul
+        phib = fvm.face_values(phi, near_b, bc[0] != 0.0)
+        grad = None if fvm.orthogonal and scheme == "upwind" and name != "omega" \
+            else fvm.grad(phi, phib)
+        if name == "omega":
+            source, sink, stretch = self._g_sources(s.state[name], phi, near_b, grad, gamma, source, sink)
         gconv = fvm.limit_grad(phi, grad, phib) if scheme == "linearUpwindLimited" else None
         diag, up, lo, rhs = fvm.assemble(s.F_i, s.F_b, gam_i, gam_b, bc, grad_phi=grad,
                                          scheme=scheme, bounded=s.steady, phi=phi,
@@ -569,6 +605,9 @@ class Step2D:
         V = fvm.V
         rhs += xp.asarray(source) * V
         diag += xp.asarray(sink) * V
+        if name == "omega":
+            add = fvm.downhill(stretch * V, phi, near_b)
+            diag, up, lo, rhs = diag + add[0], up + add[1], lo + add[2], rhs + add[3]
         if _active(self.a0):
             diag += self.a0 * V
             rhs -= self.hist[name] * V
@@ -586,9 +625,10 @@ class Step2D:
             mask, val = s._omega_wall_cells()
             up = xp.where(mask[fvm.P], 0.0, up)
             lo = xp.where(mask[fvm.N], 0.0, lo)
-            rhs = xp.where(mask, diag * val, rhs)
+            rhs = xp.where(mask, diag * _solved(name, val), rhs)
         A = fvm.matrix(diag, up, lo)
-        s.residuals_now[name] = normalized_residual(A, phi, rhs, s.freestream.get(name, 0.0))
+        ref = s.freestream.get(name, 0.0)
+        s.residuals_now[name] = normalized_residual(A, phi, rhs, _solved(name, ref) if ref else 0.0)
         rtol = 0.1 if s.steady else 1e-4
         if name in POSITIVE:
             # φ = taille·y, équation de chaque maille divisée par diag·taille : la tolérance porte
@@ -606,6 +646,8 @@ class Step2D:
                                        rtol=min(rtol, 0.01), tag=name)
         else:
             new = fvm.lin.solve(A, rhs, phi, s.settings.solver_turb, rtol=rtol, tag=name)
+        if name == "omega":
+            new = 1.0 / xp.maximum(new, 0.01 * phi) ** 2     # jamais 0 (système résolu à une tolérance près)
         floor = s.model.floors.get(name)
         if floor is not None:
             new = xp.maximum(new, floor)
@@ -645,6 +687,7 @@ class Solver2D:
             if rotation:
                 self.energy["gravity"] = check_gravity(energy, rotation, dim)
         self.nu = float(nu)
+        self._near_wall = None                # faces proches des parois (nut_faces)
         self.nu_lam = self.nu                 # viscosité moléculaire (champ si non newtonien)
         self.nu_relax, self.nu_started = {}, False      # _relax_viscosity, _update_viscosity
         self.rheology = None
@@ -1460,6 +1503,20 @@ class Solver2D:
             d[w] = wv / dp[w]
         return a, b, g, d
 
+    def solved_bc(self, name):
+        """scalar_bc pour la grandeur transportée (_solved) : g = 1/√ω, nul aux parois."""
+        a, b, g, d = self.scalar_bc(name)
+        if name == "omega":
+            xp, imposed = self.xp, a == 0.0
+            b = xp.where(imposed & ~self.is_wall, _solved(name, xp.maximum(b, 1e-300)), 0.0)
+            d = xp.where(imposed, b / self.fvm.dperp, d)
+        return a, b, g, d
+
+    def boundary_g(self, g):
+        """g = 1/√ω aux faces frontières."""
+        a, b, _, _ = self.solved_bc("omega")
+        return self.fvm.face_values(g, a * g[self.fvm.Pb] + b, a != 0.0)
+
     # ------------------------------------------------------------------ outils
     @property
     def u_scale(self) -> float:
@@ -1707,7 +1764,7 @@ class Solver2D:
         fvm, s, e = self.fvm, self.settings, self.energy
         alpha = self.nu / float(e["Pr"])
         a_eff = alpha + self.nut / float(e["Pr_t"])
-        gam_i = fvm.interp(a_eff)
+        gam_i = alpha + self._nut_faces() / float(e["Pr_t"])
         gam_b = xp.where(self.is_wall, self._wall_diffusivity(alpha), a_eff[fvm.Pb])
         bc = self.temperature_bc()
         Tb = fvm.face_values(self.T, bc[0] * self.T[fvm.Pb] + bc[1], bc[0] != 0.0)
@@ -1765,7 +1822,7 @@ class Solver2D:
             phi = self.scalars[name]
             D = sp["diffusivity"]
             gam = D + self.nut / sp["Sc_t"] if self.model.variables else xp.full(fvm.nc, D)
-            gam_i = fvm.interp(gam)
+            gam_i = D + self._nut_faces() / sp["Sc_t"]
             gam_b = xp.where(self.is_wall, self._wall_diffusivity(D), gam[fvm.Pb])
             bc = self.scalar_bc_coeffs(name)
             phib = fvm.face_values(phi, bc[0] * phi[fvm.Pb] + bc[1], bc[0] != 0.0)
@@ -1911,13 +1968,36 @@ class Solver2D:
             f.W = fvm.interp(W)
         return f.strain
 
+    def nut_faces(self, nut):
+        """ν_t aux faces internes. Près d'une paroi, ν_t ∝ y⁴ à y⁵ : l'interpolée linéaire entre deux centres
+        éloignés est trop forte. Interpolée en puissance de la distance à la paroi (log ν_t linéaire en log y)
+        là où l'écart Δy des centres est grand devant y, linéaire ailleurs (poids 4(Δy/y)², au plus 1)."""
+        xp, fvm = self.xp, self.fvm
+        if self._near_wall is None:
+            y = np.maximum(np.asarray(self.mesh.wall_distance, dtype=float), 1e-300)
+            P, N = self.mesh.owner[:self.mesh.n_internal], self.mesh.neighbour
+            w = np.asarray(self.backend.to_host(fvm.w), dtype=float)
+            yf = w * y[P] + (1.0 - w) * y[N]
+            blend = np.minimum(4.0 * ((y[N] - y[P]) / yf) ** 2, 1.0) if np.any(self.is_wall) else 0.0 * yf
+            f = np.flatnonzero(blend > 1e-4)
+            r = np.log(yf[f] / y[P][f]) / np.log(y[N][f] / y[P][f])
+            self._near_wall = tuple(self.backend.asarray(q) for q in (f, P[f], N[f], blend[f], r))
+        out = fvm.interp(nut)
+        f, P, N, blend, r = self._near_wall
+        a, b = (xp.maximum(nut[q], 1e-30 * self.nu) for q in (P, N))
+        out[f] += blend * (a * (b / a) ** r - out[f])
+        return out
+
     def _nu_faces(self):
         """ν + ν_t aux faces internes. Fluide non newtonien : ν(γ̇) évaluée à la face. L'interpolée
         de ν(γ̇) des cellules (avant C55) est trop forte : canal, n = 0.5, 64 mailles, débit
         −0.14 % ; à la face : −0.03 %."""
         if self.rheology is None:
-            return self.fvm.interp(self.nu_lam + self.nut)
-        return self.nu_face + self.fvm.interp(self.nut)
+            return self.nu_lam + self._nut_faces()
+        return self.nu_face + self._nut_faces()
+
+    def _nut_faces(self):
+        return self.nut_faces(self.nut) if self.model.variables else self.fvm.interp(self.nut)
 
     def _update_viscosity(self):
         """ν = ν(γ̇) au champ de vitesse courant (sous-relaxé en stationnaire : relax) ;
@@ -2409,7 +2489,7 @@ class Solver2D:
                 else:
                     a0 = a0v = 1.0 / s.pseudo_dt
                 eqs = self._momentum(a0=a0, hist=-a0v * self.U)
-                a0T = {k: -a0 * v for k, v in self.state.items()}
+                a0T = {k: -a0 * _solved(k, v) for k, v in self.state.items()}
             else:
                 # C24 : écart flux − vitesse interpolée de l'itération précédente (correction
                 # de Majumdar dans _pressure_correction)
@@ -2696,7 +2776,8 @@ class Solver2D:
             w = dt / h["dt"][1]
             a0 = (1.0 + 2.0 * w) / ((1.0 + w) * dt)
             b = (-(1.0 + w) / dt, w * w / ((1.0 + w) * dt))
-        aT, histT = a0, {k: sum(bk * h["state"][n][k] for n, bk in enumerate(b)) for k in st_old}
+        aT, histT = a0, {k: sum(bk * _solved(k, h["state"][n][k]) for n, bk in enumerate(b))
+                         for k in st_old}
         if name == "backward":
             histU = sum(bk * h["U"][n] for n, bk in enumerate(b))
         else:
@@ -3007,7 +3088,7 @@ class Solver2D:
         self.residuals_now = {}
         if self.model.variables:
             # turbulence : Euler implicite (termes sources raides) après le pas de U
-            self._turbulence(a0=1.0 / dt, hist={k: -v / dt for k, v in st_old.items()})
+            self._turbulence(a0=1.0 / dt, hist={k: -_solved(k, v) / dt for k, v in st_old.items()})
         if self.energy is not None:
             self._energy_eq(a0=1.0 / dt, hist=-T0 / dt)
         if self.scalars:
@@ -3049,7 +3130,7 @@ class Solver2D:
             self.rot.xp, self.rot._asarray = self.xp, self.backend.asarray
             self.rot._set(self.mesh)
         self._setup_accuracy()
-        self._poisson_cache = None
+        self._poisson_cache = self._near_wall = None
         return self
 
     # ------------------------------------------------------------------ post-traitement

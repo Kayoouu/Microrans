@@ -4,16 +4,16 @@ Pour un écoulement vu d'une machine qui tourne (canal de refroidissement d'une 
 un rotor) : le maillage tourne avec la machine, le calcul se fait dans son repère. Incompressible, 2D plan et
 3D, vitesse de rotation constante, stationnaire ou en temps.
 
-**Où en est le projet « trou radial tournant »** (27 décembre 2026) : étapes 1 (repère tournant), 2 (canal et
+**Où en est le projet « trou radial tournant »** (28 décembre 2026) : étapes 1 (repère tournant), 2 (canal et
 conduite en rotation), 3 (thermique et flottabilité centrifuge), 4 (maillage du trou, exemple, interface) et 5 (temps et
 mémoire, § 5) faites.
 
 | | Validé ? |
 |---|---|
 | Laminaire : frottement, débit, température | **oui**, à moins de 0.5 % de références exactes ou indépendantes |
-| Turbulent, frottement (SST) | à 0 à 7 % d'une simulation directe (§ 3.6) |
-| Turbulent, chaleur, paroi vers laquelle Coriolis pousse l'air | à −7 / +18 % des mesures de la NASA, conduit carré (§ 3.18) |
-| Turbulent, chaleur, paroi opposée (la plus chaude) | **non** : refroidissement jusqu'à 62 % trop faible ; à encadrer par deux calculs (§ 3.18) |
+| Turbulent, frottement (SST) | à 1 à 7 % d'une simulation directe (§ 3.6) |
+| Turbulent, chaleur, paroi vers laquelle Coriolis pousse l'air | trop forte de 4 à 24 % par rapport aux mesures de la NASA, conduit carré (§ 3.18) |
+| Turbulent, chaleur, paroi opposée (la plus chaude) | **non** : refroidissement jusqu'à 60 % trop faible ; à encadrer par deux calculs (§ 3.18) |
 | Trou rond court, entrée à arête vive, turbulent | **non** : aucune mesure trouvée (§ 3.17) |
 
 ## 1. Écrire un cas
@@ -55,7 +55,7 @@ maille, périodique en z, et `body_force` (gradient de pression moteur).
 rotation de Spalart et Shur (`[physics.model_options] rotation_correction = false` pour l'enlever) : la rotation
 renforce la turbulence près d'une paroi du canal et l'amortit près de l'autre. Le champ `f_rotation` (VTK) montre où
 elle agit : 1, sans effet. Les autres modèles (k-ε, k-ω, transition) ignorent la rotation ; un avertissement le dit.
-**Pour la chaleur, faire deux calculs, avec et sans cette correction** : la valeur mesurée est presque toujours entre les deux (§ 3.18).
+**Pour la chaleur, faire deux calculs, avec et sans cette correction** : sur la paroi la plus chaude, la valeur mesurée est presque toujours entre les deux (§ 3.18).
 
 **Chaleur** : `[energy]` avec `beta` (1/K ; gaz : 1 / T en kelvins) ajoute la flottabilité centrifuge.
 
@@ -230,12 +230,12 @@ Vitesse de frottement de chaque paroi, divisée par celle du canal immobile. Ré
 |---:|---|---:|---:|---:|---:|---:|
 | 0.15 | instable | 1.028 / 1.029 | 0.991 / 0.992 | 1.000 | 0.970 | 1.107 |
 | 0.15 | stable | 0.769 / 0.769 | 0.708 / 0.711 | 1.000 | 1.046 | 0.825 |
-| 0.45 | instable | 0.924 / 0.922 | 0.787 / 0.789 | 1.000 | 1.004 | 0.964 |
-| 0.45 | stable | 0.575 / 0.576 | 0.385 / 0.386 | 1.000 | 1.122 | 0.594 |
-| 0.65 | instable | 0.813 / 0.813 | 0.650 | – | – | 0.851 |
-| 0.65 | stable | 0.503 / 0.501 | 0.354 | – | – | 0.505 |
+| 0.45 | instable | 0.923 / 0.921 | 0.787 / 0.789 | 1.000 | 1.004 | 0.964 |
+| 0.45 | stable | 0.573 / 0.574 | 0.385 / 0.386 | 1.000 | 1.122 | 0.594 |
+| 0.65 | instable | 0.811 / 0.812 | 0.650 | – | – | 0.851 |
+| 0.65 | stable | 0.499 / 0.499 | 0.355 | – | – | 0.505 |
 
-- **SST corrigé : 0 à 7 % sous la DNS.** Sans correction, il ne voit pas la rotation : + 21 % et + 68 % sur la paroi stable.
+- **SST corrigé : 1 à 7 % sous la DNS.** Sans correction, il ne voit pas la rotation : + 21 % et + 68 % sur la paroi stable.
 - **SA corrigé : bon sens, mais 14 à 35 % trop bas sur la paroi stable, 10 à 24 % sur l'autre** : préférer SST.
 - **À 2Ωh/U = 0.9, SST ne converge pas** (SA converge).
 - Bilan : la somme des frottements égale la force motrice (1.0000).
@@ -246,15 +246,17 @@ Vitesse de frottement de chaque paroi, divisée par celle du canal immobile. Ré
 
 | 2Ωh/U | | DNS | SST corrigé | SST sans correction | SA corrigé |
 |---:|---|---:|---:|---:|---:|
-| 0 | Nu* | 23.1 | 24.6 (+7 %) | – | 25.2 (+9 %) |
-| 0.15 | Nu* instable | 40.7 | 31.7 (−22 %) | 24.6 (−40 %) | 31.5 (−23 %) |
-| 0.15 | Nu* stable | 11.8 | 9.6 (−19 %) | 24.6 (+108 %) | 7.7 (−35 %) |
-| 0.45 | Nu* instable | 44.6 | 24.3 (−46 %) | 24.6 (−45 %) | 18.7 (−58 %) |
-| 0.45 | Nu* stable | 4.42 | 3.38 (−24 %) | 24.6 (+456 %) | 1.04 (−77 %) |
-| 0.65 | Nu* instable | 41.2 | 16.6 (−60 %) | – | 10.8 (−74 %) |
-| 0.65 | Nu* stable | 2.89 | 2.27 (−22 %) | – | 0.98 (−66 %) |
+| 0 | Nu* | 23.1 | 25.6 (+11 %) | – | 25.2 (+9 %) |
+| 0.15 | Nu* instable | 40.7 | 33.1 (−19 %) | 25.6 (−37 %) | 31.5 (−23 %) |
+| 0.15 | Nu* stable | 11.8 | 10.0 (−15 %) | 25.6 (+117 %) | 7.7 (−35 %) |
+| 0.45 | Nu* instable | 44.6 | 25.4 (−43 %) | 25.6 (−43 %) | 18.7 (−58 %) |
+| 0.45 | Nu* stable | 4.42 | 3.46 (−22 %) | 25.6 (+479 %) | 1.04 (−76 %) |
+| 0.65 | Nu* instable | 41.2 | 17.4 (−58 %) | – | 10.7 (−74 %) |
+| 0.65 | Nu* stable | 2.89 | 2.30 (−20 %) | – | 0.98 (−66 %) |
 
-(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change de 1 à 7 %.) Le frottement est bon, la chaleur
+(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change d'au plus 1.2 %, contre 1 à 7 % avant la
+correction C66.) **Sans rotation, SST surestime la chaleur de 11 %** : il paraissait meilleur (+7 %) parce qu'une erreur de maillage
+compensait une partie de l'erreur du modèle. Le frottement est bon, la chaleur
 non. **Cause** : la DNS montre que la turbulence côté instable transporte beaucoup mieux la chaleur que la quantité de mouvement
 (nombre de Prandtl turbulent sous 0.2 à forte rotation) ; ici il vaut 0.85 partout. C'est une limite du modèle, pas une erreur de
 calcul. Dans un conduit fermé, l'écoulement secondaire transporte aussi la chaleur, et lui est calculé : l'écart y est
@@ -262,18 +264,18 @@ plus petit (§ 3.18).
 
 ### 3.7 Conduite ronde tournante, turbulente (Re = 20 000, y⁺ ≈ 0.7, 832 mailles)
 
-λ / λ₀ contre la loi expérimentale d'Ito et Nanbu (de mémoire). λ₀ calculé : 0.02531 (SST), 0.02690 (SA) ; Blasius : 0.02661.
+λ / λ₀ contre la loi expérimentale d'Ito et Nanbu (de mémoire). λ₀ calculé : 0.02744 (SST), 0.02678 (SA) ; Blasius : 0.02661.
 
 | 2Ωd/U | loi | SST | SST sans correction | SA |
 |---:|---:|---:|---:|---:|
-| 0.1 | 1.117 | 1.141 | 1.127 | 1.082 |
-| 0.25 | 1.235 | 1.265 | 1.231 | 1.172 |
-| 0.5 | 1.346 | 1.387 | 1.347 | 1.279 |
+| 0.1 | 1.117 | 1.143 | 1.132 | 1.082 |
+| 0.25 | 1.235 | 1.263 | 1.234 | 1.171 |
+| 0.5 | 1.346 | 1.374 | 1.345 | 1.279 |
 
 Dans une conduite, l'écoulement secondaire créé par Coriolis domine : la correction de rotation n'améliore pas le
-frottement moyen (SST : 2 à 3 % au-dessus de la loi avec, moins de 1 % sans). Un seul maillage : l'erreur de
+frottement moyen (SST : 2 % au-dessus de la loi avec, au plus 1.4 % sans). Un seul maillage : l'erreur de
 maillage n'est pas chiffrée.
-1 534 à 2 236 itérations, 33 à 88 s par point (machine virtuelle, trois à quatre calculs en parallèle).
+1 554 à 2 242 itérations, 29 à 61 s par point (machine virtuelle, trois à quatre calculs en parallèle).
 
 ### 3.8 Le même écoulement turbulent dans deux repères
 
@@ -282,9 +284,9 @@ puis dans le repère tournant ; l'écart doit être nul :
 
 | Mailles sur le tour | sans correction | avec correction |
 |---:|---:|---:|
-| 32 | −14 % | −33 % |
-| 64 | −1.9 % | −4.9 % |
-| 128 | −0.1 % | −0.5 % (un des deux calculs pas au bout de sa convergence) |
+| 32 | −13 % | −32 % |
+| 64 | −1.8 % | −4.7 % |
+| 128 | −0.1 % | −0.4 % (un des deux calculs pas au bout de sa convergence) |
 
 L'écart vient du maillage et s'annule quand on le raffine : **il faut au moins 64 mailles sur un tour** quand toute la
 vitesse vient de la rotation. Spalart-Allmaras n'a pas convergé sur ce cas en 4 000 itérations.
@@ -336,16 +338,16 @@ Canal radial adiabatique, r = 1 à 2 : température de mélange en sortie, exact
 
 ### 3.14 Conduite ronde turbulente chauffée, établie : sans référence directe
 
-Re = 20 000, Pr = 0.71, SST, R = 49 d, 832 mailles. Immobile : Nu = 55.1, soit 6 % au-dessus de la corrélation de Gnielinski (51.8,
-précise à 10 % environ). En rotation, aucune mesure en conduite ronde et établie n'a été trouvée ; pour un conduit carré avec son
+Re = 20 000, Pr = 0.71, SST, R = 49 d, 832 mailles. Immobile : Nu = 59.6, soit 15 % au-dessus de la corrélation de Gnielinski (51.8,
+précise à 10 % environ) ; avant C66 : 55.1, une erreur de maillage cachant une partie de l'écart. En rotation, aucune mesure en conduite ronde et établie n'a été trouvée ; pour un conduit carré avec son
 entrée, voir § 3.18. Nu rapporté au cas immobile :
 
 | 2Ωd/U | β ΔT (paroi − mélange) | moyenne | quart de tour stable | quart de tour instable | frottement |
 |---:|---:|---:|---:|---:|---:|
-| 0.24 | 0 | 1.17 | 0.42 | 1.74 | 1.26 |
-| 0.48 | 0 | 1.24 | 0.33 | 1.99 | 1.38 |
-| 0.24 | 0.107 | 1.14 | 0.39 | 1.81 | 1.31 |
-| 0.48 | 0.055 | 1.20 | 0.37 | 2.18 | 1.61 |
+| 0.24 | 0 | 1.18 | 0.45 | 1.72 | 1.26 |
+| 0.48 | 0 | 1.24 | 0.36 | 1.93 | 1.36 |
+| 0.24 | 0.098 | 1.15 | 0.39 | 1.80 | 1.30 |
+| 0.48 | 0.050 | 1.21 | 0.35 | 2.17 | 1.57 |
 
 Avec une flottabilité double (2Ωd/U = 0.48, β ΔT ≈ 0.13), **aucune solution établie au débit voulu n'a été trouvée** : le fluide chaud
 près de la paroi est poussé contre l'écoulement, et l'écoulement établi bascule. Un trou réel, court, est à calculer avec
@@ -387,36 +389,34 @@ Air, Re = 7 700, SST, trou de 10 d. **Aucune mesure sur cette géométrie** (tro
 
 | maillage | perte de charge (m²/s²) | température de sortie (K) | chaleur échangée (10⁻³ K·m³/s) |
 |---|---:|---:|---:|
-| axisymétrique, 1 001 | 128.52 | 406.14 | 9.65 |
-| axisymétrique, 4 056 | 128.66 | 406.30 | 9.90 |
-| axisymétrique, 16 224 | 129.01 | 406.41 | 10.08 |
-| axisymétrique, 64 896 | 129.34 | 406.48 | 10.18 |
-| 3D, 18 192 (l'exemple) | 130.13 | 406.14 | 9.53 |
-| 3D, 57 216 | 129.37 | 406.27 | 9.78 |
+| axisymétrique, 1 001 | 135.83 | 406.64 | 10.43 |
+| axisymétrique, 4 056 | 133.35 | 406.65 | 10.45 |
+| axisymétrique, 16 224 | 131.35 | 406.60 | 10.37 |
+| axisymétrique, 64 896 | 130.35 | 406.57 | 10.32 |
+| 3D, 18 192 (l'exemple) | 138.19 | 406.68 | 10.37 |
+| 3D, 57 216 | 135.21 | 406.68 | 10.43 |
 
-La perte de charge est juste à 1 % près dès le maillage léger. **La chaleur converge lentement** : elle augmente encore de 1 % entre
-les deux derniers maillages axisymétriques, et l'extrapolation donne 10.3 à 10.4. L'exemple la sous-estime donc d'environ 8 %, le maillage
-1.5 fois plus fin de 5 à 6 %. L'écart vient d'abord de la bulle de décollement (0.25 à 1.5 diamètre après l'entrée) ; sur les maillages fins, il
-vient aussi de l'aval (3 à 10 diamètres), où la chaleur monte de 1 % à chaque doublement alors que y⁺ est déjà sous 0.4 : c'est l'erreur
-d'ordre 1 de k-ω SST à la paroi (README, § 8, point 19).
+**La chaleur est juste à 2 % près dès le maillage léger** (limite des maillages fins : ≈ 10.3 ; avant la correction C66, l'exemple donnait 9.53,
+soit 7 % de moins, et le maillage le plus fin 10.18, encore en hausse). **La perte de charge, elle, est moins bonne qu'avant sur maillage
+léger** : 6 % au-dessus de la limite (≈ 130), 4 % sur le maillage 1.5 fois plus fin (avant C66 : 130.1 et 129.4). L'écart
+s'efface en raffinant, avec l'ancienne version comme avec la nouvelle : les deux tendent vers les mêmes valeurs.
 
 **L'exemple tel quel, en rotation** (2Ωd/U = 0.31), en raffinant toutes les mailles :
 
 | mailles | perte de charge (m²/s²) | sortie (K) | chaleur (10⁻³ K·m³/s) | Nu moyen | côté −x | côté +x |
 |---:|---:|---:|---:|---:|---:|---:|
-| 18 192 (l'exemple) | 228.5 | 409.78 | 9.89 | 28.3 | 37.1 | 15.3 |
-| 57 216 | 227.5 | 409.91 | 10.14 | 29.0 | 37.8 | 16.1 |
-| 145 536 (`relax_p = 0.4` ; résidu de pression à 4e-5, § 4 point 9) | 228.8 | 409.99 | 10.31 | 29.5 | 38.3 | 16.6 |
+| 18 192 (l'exemple) | 236.6 | 410.25 | 10.61 | 30.4 | 39.0 | 17.3 |
+| 57 216 | 233.9 | 410.30 | 10.75 | 30.8 | 39.7 | 17.5 |
+| avant C66 : 18 192 / 57 216 / 145 536 | 228.5 / 227.5 / 228.8 | 409.78 / 409.91 / 409.99 | 9.89 / 10.14 / 10.31 | 28.3 / 29.0 / 29.5 | 37.1 / 37.8 / 38.3 | 15.3 / 16.1 / 16.6 |
 
-La perte de charge est stable à 0.6 % près. **La chaleur ne l'est pas** : elle monte encore de 1.7 % entre les deux derniers maillages. Limite
-estimée : 10.5 à 10.8 (extrapolation d'ordre 2 ou 1) ; l'exemple serait donc 6 à 9 % trop bas, f = 2 de 2 à 5 %.
+De l'exemple au maillage 1.5 fois plus fin, la chaleur change de 1.3 % (avant C66 : 2.5 %, et encore 1.7 % au suivant) et la perte de charge de −1.2 %.
 
 (Nu avec T_paroi − T_entrée = 30 K ; côtés : quarts de tour. Coriolis pousse l'écoulement vers −x.) La rotation, flottabilité comprise, augmente la
-perte de charge de 76 % et rend le refroidissement 2.4 fois plus fort d'un côté que de l'autre.
+perte de charge de 71 % et rend le refroidissement 2.3 fois plus fort d'un côté que de l'autre.
 
-**Avec et sans correction de rotation** (règle du § 3.18), maillage de l'exemple : perte de charge 228.5 / 228.7, chaleur 9.89 / 9.92,
-même température de sortie. L'écart se voit surtout sur la paroi chaude (+x), en bout de trou (9 à 10 d) : Nu = 9.9 / 11.2 ; côté −x :
-40.2 / 37.9. Ici, le choix du modèle compte donc moins que le maillage pour la chaleur totale, et 13 % pour le point le plus chaud.
+**Avec et sans correction de rotation** (règle du § 3.18), maillage de l'exemple : perte de charge 236.6 / 236.6, chaleur 10.61 / 10.70,
+température de sortie 410.25 / 410.30 K. L'écart se voit surtout sur la paroi chaude (+x), en bout de trou (9 à 10 d ; Nu avec la température locale
+de l'air) : Nu = 11.3 / 13.4 ; côté −x : 43.3 / 40.7. Ici, le choix du modèle compte pour 1 % sur la chaleur totale, et 19 % pour le point le plus chaud.
 
 Bilan de chaleur : paroi + compression centrifuge = chaleur emportée, à 0.03 % près. Une paroi de chambre frottante au lieu de
 glissante change la chaleur de 0.03 % (l'exemple prend la paroi glissante).
@@ -437,51 +437,55 @@ Nu / Nu d'un conduit établi immobile (0.0176 Re^0.8). Chaque case : mesure ; ca
 
 | Ωd/V | Δρ/ρ | paroi | à 4.7 d de l'entrée | à 8.5 d | à 12.4 d |
 |---:|---:|---|---:|---:|---:|
-| 0.18 | 0.13 | bien refroidie | 1.83 ; 1.90 / 1.77 | 1.83 ; 1.98 / 1.83 | 1.92 ; 2.06 / 1.84 |
-| 0.18 | 0.13 | opposée | 0.90 ; 0.88 / 0.91 | 0.55 ; 0.26 / 0.64 | 0.61 ; 0.32 / 0.67 |
-| 0.24 | 0.07 | bien refroidie | 1.76 ; 1.92 / 1.76 | 1.74 ; 2.01 / 1.81 | 1.84 ; 2.12 / 1.82 |
-| 0.24 | 0.07 | opposée | 0.72 ; 0.85 / 0.93 | 0.40 ; 0.15 / 0.54 | 0.52 ; 0.23 / 0.65 |
-| 0.24 | 0.13 | bien refroidie | 1.92 ; 2.15 / 1.86 | 2.10 ; 2.36 / 2.02 | 2.38 ; 2.48 / 2.09 |
-| 0.24 | 0.13 | opposée | 0.74 ; 0.33 / 0.78 | 0.43 ; 0.36 / 0.80 | 0.77 ; 0.43 / 0.95 |
-| 0.35 | 0.13 | bien refroidie | 2.84 ; 2.75 / 2.20 | 3.17 ; 3.16 / 2.51 | 3.15 ; 3.27 / 2.59 |
-| 0.35 | 0.13 | opposée | 0.64 ; 0.34 / 1.05 | 0.66 ; 0.48 / 1.17 | 1.30 ; 0.59 / 1.34 |
-| 0.475 | 0.13 | bien refroidie | 3.60 ; 3.35 / 2.74 | 3.68 ; 3.98 / 3.16 | 3.40 ; 4.01 / 3.07 |
-| 0.475 | 0.13 | opposée | 0.77 ; 0.36 / 1.14 | 0.84 ; 0.53 / 1.47 | 1.22 ; 0.67 / 1.76 |
+| 0.18 | 0.13 | bien refroidie | 1.83 ; 2.03 / 1.88 | 1.83 ; 2.12 / 1.92 | 1.92 ; 2.23 / 1.99 |
+| 0.18 | 0.13 | opposée | 0.90 ; 0.93 / 0.97 | 0.55 ; 0.29 / 0.72 | 0.61 ; 0.32 / 0.72 |
+| 0.24 | 0.07 | bien refroidie | 1.76 ; 2.04 / 1.86 | 1.74 ; 2.15 / 1.91 | 1.84 ; 2.28 / 1.97 |
+| 0.24 | 0.07 | opposée | 0.72 ; 0.88 / 0.99 | 0.40 ; 0.16 / 0.61 | 0.52 ; 0.23 / 0.70 |
+| 0.24 | 0.13 | bien refroidie | 1.92 ; 2.25 / 1.96 | 2.10 ; 2.51 / 2.11 | 2.38 ; 2.67 / 2.26 |
+| 0.24 | 0.13 | opposée | 0.74 ; 0.32 / 0.87 | 0.43 ; 0.36 / 0.84 | 0.77 ; 0.44 / 0.99 |
+| 0.35 | 0.13 | bien refroidie | 2.84 ; 2.97 / 2.27 | 3.17 ; 3.39 / 2.61 | 3.15 ; 3.52 / 2.82 |
+| 0.35 | 0.13 | opposée | 0.64 ; 0.37 / 1.10 | 0.66 ; 0.52 / 1.19 | 1.30 ; 0.63 / 1.39 |
+| 0.475 | 0.13 | bien refroidie | 3.60 ; 3.35* / 2.78 | 3.68 ; 3.98* / 3.34 | 3.40 ; 4.01* / 3.33 |
+| 0.475 | 0.13 | opposée | 0.77 ; 0.36* / 1.25 | 0.84 ; 0.53* / 1.51 | 1.22 ; 0.67* / 1.84 |
+
+(* : avant C66, calcul en temps en cours de reprise. Le reste : 28 décembre 2026, avec C66.)
 
 (Le rapport écrit Ωd/V ; ailleurs dans cette page, 2Ωd/U : deux fois plus grand.)
 
-- **Paroi vers laquelle Coriolis pousse l'air : bon.** Avec la correction, −3 à +16 % jusqu'à Ωd/V = 0.35 ; −7 à +18 % à 0.475.
-- **Paroi opposée, la plus chaude : mauvais.** Avec la correction, refroidissement trop faible, de 16 à 62 % en général ; sans, trop
-  fort, jusqu'à 86 %. Le modèle éteint trop, ou pas assez, la turbulence près de cette paroi.
-- **La mesure est presque toujours entre les deux calculs** : 25 fois sur 30 ; quatre autres à moins de 8 % de l'intervalle, la dernière
-  à 15 %. **En pratique : faire les deux calculs** (`[physics.model_options] rotation_correction = false` pour le second) et
-  lire l'intervalle. Le calcul par défaut donne la paroi chaude trop chaude : du côté prudent pour une température maximale, sauf très
-  près de l'entrée (un point trop froid : +18 % à 4.7 d).
-- **Immobile** (moyenne des quatre parois) : mesuré 1.33, 1.06 et 1.06 ; calculé 1.21, 1.15 et 1.10. Parois latérales à Ωd/V = 0.24 : mesuré
-  1.60, 1.42 et 1.42 ; calculé 1.64, 1.35 et 1.33.
-- **SA** (0.24 ; 0.13) : +26 à +34 % d'un côté, −40 à −76 % de l'autre : ne pas s'en servir ici.
-- **Coriolis seul** (Δρ/ρ = 0 à 0.24, extrapolé par les auteurs, pas mesuré : 1.61, 1.53, 1.64 et 0.58, 0.37, 0.38) : calculé 1.80, 1.72, 1.65
+- **Paroi vers laquelle Coriolis pousse l'air : trop refroidie, de 4 à 24 %**, avec la correction (jusqu'à Ωd/V = 0.35) ; sans, −20 à +10 %.
+  Avant C66, le calcul paraissait meilleur (−3 à +16 %) : l'erreur de maillage à la paroi cachait une partie de l'excès du modèle SST.
+- **Paroi opposée, la plus chaude : mauvais.** Avec la correction, refroidissement trop faible, de 17 à 60 % en général ; sans, trop
+  fort, jusqu'à 96 %. Le modèle éteint trop, ou pas assez, la turbulence près de cette paroi. C66 n'y change rien.
+- **Sur cette paroi opposée, la mesure est presque toujours entre les deux calculs** : 10 fois sur 12 jusqu'à Ωd/V = 0.35, les deux exceptions à 4.7 d. **En
+  pratique : faire les deux calculs** (`[physics.model_options] rotation_correction = false` pour le second) et lire l'intervalle. Le calcul par
+  défaut donne la paroi chaude trop chaude : du côté prudent pour une température maximale, sauf très près de l'entrée (+3 et +23 % à 4.7 d).
+  Sur l'autre paroi, la mesure est sous les deux calculs 8 fois sur 12.
+- **Immobile** (moyenne des quatre parois) : mesuré 1.33, 1.06 et 1.06 ; calculé 1.28, 1.22 et 1.16. Parois latérales à Ωd/V = 0.24 : mesuré
+  1.60, 1.42 et 1.42 ; calculé 1.75, 1.44 et 1.44.
+- **SA** (0.24 ; 0.13 ; avant C66, qui change peu SA à ce y⁺) : +26 à +34 % d'un côté, −40 à −76 % de l'autre : ne pas s'en servir ici.
+- **Coriolis seul** (avant C66 ; Δρ/ρ = 0 à 0.24, extrapolé par les auteurs, pas mesuré : 1.61, 1.53, 1.64 et 0.58, 0.37, 0.38) : calculé 1.80, 1.72, 1.65
   et 1.00, 0.48, 0.30 avec correction ; 1.67, 1.62, 1.53 et 1.01, 0.63, 0.45 sans.
 
-**Sensibilité** (0.24 ; 0.13). Mailles 1.5 fois plus fines (172 800) : au plus 4 % sur la paroi bien refroidie, 17 % sur l'autre. Entrée
+**Sensibilité** (0.24 ; 0.13 ; avant C66). Mailles 1.5 fois plus fines (172 800) : au plus 4 % sur la paroi bien refroidie, 17 % sur l'autre. Entrée
 uniforme au lieu du jet : −27, −17 et −9 % sur la paroi bien refroidie : **les 5 premiers diamètres dépendent beaucoup de l'entrée**, donc, pour un
 vrai trou, de ce qu'il y a en amont. Conduit de 26 d au lieu de 18 : au plus 1 % et 9 %.
 
-**Convergence.** Avec la correction, l'air chaud redescend le long de la paroi opposée, contre le débit (à la sortie du domaine, il rentre 4 à 8 % du
-débit à 0.24, 24 % à 0.35, presque la moitié à 0.475) :
+**Convergence.** Avec la correction, l'air chaud redescend le long de la paroi opposée, contre le débit (à la sortie du domaine, il rentre 3 à 7 % du
+débit à 0.24, 22 % à 0.35, presque la moitié à 0.475) :
 - à 0.475, **l'écoulement calculé n'est pas stationnaire** : le tableau donne la moyenne d'un calcul en temps (50 d/V, moyenne sur les
   30 derniers, écart-type 7 à 10 %) ; les itérations stationnaires, elles, tournent sans fin et la dernière ne vaut rien ;
-- à 0.24, le résidu stagne vers 1e-4 à 1e-3 ; un calcul en temps (Δρ/ρ = 0.13) redonne les mêmes Nu, à 2 % près sur la paroi bien
-  refroidie et 9 % sur l'autre ;
-- les autres calculs convergent à 1e-5 en 250 à 370 itérations.
+- à 0.24, le résidu de pression est encore à 1e-4 (Δρ/ρ = 0.07) et 1e-3 (0.13) à 500 itérations ; à 0.13, le premier point de la paroi opposée varie de 0.30 à 0.37 ; un calcul en temps (Δρ/ρ = 0.13) redonne les mêmes Nu, à 2 % près sur la paroi bien
+  refroidie et 9 % sur l'autre (avant C66) ;
+- immobile, et à 0.35 sans correction, le résidu de pression est encore à 1e-4 et 8e-4 à 500 itérations, Nu constants à 1 % près ;
+- les autres calculs convergent à 1e-5 en 256 à 452 itérations.
 
 Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carre_nasa.py tout` (≈ 1 h 30 sur un cœur) et
 `canal_tournant.py chaleur` (§ 3.6, 1 min).
 
 ## 4. Pas validé, ou limites
 
-1. **Échange de chaleur turbulent en rotation** (§ 3.18) : comparé à des mesures sur un conduit carré. Bon sur la paroi vers laquelle Coriolis
-   pousse l'air, **faux de 16 à 62 % sur la paroi opposée** (trop peu refroidie), en canal plan de 20 à 60 % (§ 3.6). **Ne pas
+1. **Échange de chaleur turbulent en rotation** (§ 3.18) : comparé à des mesures sur un conduit carré. 4 à 24 % trop fort sur la paroi vers laquelle Coriolis
+   pousse l'air, **faux de 17 à 60 % sur la paroi opposée** (trop peu refroidie), en canal plan de 15 à 58 % (§ 3.6). **Ne pas
    dimensionner une pièce sur un seul calcul** : faire les deux (avec et sans correction de rotation) et garder l'intervalle.
    Domaine essayé : Re = 25 000, Ωd/V ≤ 0.475, Δρ/ρ ≤ 0.13, écoulement qui s'éloigne de l'axe. **Pas essayé** : autres Re, écoulement vers l'axe,
    trou incliné, Δρ/ρ plus grand. La thermique suppose β|T − T_ref| petit et la masse volumique indépendante de la pression
@@ -489,8 +493,8 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
 2. **Références non lues à la source** : coefficients d'Ito et Nanbu et constantes de la correction de rotation (extraits de
    moteur de recherche ou mémoire). La forme de D⁴ utilisée dans Spalart-Allmaras, (½(S² + W²))², n'a pas pu être vérifiée. La DNS de
    Brethouwer et le rapport de la NASA ont été lus (27 décembre).
-3. **Trou rond court, turbulent, entrée à arête vive** : aucune mesure trouvée (§ 3.17). S'y ajoute l'erreur de maillage : la chaleur
-   échangée est sous-estimée sur le maillage léger de l'exemple. Raffiner d'un facteur 1.5 avant de se servir d'un chiffre.
+3. **Trou rond court, turbulent, entrée à arête vive** : aucune mesure trouvée (§ 3.17). Erreur de maillage de l'exemple : perte de charge
+   +6 % sans rotation, chaleur +1 %. Raffiner d'un facteur 1.5 avant de se servir d'un chiffre.
    En rotation, même en laminaire, la zone d'entrée n'a pas de référence (§ 3.16).
 4. **Rotation très forte** : SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. SIMPLEC (3D) converge jusqu'à Ω D / U = 20 dans
    un conduit carré laminaire (364 itérations) ; il ralentit quand Ω augmente (cavité 2D à Ω L / U = 100 : pas
@@ -502,20 +506,13 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
    mailles de paroi avec lois de paroi (non validé avec elles).
 7. **Triangles extrudés** : 1.1 à 2.0 fois moins précis que dans le repère fixe (§ 3.4) ; préférer des hexaèdres.
 8. **Vitesse de rotation constante** ; pas d'interface entre une zone fixe et une zone tournante.
-9. **Le trou tournant ne converge pas complètement** : une oscillation lente reste dans la bulle de décollement, juste après l'entrée
-   (0.7 à 0.85 diamètre), du côté isolé (+x). Sans rotation, elle n'existe pas (résidus à 8e-7 et encore en baisse).
-   - L'exemple s'arrête à 1e-5 en 251 itérations ; prolongé, le résidu de pression descend à 5e-6, puis remonte à 2e-5 en 1 000
-     itérations. Une tolérance plus basse n'est donc pas atteinte.
-   - Effet sur les résultats : perte de charge, température de sortie et chaleur changent de moins de 0.01 %. Avec un réglage qui
-     l'amplifie (`relax_p = 0.3`, 1 500 itérations) : 0.05 % ; mais localement, dans la bulle, la vitesse varie de ± 1 m/s sur 20.
-   - À 145 536 mailles, `relax_p = 0.7` tourne en rond (résidu de pression entre 6e-4 et 1e-3) ; `relax_p = 0.4` descend à 3.5e-5
-     vers 400 itérations, puis remonte. Prendre alors `relax_p = 0.4` et `tol = 5e-5`.
-   - Origine **pas tranchée** : écoulement vraiment instationnaire, ou algorithme. Un calcul en temps de 20 ms (40 diamètres
-     parcourus, pas de 20 µs) lancé depuis l'état perturbé ne l'éteint pas nettement ; lancé depuis l'état convergé, il y reste.
+9. **Convergence du trou tournant : réglée par C66 sur le maillage de l'exemple.** Avant, une oscillation lente restait dans la bulle de
+   décollement et le résidu de pression remontait après être descendu à 5e-6. Maintenant il descend sans s'arrêter (1e-7 à 322 itérations, où l'exemple
+   s'arrête ; 3e-9 à 500), avec le schéma d'ordre 2 de k et ω comme avec `upwind` : l'oscillation dépendait du traitement de ω à la paroi.
 
 ## 5. Temps et mémoire
 
-L'exemple `trou_radial_tournant_3d` tel quel, puis avec des mailles f fois plus fines dans les trois directions. Mesuré le 26 décembre 2026,
+L'exemple `trou_radial_tournant_3d` tel quel, puis avec des mailles f fois plus fines dans les trois directions. Mesuré le 26 décembre 2026 (avant C66 ; l'exemple s'arrête maintenant en 322 itérations au lieu de 251, f = 1.5 en 456 au lieu de 376),
 une seule fois, sur une machine virtuelle (4 cœurs Xeon à 2.1 GHz, 15 Go), rien d'autre ne tournant ; d'un jour à l'autre, la même machine
 varie jusqu'à 1.7 fois.
 

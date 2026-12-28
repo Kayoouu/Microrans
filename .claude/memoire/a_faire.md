@@ -1,4 +1,4 @@
-# Liste de travail (ordre = priorité ; mise à jour le 2026-12-27 ; jalons A, B, C)
+# Liste de travail (ordre = priorité ; mise à jour le 2026-12-28 ; jalons A, B, C)
 
 Méthode pour chaque tâche : mesurer d'abord (profil, chiffres de départ), changer, mesurer
 côte à côte dans les mêmes conditions, tests, docs (README, chiffres), commit, CI verte,
@@ -21,38 +21,23 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
 - [x] T3 Thermique et flottabilité centrifuge : fait le 26 décembre (C65). Laminaire validé. Reste : échange de
       chaleur turbulent en rotation sans référence lisible (NASA CR-4396) ; champs `cp`, `gravity` de l'interface (avec T4).
 - [x] T4 Maillage 3D d'un trou radial avec son entrée, un exemple prêt à lancer et l'interface : fait le 26 décembre
-      (U23). Restes : (a) SST, chaleur en aval +1 % par doublement du maillage à y⁺ < 0.4 : cause trouvée, C66
-      ci-dessous ; (b) `relax_p` = 1 par défaut en SIMPLEC tourne en rond sur maillage fin :
+      (U23). Restes : (a) réglé par C66 ; (b) `relax_p` = 1 par défaut en SIMPLEC tourne en rond sur maillage fin :
       essayer 0.7 par défaut en 3D turbulent (banc + exemples 3D) ; (c) `kappa` ne converge pas sur l'exemple.
-- [x] T5 Mesure du temps et de la mémoire sur ce cas : fait le 26 décembre (docs § 5). 152 s et 0.28 Go pour l'exemple. Reste :
-      oscillation lente dans la bulle d'entrée, seulement en rotation (docs § 4 point 9) : résidu plancher 5e-6 (×1), 3.5e-5 (×2,
-      relax_p 0.4), puis remontée ; physique ou algorithme : pas tranché (calcul en temps d'au moins 60 ms à 20 µs, ≈ 2 h).
-      PC de l'utilisateur pas mesuré.
+- [x] T5 Mesure du temps et de la mémoire sur ce cas : fait le 26 décembre (docs § 5). 152 s et 0.28 Go pour l'exemple. L'oscillation
+      lente de la bulle d'entrée a disparu avec C66. PC de l'utilisateur pas mesuré.
 - [x] T6 Chaleur turbulente en rotation contre NASA CR-4396 et la DNS de Brethouwer : fait le 27 décembre (docs § 3.6, 3.18).
       Pistes (pas décidées) : (a) Prandtl turbulent variable en rotation ; (b) correction de rotation moins forte sur la paroi
       stable (la mesure est entre avec et sans) : ne rien régler sur ces 30 points seuls ; (c) deuxième branche (écoulement vers l'axe),
       même rapport, figure 30, et autres Re (essais 5, 6) ; (d) volume 2 et 3 : parois à perturbateurs.
 
-- [ ] **C66 (lot suivant)** : k-ω / SST, ω à la paroi d'ordre 1 : à y⁺ = 1.4 (centre), Nu −6 %, λ −13 % ; à 0.35, −2.3 % et −5 %
-      (tuyau établi, README § 8 point 19). Code des essais : `c66_prototype.patch` (même dossier, `git apply` ; interrupteurs
-      `Solver2D.FIT2`, `LOG`, `Settings.omega_wall`). Écart à la limite, débit / Nu, tuyau SST Re_τ = 265 :
-
-      | mailles, y⁺ | actuel | A : ω ∝ 1/y² partout | B : exposant local de ω + ν_t log-log aux faces |
-      |---|---|---|---|
-      | 13, 1.4 | +7.2 / −6.4 % | −9.4 / +10.3 % | −2.8 / +3.3 % |
-      | 40, 0.7 | +4.3 / −3.8 % | −1.7 / +1.6 % | −0.5 / +0.5 % |
-      | 40, 0.35 | +2.8 / −2.5 % | −1.1 / +1.1 % | −0.4 / +0.4 % |
-      | 26, 3 | +3.5 / −4.0 % | −16 / +17 % | −5.7 / +6.2 % |
-      | 26, 5 | −5.2 / +3.5 % | −22 / +26 % | −8.9 / +9.1 % |
-
-      Trou axisymétrique sans rotation (1 001, 4 056, 16 224 mailles ; limite ≈ 10.3 et ≈ 130) : chaleur 10.47, 10.43, 10.36
-      (actuel 9.65, 9.90, 10.08) ; perte de charge 135.5, 133.2, 131.5 (actuel 128.5, 128.7, 129.0) : **B juste pour la chaleur,
-      moins bon pour la perte de charge**, donc pas intégrable tel quel. Ajuster aussi k (∝ y^3.23) : pire. Suspect
-      suivant : production ν_t S² trop forte vers y⁺ 7 à 9 sur mailles larges (k 1.2 à 1.9 fois trop grand).
-      Face (centres y_P, y_N ; face y_f), exposant m = ln(ω_N/ω_P)/ln(y_N/y_P) borné à [−2, 0] : diffusion × pente exacte de y^m /
-      pente linéaire ; puits × moyenne de (y/y_c)^2m sur la maille ; première maille : 6ν/(β₁y²) imposé.
-      À vérifier : triangles, 3D, coins, SST-γ, lois de paroi, 1D. Puis refaire tous les tableaux SST / k-ω du README (tuyau,
-      plaque, profils, canal tournant). SA : ν_t log-log seul, y⁺ 3 : −4.9 → −0.7 %, y⁺ 5 : −16 → −5.9 %.
+- [x] **C66** : k-ω, SST, transition, erreur d'ordre 1 de ω à la paroi : fait le 28 décembre (« Corriger la chaleur »). ω résolu sous la
+      forme g = 1/√ω, ν_t aux faces en puissance de y. Restes, par ordre d'intérêt :
+      (a) **chaleur sur la paroi chaude en rotation** : erreur du modèle, pas du maillage ; pistes de T6 (Prandtl turbulent variable, correction de
+      rotation moins forte côté stable) : à ne pas régler sur les 30 points de la NASA seuls ;
+      (b) SST surestime la chaleur en conduit droit (+11 % sur la DNS du canal, +15 % sur Gnielinski) : essayer Pr_t variable (Kays) ;
+      (c) k-ε : frottement qui dépend du maillage même résolu (tuyau Re_τ 550 : λ −3.5 % puis −7.5 % à y⁺ 8 fois plus petit), cause pas cherchée ;
+      (d) solveur 1D : garde l'ancien ω à la paroi (débit +0.7 % à y₁⁺ = 0.2, +2.1 % à 0.8) ;
+      (e) avertir dès y⁺ > 2 (aujourd'hui 5) : λ +5 à +7 % à y⁺ = 3 en k-ω et SST ; (f) `convection_turb` d'ordre 2 par défaut (chaleur de l'exemple : 4.7 % d'écart).
 
 Une étape validée (référence exacte ou publiée, écart mesuré) avant de commencer la suivante ; à chaque
 étape, dire ce qui est validé et ce qui ne l'est pas. Le reste de la liste (S10…) attend.

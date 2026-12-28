@@ -128,9 +128,10 @@ def test_cgrid_turbulence_converges(tmp_path):
     s = run_case(c, out_dir=tmp_path, verbose=False, plot=False)
     assert s["converged"] and s["iterations"] < 120, s["iterations"]
     # C60 (points selon la courbure) ; C59 : 0.43613 et 0.012282 ; C55 : 0.42945 et 0.012762 ;
-    # maillage fin : 0.4305 et 0.01145
-    assert s["airfoil"]["Cl"] == pytest.approx(0.43339, abs=2e-4)
-    assert s["airfoil"]["Cd"] == pytest.approx(0.011614, abs=2e-5)
+    # maillage fin : 0.4305 et 0.01145. C66 (ν_t aux faces) : avant, 0.43339 et 0.011614 ; première
+    # maille 8 fois plus fine : 0.4350 et 0.01111 (avant : 0.4348 et 0.01114)
+    assert s["airfoil"]["Cl"] == pytest.approx(0.43481, abs=2e-4)
+    assert s["airfoil"]["Cd"] == pytest.approx(0.011265, abs=2e-5)
 
 
 def test_coupled_converges_with_a_far_boundary(tmp_path):
@@ -149,4 +150,4 @@ def test_coupled_converges_with_a_far_boundary(tmp_path):
     c["solver"].update(algorithm="coupled", max_iter=150, tol=1e-7)
     s = run_case(c, out_dir=tmp_path, verbose=False, plot=False)
     assert s["converged"] and s["iterations"] < 100, s["iterations"]
-    assert s["airfoil"]["Cl"] == pytest.approx(0.43154, abs=2e-4)          # C59 : 0.43656
+    assert s["airfoil"]["Cl"] == pytest.approx(0.43209, abs=2e-4)     # C59 : 0.43656 ; C65 : 0.43154

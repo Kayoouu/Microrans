@@ -73,18 +73,18 @@ Et, dans la ligne « Turbulence » : ajouter « SST + transition γ (Menter 2015
 
 ### § 6, tableau de validation 2D (nouvelles lignes)
 
-Maillage 13 760 cellules (1re maille 5e-5 m ; y⁺ = 1.6 au bord d'attaque, ≤ 0.7 pour
+**Remesuré le 28 décembre 2026 (C66 : ω près de la paroi)**, sauf mention contraire. Maillage 13 760 cellules (1re maille 5e-5 m ; y⁺ = 1.6 au bord d'attaque, ≤ 0.7 pour
 x > 1 cm, ≤ 0.5 pour x > 5 cm), convection de
 la turbulence `linearUpwindLimited`, entrée à 0.04 m en amont du bord d'attaque.
 
 | Cas | Grandeur | microrans | Référence |
 |-----|----------|-----------|-----------|
-| Plaque T3A (ERCOFTAC), U = 5.4 m/s, Tu_BA = 3.35 % (décroissance ajustée sur les mesures), SST + γ | Re_x du minimum de C_f / de mi-transition / fin (max C_f) | 1.47e5 / 1.91e5 / 2.9e5 | ≈ 1.42e5 / 2.28e5 / 2.9-3.2e5 (Savill 1993, un point tous les 0.1 m) |
-| idem | C_f max ; C_f(x = 1.495 m) | 0.00449 ; 0.00403 | 0.00486 ; 0.00408 (corrélation 0.0576 Re_x^-0.2 : 0.00411) |
-| idem | C_f / Blasius avant transition (x ≤ 0.4 m) | 1.10 à 1.26 | mesures : 1.00 à 1.19 |
-| idem, maillage fin (27 720 cellules, y⁺ ≤ 0.9) | minimum / mi-transition / C_f max | 1.50e5 / 1.95e5 / 0.00455 | écart de maillage ≤ 2 % |
-| Plaque T3A-, U = 19.8 m/s, Tu_BA = 0.85 % (entrée 0.874 %, ν_t/ν = 8.72) | Re_x du minimum de C_f ; 90 % de la transition | 1.36e6 (maillage fin : 1.42e6) ; 1.45e6 (fin : 1.50e6) | ≈ 1.45e6 ; > 2.0e6 (C_f ≈ 0.0015 à 2.0e6, soit ~38 %) — lecture graphique |
-| Plaque T3B, U = 9.4 m/s, Tu_BA = 6.1 % (entrée 6.5 %, ν_t/ν = 100) | Re_x du minimum / du maximum de C_f ; C_f min | 7.5e4 / 1.5e5 ; 0.0045 | ≈ 6e4 / 1.25e5 ; ≈ 0.0034 — lecture graphique |
+| Plaque T3A (ERCOFTAC), U = 5.4 m/s, Tu_BA = 3.35 % (décroissance ajustée sur les mesures), SST + γ | Re_x du minimum de C_f / de mi-transition / fin (max C_f) | 1.37e5 / 1.89e5 / 2.8e5 | ≈ 1.42e5 / 2.28e5 / 2.9-3.2e5 (Savill 1993, un point tous les 0.1 m) |
+| idem | C_f max ; C_f(x = 1.495 m) | 0.00468 ; 0.00417 | 0.00486 ; 0.00408 (corrélation 0.0576 Re_x^-0.2 : 0.00411) |
+| idem | C_f / Blasius avant transition (Re_x > 3e4) | 1.14 à 1.25 | mesures : 1.00 à 1.19 |
+| idem, maillage fin (27 720 cellules, y⁺ ≤ 0.9) | minimum / mi-transition / C_f max | 1.42e5 / 1.94e5 / 0.00467 | écart de maillage : 3 % |
+| Plaque T3A-, U = 19.8 m/s, Tu_BA = 0.85 % (entrée 0.874 %, ν_t/ν = 8.72) | Re_x du minimum de C_f ; 90 % de la transition | 1.28e6 (maillage fin : 1.42e6) ; 1.38e6 (fin : 1.51e6) | ≈ 1.45e6 ; > 2.0e6 (C_f ≈ 0.0015 à 2.0e6, soit ~38 %) — lecture graphique |
+| Plaque T3B, U = 9.4 m/s, Tu_BA = 6.1 % (entrée 6.5 %, ν_t/ν = 100) | Re_x du minimum / du maximum de C_f ; C_f min | 7.0e4 / 1.4e5 ; 0.0048 | ≈ 6e4 / 1.25e5 ; ≈ 0.0034 — lecture graphique |
 
 Sources des données : T3A — fichier `T3A.dat` (C_f et Tu tous les 0.1 m, données ERCOFTAC
 de Savill 1993) distribué avec le tutoriel OpenFOAM `simpleFoam/T3A`. T3A- et T3B — **pas de
@@ -96,7 +96,12 @@ Canal 1D Re_τ = 395 (écoulement entièrement turbulent) : U_b⁺ = 17.18 avec 
 17.38 avec le SST seul (−1.1 %) et 17.20 (corrélation de Dean) ; γ ≈ 0.03 dans la
 sous-couche visqueuse, 1 ailleurs.
 
-### § 7, performances (un cœur, machine partagée chargée : temps majorés)
+Avant C66, l'exemple donnait : T3A 1.43e5 / 1.93e5 / 0.00449 (fin : 1.49e5 / 1.98e5 / 0.00452), T3A- 1.36e6 (fin : 1.42e6). Les deux
+schémas tendent vers les mêmes valeurs (T3A, bord d'attaque et hauteur raffinés : C_f / Blasius de 1.10 à 1.19 et C_f max de 0.0046 à
+0.0047 avec l'un et l'autre). **Le nouveau est plus sensible à la longueur de la première maille du bord d'attaque**, moins à la hauteur
+de la première maille : sur T3A-, prendre le maillage fin.
+
+### § 7, performances (avant C66 ; un cœur, machine partagée chargée : temps majorés)
 
 | Cas | Cellules | Itérations | Temps |
 |---|---:|---:|---:|
@@ -110,16 +115,16 @@ sous-couche visqueuse, 1 ailleurs.
 **Transition (modèle γ, `sst_gamma`)** : validée seulement sur plaques planes sans gradient
 de pression (T3A, T3A-, T3B) ; pas de cas avec gradient de pression, décollement laminaire
 ou profil (le terme P_k^lim et λ_θL ne sont donc pas validés). Mesuré :
-- le début de transition est bien placé sur T3A (+3 % en Re_x) et T3A- (−6 %, −2 % sur
-  maillage fin), mais la
-  transition prédite est **trop raide** : sur T3A la mi-transition arrive 16 % trop tôt et
-  le maximum de C_f est 8 % trop bas ; sur T3A- la transition est terminée à Re_x ≈ 1.5e6
+- le début de transition est bien placé sur maillage fin (T3A 0 % en Re_x, T3A- −2 % ; maillage de l'exemple :
+  −3 % et −12 %), mais la
+  transition prédite est **trop raide** : sur T3A la mi-transition arrive 15 à 17 % trop tôt et
+  le maximum de C_f est 4 % trop bas ; sur T3A- la transition est terminée à Re_x ≈ 1.5e6
   alors que les mesures montrent une montée lente encore inachevée à 2.0e6 ;
-- avant la transition, C_f est 10 à 26 % au-dessus de Blasius sur T3A (mesures : 0 à 19 %) :
+- avant la transition, C_f est 14 à 25 % au-dessus de Blasius sur T3A (mesures : 0 à 19 %) :
   la viscosité turbulente de l'écoulement libre (ν_t/ν ≈ 12) pénètre la couche limite
   laminaire (le γ ne réduit que la production de k). Sur T3B, le « creux » laminaire n'est
-  pas reproduit (C_f min 0.0045 contre ≈ 0.0034) ; à faible Tu (T3A-), C_f laminaire = Blasius
-  à +2 à +4 % ;
+  pas reproduit (C_f min 0.0048 contre ≈ 0.0034) ; à faible Tu (T3A-), C_f laminaire = Blasius
+  à +1 à +7 % ;
 - **très sensible à la turbulence amont** : 0.3 point de Tu au bord d'attaque (3.04 → 3.35 %)
   déplace le début de transition de 17 % (T3A). Il faut régler Tu et ν_t/ν d'entrée pour
   retrouver la décroissance mesurée de Tu (§ 4 ci-dessous) ; sans mesure de décroissance
@@ -170,7 +175,7 @@ T3B (6.5 %, 100) et T3A- (0.874 %, 8.72) utilisées ici sont celles de Langtry &
 appliquées 0.04 m en amont du bord d'attaque, **sans ajustement** faute de mesures de
 décroissance accessibles.
 
-## 5. Sensibilités mesurées (T3A, Re_x du minimum de C_f / de mi-transition / 90 %)
+## 5. Sensibilités mesurées (T3A, Re_x du minimum de C_f / de mi-transition / 90 %), avant C55 et C66
 
 | Variante | Minimum C_f | Mi-transition | 90 % |
 |---|---:|---:|---:|
@@ -192,7 +197,7 @@ linéaire entre les points mesurés (un tous les 0.1 m, soit ΔRe_x = 3.6e4).
 - T3A- et T3B : pas de données numériques accessibles hors ligne ; comparaison par lecture
   graphique seulement.
 - La transition trop raide (T3A, T3A-) et le C_f laminaire trop élevé à Tu élevé ne
-  s'expliquent pas par le maillage (écarts ≤ 2 % entre 13 760 et 27 720 cellules) ; ils
+  s'expliquent pas par le maillage (T3A : 3 % d'écart entre 13 760 et 27 720 cellules) ; ils
   viennent du modèle et/ou du réglage amont. Je n'ai pas pu comparer à des résultats
   publiés du modèle γ sur ces cas (article non consulté).
 - `linearUpwind` non limité sur les équations de turbulence : non convergé sur T3A- ;

@@ -1,4 +1,4 @@
-# État du projet (mis à jour le 2026-12-27)
+# État du projet (mis à jour le 2026-12-28)
 
 ## Où on en est
 
@@ -14,17 +14,19 @@
 - **T3 fait (C65, 26 décembre)** : flottabilité centrifuge, échauffement par compression (`[energy] cp`). Laminaire validé
   (conduite chauffée tournante : ≤ 0.3 % d'un code spectral). **C65** : repère tournant faux sur triangles (vitesse 5 à 50 %).
 - **T4 fait (U23, 26 décembre)** : `[mesh] type = "hole"` (trou + chambre, hexaèdres), exemple `trou_radial_tournant_3d`
-  (18 192 mailles, 251 it, 2 min 30), formulaires de l'interface (trou, repère tournant, cp, gravité), table « Entrées et
+  (18 192 mailles, 322 it depuis C66), formulaires de l'interface (trou, repère tournant, cp, gravité), table « Entrées et
   sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
-  **Turbulent pas validé** ; chaleur sous-estimée d'environ 8 % sur le maillage de l'exemple (docs § 3.17).
+  **Turbulent pas validé** (docs § 3.17).
   Réglages à garder en 3D turbulent : `convection_U = "linearUpwind"`, `relax_p = 0.7`.
-- **T5 fait (26 décembre)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
-  ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. **En rotation, convergence
-  incomplète** (oscillation dans la bulle d'entrée, sans effet > 0.05 % sur les bilans ; docs § 4 point 9).
-- **C66 (ouvert)** : k-ω et SST, frottement et chaleur trop faibles, d'ordre 1 en hauteur de première maille (y⁺ 1.4 : Nu −6 %,
-  λ −13 %). README § 8 point 19, `a_faire.md`, `c66_prototype.patch`.
+- **T5 fait (26 décembre, avant C66)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
+  ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. L'oscillation de la
+  bulle d'entrée, en rotation, a disparu avec C66 (docs § 4 point 9).
+- **C66 fait (28 décembre, « Corriger la chaleur »)** : ω résolu sous la forme g = 1/√ω (2D, 3D), ν_t aux faces en puissance de y. Tuyau : λ à
+  0.7 % et Nu à 0.4 % de la limite des maillages fins jusqu'à y⁺ = 1.4 (avant : −11 et −5.4 %). Exemple du trou : chaleur 9.89 → 10.61e-3,
+  mais perte de charge +6 % sur maillage léger (avant +0.5 %, limite 130). **Montre que SST surestime la chaleur** (canal +11 % sur la DNS, paroi
+  bien refroidie du conduit NASA jusqu'à +24 %) : l'erreur de maillage le cachait. **Paroi chaude en rotation : pas corrigée** (modèle).
 - **T6 fait (27 décembre)** : ntrs.nasa.gov et arxiv.org autorisés par l'utilisateur ; DNS de Brethouwer (1710.10931) et NASA CR-4396
-  (NTRS 19910021175) lues. Chaleur turbulente en rotation, conduit carré, contre 30 mesures : paroi où pousse Coriolis −7 à +18 %,
+  (NTRS 19910021175) lues. Chaleur turbulente en rotation, conduit carré, contre 30 mesures : paroi où pousse Coriolis −7 à +18 % (avant C66 ; depuis, voir docs),
   **paroi opposée refroidie jusqu'à 62 % trop peu** (sans correction de rotation : jusqu'à 86 % trop) ; mesure entre
   les deux calculs 25 fois sur 30. En canal plan, chaleur −20 à −60 % (Prandtl turbulent réel < 0.2, ici 0.85).
   `docs/repere_tournant.md` § 3.6 et 3.18, `tools/validation/conduit_carre_nasa.py`. Trou rond court à arête vive : aucune mesure trouvée.
@@ -67,7 +69,7 @@
   https://github.com/Kayoouu/Microrans/actions/runs/52002720443 (Windows : artefact 17933358387,
   Linux : 17933885535 ; expirent le 2027-03-26). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 850 passés, 3 ignorés (`--parties 2`, 26 décembre, T4) ; 10.9 min avec d'autres calculs en même temps.
+- Suite de tests : 857 passés, 3 ignorés, 10.6 min (28 décembre, C66), d'autres calculs en même temps.
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

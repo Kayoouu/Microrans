@@ -2,7 +2,7 @@
 
     PYTHONPATH=.:tools/validation python tools/validation/conduit_carre_nasa.py Ro=0.24 dr=0.13 [f=1] [entree=jet|plate]
         [modele=sst|sa] [correction=1] [tol=1e-5] [max_iter=1500] [relax_p=0.7]
-        [L=18] [T=0 : durée du calcul en temps, en d/V, après max_iter itérations ; pas de 0.05]
+        [convection_turb=linearUpwindLimited|upwind] [L=18] [T=0 : durée du calcul en temps, en d/V, après max_iter itérations ; pas de 0.05]
     … conduit_carre_nasa.py tout           les six essais, avec et sans correction, et la figure (≈ 1 h 30 sur un cœur)
     … conduit_carre_nasa.py figure         la figure seule, à partir de conduit_carre_nasa.json
 
@@ -69,7 +69,8 @@ def progress(s, it):
               + f" ; retour en sortie {100 * np.minimum(F, 0).sum() / F.sum():.1f} %", file=sys.stderr, flush=True)
 
 
-def main(Ro=0.24, dr=0.13, f=1.0, entree="jet", modele="sst", correction=1, tol=1e-5, max_iter=1500, relax_p=0.7, L=18.0, T=0.0):
+def main(Ro=0.24, dr=0.13, f=1.0, entree="jet", modele="sst", correction=1, tol=1e-5, max_iter=1500, relax_p=0.7, L=18.0, T=0.0,
+         convection_turb="linearUpwindLimited"):
     m, t0 = mesh(f, L), time.perf_counter()
     r = "sqrt((y - 0.5)**2 + (z - 0.5)**2)"
     U = f"0.15 + 1.45 * 0.5 * (1 - tanh(({r} - 0.4296) / 0.1))" if entree == "jet" else "1.0"
@@ -81,8 +82,8 @@ def main(Ro=0.24, dr=0.13, f=1.0, entree="jet", modele="sst", correction=1, tol=
                      energy={"Pr": PR, "beta": dr, "T_ref": 0.0, "gravity": [0.0, 0.0, 0.0]}, reference_velocity=1.0,
                      initial_U=(1.0, 0.0, 0.0), turbulence_inflow={"intensity": 0.05, "viscosity_ratio": 20.0},
                      rotation={"omega": [0.0, 0.0, Ro], "center": [-R0, 0.5, 0.5]} if Ro else None,
-                     settings=Settings(algorithm="SIMPLEC", convection_U="linearUpwind", relax_p=relax_p, tol=tol,
-                                       max_iter=int(max_iter)))
+                     settings=Settings(algorithm="SIMPLEC", convection_U="linearUpwind", convection_turb=convection_turb,
+                                       relax_p=relax_p, tol=tol, max_iter=int(max_iter)))
         if first:
             Q = -s.F_b[s.patch_slices["inlet"]].sum() / 0.5
             b["inlet"] = {**b["inlet"], "U": [f"({U}) / {Q}", "0", "0"]}
@@ -163,4 +164,4 @@ if __name__ == "__main__":
     if mode:
         {"tout": tout, "figure": figure}[mode](**kw)
     else:
-        main(**{k: v if k in ("entree", "modele") else float(v) for k, v in kw.items()})
+        main(**{k: v if k in ("entree", "modele", "convection_turb") else float(v) for k, v in kw.items()})

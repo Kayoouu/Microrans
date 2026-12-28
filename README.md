@@ -14,7 +14,7 @@ Outil de simulation d'écoulements **incompressibles** (laminaires ou turbulents
   zones poreuses (filtres, échangeurs : Darcy-Forchheimer, anisotropes) ; rotation propre
   (swirl) en axisymétrique et disques actuateurs (hélices, éoliennes, ventilateurs) ;
   **repère tournant** 2D et 3D, laminaire et turbulent, avec flottabilité centrifuge (chaleur turbulente
-  en rotation : bonne sur une paroi, fausse sur l'autre, `docs/repere_tournant.md` § 3.18) ;
+  en rotation : 4 à 24 % trop forte sur une paroi, fausse sur l'autre, `docs/repere_tournant.md` § 3.18) ;
   polaires et balayages de paramètres ; reprise de calcul ; mailleur intégré et
   import/export Gmsh / SU2 / VTK / OpenFOAM ;
 - **compressible, 2D plan** : solveur en densité (flux de Roe ou HLLC, ordre 2 limité,
@@ -348,7 +348,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE à projection incrémentale rotationnelle (instationnaire ; Guermond & Shen 2004), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
 | Temps | Euler, BDF2 à pas variable, Crank-Nicolson (θ automatique), RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique, message si le calcul oscille d'un pas à l'autre | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
-| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Smirnov et Menter (2009) |
+| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
 | Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` | buoyantBoussinesq d'OpenFOAM |
@@ -802,14 +802,14 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Cylindre Re = 20, O-grid, champ lointain à R = 40 diamètres | C_d | 2.011 (96×64) ; 2.009 (192×128) ; ≈ 2.00 pour R → ∞ (voir « Incertitude de maillage ») | 2.000 (Fornberg 1980), 2.003 (Takami & Keller 1969) : valeurs citées par un article récent (arXiv 2205.15886), originaux non relus ; 2.045 (Dennis & Chang 1970) |
 | Cylindre Re = 100 | St, C_d, C_l | tableau § 5.1 | St 0.164–0.167 ; C_d 1.32–1.35 ; C_l ≈ 0.32–0.34 |
 | Solutions manufacturées, 7 physiques × 4 familles de maillages | ordre en espace | tableau à la fin de cette section | 2 (exact) |
-| Canal turbulent Re_τ = 395, SA | U_b | 17.6402 | 17.6398 (solveur 1D) |
-| Plaque plane Re_L = 5e6, SA / SST, y⁺ ≈ 0.5 (7 168 cellules) | C_f(x = 0.97) | 0.00273 / 0.00260 | 0.00273 (Schultz-Grunow), 0.00287 (White) |
-| idem, **lois de paroi**, y⁺ ≈ 90 (2 688 cellules), SA / SST / k-ω | C_f(x = 0.97) | 0.00277 / 0.00272 / 0.00288 | idem |
-| Canal Re_τ = 2000, **lois de paroi**, 1re cellule à y⁺ ≈ 50 (24 cellules), SA / SST / k-ω | U_b / U_b résolu (1D, y⁺ = 0.2) | −2.3 % / +3.5 % / −0.5 % | même modèle résolu ; y⁺ ≈ 25 : −3.6 / +4.8 / −0.3 % |
-| Canal chauffé Re_τ = 2000, SST, **lois de paroi**, y⁺ = 30 à 80 : Pr = 0.71 ; 7 ; 100 | Nusselt / Gnielinski | +3 à +7 % ; −1 à +2 % ; −4 à −5 % | corrélation ; même modèle résolu : +16 % ; +7 % ; −12 % |
-| NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4291 ; 0.01149 (R = 300 : 0.4290 ; 0.01149 ; maillage infini : 0.4310 ; 0.01145) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
-| idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01144 (0.00269) ; 0.4309 — O : 0.01145 (0.00270) ; 0.4304 (résidus à 1e-9) | les deux familles s'accordent à 0.1 % (§ 8, point 6) ; pas de référence embarquée |
-| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules, C60 ; à 14° : C_l 1.350, C_d 0.0258 ; à 192 mailles sur le profil : 1.364 et 0.0253 en O, 1.368 et 0.0250 en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1073 /° ; \|C_m\| < 0.012 jusqu'à 10°, 0.020 à 14° ; C_l(−α) = −C_l(α) à 5 chiffres ; C_l(0) = 5e-9 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
+| Canal turbulent Re_τ = 395, SA | U_b | 17.6419 | 17.6398 (solveur 1D) |
+| Plaque plane Re_L = 5e6, SA / SST, y⁺ ≈ 0.5 (7 168 cellules) | C_f(x = 0.97) | 0.00273 / 0.00270 (SST avant C66 : 0.00260) | 0.00273 (Schultz-Grunow), 0.00287 (White) |
+| idem, **lois de paroi**, y⁺ ≈ 90 (2 688 cellules), SA / SST / k-ω | C_f(x = 0.97) | 0.00278 / 0.00269 / 0.00287 | idem |
+| Canal Re_τ = 2000, **lois de paroi**, 1re cellule à y⁺ ≈ 50 (24 cellules), SA / SST / k-ω | U_b / U_b résolu (2D, 192 mailles, y⁺ = 0.1) | −2.3 % / +3.9 % / 0.0 % | même modèle résolu ; y⁺ ≈ 25 : −1.0 / +6.1 / +0.8 % |
+| Canal chauffé Re_τ = 2000, SST, **lois de paroi**, y⁺ = 30 à 80 : Pr = 0.71 ; 7 ; 100 | Nusselt / Gnielinski | +2 à +8 % ; −2 à +3 % ; −6 à −3 % | corrélation ; même modèle résolu : **+20 %** ; +15 % ; −6 % (avant C66 : +17 ; +9 ; −14 %) |
+| NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4293 ; 0.01145 (à 64 et 256 mailles sur le profil : 0.4298 et 0.4305 ; 0.01145 et 0.01145) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
+| idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01144 (0.00269) ; 0.4309 — O : 0.01145 (0.00270) ; 0.4305 (résidus à 1e-9) | les deux familles s'accordent à 0.1 % (§ 8, point 6) ; pas de référence embarquée |
+| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; à 14° : C_l 1.353, C_d 0.0255 ; à 192 mailles sur le profil, avant C66 : 1.364 et 0.0253 en O, 1.368 et 0.0250 en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1074 /° ; \|C_m\| < 0.012 jusqu'à 10°, 0.020 à 14° ; C_l(−α) = −C_l(α) à 5 chiffres ; C_l(0) = 5e-9 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
 | Cylindre Re = 20, écoulement incliné de 30° | C_d (axes écoulement) | écart 0.01 % avec 0° | invariance exacte |
 | Canal, débit imposé (plan / axisymétrique 360°) | débit en sortie | exact à 1e-9 | conservation |
 | Canal entraîné par une pression totale Δp (L = 5h, Re ≈ 0.7 ; et cas du test, Re ≈ 7) | p + ½U² en entrée ; débit | = p0 à 1e-12 ; −0.84 % et −1.32 %, les mêmes en doublant le maillage | Poiseuille Δp h³/(12 ν L), sans la pression dynamique ni la perte d'entrée |
@@ -837,8 +837,8 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Sphère Re = 20 (4 096 cellules, 1 s) | C_d | 2.715 | 2.735 (corrélation de Clift et al. 1978) |
 | Sphère Re = 100 (1 024 / 4 096 / 16 384 / 36 864 cellules) | C_d | 1.0877 / 1.0882 / 1.0883 / 1.0883 (avant C55 : 1.0913 / 1.0889 / 1.0884 / 1.0884) | 1.085 (Fornberg 1988) |
 | Tuyau chauffé à flux uniforme, laminaire | Nu établi (N_r = 12 / 24 / 48) | 4.375 / 4.367 / 4.365 (avant C55 : 4.386 / 4.370 / 4.366) | 48/11 = 4.364 |
-| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +1.8 / −0.1 / −3.3 % ; mailles 4 fois plus fines : SA +2.3, SST +4.4, k-ω +2.4 % : **l'accord de SST et k-ω tient en partie à une erreur de maillage** (§ 8, point 19) | loi de Prandtl (±2-3 % sur les mesures) |
-| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / −0.7 / −3.4 / −2.2 % (maillage non vérifié : même remarque pour SST et k-ω) | idem |
+| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +5.4 / +3.4 / −3.5 % ; mailles 4 fois plus fines : +2.3 / +5.2 / +3.2 / **−7.3 %** (avant C66 : SST +1.8 et k-ω −0.1 %, accord dû à une erreur de maillage ; k-ε n'est pas encore indépendant du maillage, § 8, point 5) | loi de Prandtl (±2-3 % sur les mesures) |
+| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / +2.7 / −0.2 / −2.4 % ; mailles 4 fois plus fines : +2.4 / +2.6 / −0.3 / −5.6 % | idem |
 
 ### 2D, scalaires transportés et fluides non newtoniens
 
@@ -861,9 +861,9 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | idem, rotation propre (`swirl`), loi puissance n = 0.5 et 1.5 | couple (32 cellules) | −0.3 % ; +0.004 % | exact |
 | Repère tournant : couche d'Ekman (24 / 48 / 96 mailles sur 6 δ) ; Taylor-Couette (128 × 32) | vitesse ; vitesse et pression | 0.32 / 0.10 / 0.029 % ; 0.11 et 0.46 % (repère fixe : 0.11 et 0.46 %) ; autres : `docs/repere_tournant.md` | exact |
 | Conduite ronde tournante, laminaire (K_l = 1e3 et 1e5, 1 280 mailles) | débit à gradient de pression donné | −0.03 % ; +0.25 % | code spectral indépendant |
-| Canal tournant turbulent, SST corrigé, Re_b = 20 000, 2Ωh/U = 0.15 et 0.45 (128 mailles) | u_τ / u_τ sans rotation : paroi stable ; paroi instable | 0.769 et 0.576 ; 1.029 et 0.922 | DNS (Brethouwer, arXiv 1710.10931) : 0.825 et 0.594 ; 1.107 et 0.964 |
-| Conduit carré chauffé tournant, SST, Re = 25 000, Ωd/V = 0.24, Δρ/ρ = 0.13, à 4.7 / 8.5 / 12.4 d de l'entrée | Nu / Nu établi immobile, avec / sans correction de rotation | paroi bien refroidie 2.15, 2.36, 2.48 / 1.86, 2.02, 2.09 ; paroi opposée 0.33, 0.36, 0.43 / 0.78, 0.80, 0.95 | mesures NASA CR-4396 : 1.92, 2.10, 2.38 ; 0.74, 0.43, 0.77 |
-| Conduite ronde tournante, turbulente, SST, Re = 20 000, 2Ωd/U = 0.1 / 0.25 / 0.5 | λ / λ sans rotation | 1.141 / 1.265 / 1.387 | loi d'Ito et Nanbu (de mémoire) : 1.117 / 1.235 / 1.346 |
+| Canal tournant turbulent, SST corrigé, Re_b = 20 000, 2Ωh/U = 0.15 et 0.45 (128 mailles) | u_τ / u_τ sans rotation : paroi stable ; paroi instable | 0.769 et 0.574 ; 1.029 et 0.921 | DNS (Brethouwer, arXiv 1710.10931) : 0.825 et 0.594 ; 1.107 et 0.964 |
+| Conduit carré chauffé tournant, SST, Re = 25 000, Ωd/V = 0.24, Δρ/ρ = 0.13, à 4.7 / 8.5 / 12.4 d de l'entrée | Nu / Nu établi immobile, avec / sans correction de rotation | paroi bien refroidie 2.25, 2.51, 2.67 / 1.96, 2.11, 2.26 ; paroi opposée 0.32, 0.36, 0.44 / 0.87, 0.84, 0.99 | mesures NASA CR-4396 : 1.92, 2.10, 2.38 ; 0.74, 0.43, 0.77 |
+| Conduite ronde tournante, turbulente, SST, Re = 20 000, 2Ωd/U = 0.1 / 0.25 / 0.5 | λ / λ sans rotation | 1.143 / 1.263 / 1.374 | loi d'Ito et Nanbu (de mémoire) : 1.117 / 1.235 / 1.346 |
 | Conduite radiale tournante chauffée, laminaire, paroi chaude / froide (1 280 mailles) | débit ; température de mélange | +0.16 / +0.26 % ; 0.00 / −0.16 % | code spectral indépendant |
 | Convection centrifuge dans un anneau (384 × 64) | Ra critique | +0.47 % | stabilité linéaire (spectral) : 1 777 |
 | Canal radial adiabatique tournant | échauffement par compression | 5e-5 sur 3 | exact |
@@ -878,15 +878,16 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 
 | Cas | Grandeur | microrans | Référence |
 |-----|----------|-----------|-----------|
-| T3A, U = 5.4 m/s, Tu = 3.35 % au bord d'attaque (décroissance ajustée sur les mesures) | Re_x du minimum de C_f / mi-transition / C_f max | 1.43e5 / 1.93e5 / 2.9e5 | ≈ 1.42e5 / 2.28e5 / 2.9-3.2e5 (Savill 1993) |
-| idem | C_f max ; C_f(x = 1.495 m) | 0.00449 ; 0.00403 | 0.00486 ; 0.00408 |
-| idem | C_f / Blasius avant transition | 1.14 à 1.23 | mesures 1.00 à 1.19 |
-| idem, maillage fin (27 720 cellules ; cette ligne et les deux suivantes : avant C55) | minimum / mi-transition / C_f max | 1.50e5 / 1.95e5 / 0.00455 | écart de maillage ≤ 2 % |
-| T3A-, U = 19.8 m/s, Tu = 0.85 % | minimum de C_f ; 90 % de la transition | 1.36e6 ; 1.45e6 | ≈ 1.45e6 ; > 2.0e6 (lecture graphique ±5 %) |
-| T3B, U = 9.4 m/s, Tu = 6.1 % | minimum / maximum de C_f ; C_f min | 7.5e4 / 1.5e5 ; 0.0045 | ≈ 6e4 / 1.25e5 ; ≈ 0.0034 (lecture graphique) |
+| T3A, U = 5.4 m/s, Tu = 3.35 % au bord d'attaque (décroissance ajustée sur les mesures) | Re_x du minimum de C_f / mi-transition / C_f max | 1.37e5 / 1.89e5 / 2.8e5 | ≈ 1.42e5 / 2.28e5 / 2.9-3.2e5 (Savill 1993) |
+| idem | C_f max ; C_f(x = 1.495 m) | 0.00468 ; 0.00417 | 0.00486 ; 0.00408 |
+| idem | C_f / Blasius avant transition | 1.14 à 1.25 | mesures 1.00 à 1.19 |
+| idem, maillage fin (27 720 cellules) | minimum / mi-transition / C_f max | 1.42e5 / 1.94e5 / 0.00467 | écart de maillage : 3 % |
+| T3A-, U = 19.8 m/s, Tu = 0.85 % | minimum de C_f ; 90 % de la transition | 1.28e6 ; 1.38e6 ; **maillage fin : 1.42e6 ; 1.51e6** | ≈ 1.45e6 ; > 2.0e6 (lecture graphique ±5 %) |
+| T3B, U = 9.4 m/s, Tu = 6.1 % | minimum / maximum de C_f ; C_f min | 7.0e4 / 1.4e5 ; 0.0048 | ≈ 6e4 / 1.25e5 ; ≈ 0.0034 (lecture graphique) |
 | Canal 1D Re_τ = 395 (entièrement turbulent) | U_b⁺ | 17.18 (SST seul 17.38) | 17.20 (Dean) |
 
-Exemple T3A avant C55 : minimum de C_f à Re_x = 1.47e5, même maximum (0.00449).
+Avant C66 : T3A, minimum à 1.43e5 et maximum de 0.00449 (fin : 1.49e5 et 0.00452) ; T3A-, 1.36e6 (fin : 1.42e6). Les deux schémas
+tendent vers les mêmes valeurs ; le nouveau demande un bord d'attaque plus fin, l'ancien une première maille plus fine.
 
 ### 2D, thermique (convection naturelle, de Vahl Davis 1983, Pr = 0.71)
 
@@ -916,8 +917,8 @@ Plus : conduction pure (profil linéaire exact à 1e-8), flux imposé (T paroi =
 | Écoulement ABC, cube périodique, PIMPLE BDF2, Δt = 0.05, t = 1 | erreur U (p) | 2.8e-2 (1.7e-2) / 3.1e-3 (5.8e-3) / 1.9e-4 (1.8e-3) sur 8³ / 16³ / 32³ (avant C55 : 6.2e-2 / 7.1e-3 / 5.8e-4) | solution exacte u₀ e^{−νt} |
 | idem, BDF2 / RK3 / Crank-Nicolson, 16³ | erreur U | 3.10e-3 / 3.14e-3 / 3.12e-3 | idem |
 | Cavité, cylindre extrudés sur une couche entre plans de symétrie | champs ; C_d | identiques au 2D (1e-12 ; 1e-10) | même cas en 2D |
-| Canal Re_τ = 395 extrudé, périodique en x et z, SA / SST / k-ω / k-ε / SST-γ | U_b | écart au 2D ≤ 3e-6 ; SA 17.6402, τ_w = 1.000 | 2D ; 1D 17.6398 |
-| Conduite carrée turbulente, SST, Re_τ = 180 (2 048 cellules) | λ ; écoulement secondaire | 0.0419 ; nul (1e-14) | Blasius 0.0410 (ordre de grandeur) ; non nul en réalité (limite des modèles, § 8) |
+| Canal Re_τ = 395 extrudé, périodique en x et z, SA / SST / k-ω / k-ε / SST-γ | U_b | écart au 2D ≤ 3e-7 ; SA 17.6419, τ_w = 1.000 | 2D ; 1D 17.6398 |
+| Conduite carrée turbulente, SST, Re_τ = 180 (2 048 cellules) | λ ; écoulement secondaire | 0.0447 ; nul (1e-13) | Blasius 0.0414 (ordre de grandeur) ; non nul en réalité (limite des modèles, § 8) |
 | Poiseuille plan Re = 100, 1 189 / 7 810 / 34 017 tétraèdres | erreur L2 sur U ; dp/dx (deux plus fins) | 1.4e-2 / 4.0e-3 / 1.4e-3 ; −0.2 / −0.2 % (Green-Gauss simple, 34 017 : 1.3e-2 ; +17 %) | exact |
 | Tube, 1 599 / 2 806 / 6 965 tétraèdres | dp/dx | −2.2 / +0.7 / −1.0 % (section du maillage 1.8 % trop petite au plus grossier : erreurs en partie compensées) | Hagen-Poiseuille |
 | Sphère Re = 100, 12 380 / 20 825 / 39 448 tétraèdres | C_d | 1.093 / 1.085 / 1.086 (axisymétrique : 1.088 ; Green-Gauss simple, 20 825 : 1.169) | 1.085 (Fornberg 1988) |
@@ -957,8 +958,8 @@ du modèle dans l'ordre du nom) :
 | Modèle | Rectangles | Courbé | Déplacé au hasard | Triangles |
 |---|---|---|---|---|
 | SA (ν̃) | 2.0 / 1.9 | 2.0 / 1.9 | 2.0 / 1.9 | 2.0 / 0.9 |
-| k-ω (k, ω) | 1.9 / 2.0 / 2.4 | 2.0 / 1.9 / 2.2 | 2.0 / 1.9 / 2.3 | 2.1 / 0.9 / 1.1 |
-| SST (k, ω) | 1.9 / 1.9 / 2.3 | 2.0 / 1.9 / 2.2 | 1.9 / 1.9 / 2.3 | 2.1 / 0.8 / 1.1 |
+| k-ω (k, ω) | 1.9 / 2.0 / 2.3 | 2.0 / 1.9 / 2.2 | 2.0 / 1.9 / 2.3 | 2.1 / 1.0 / 1.0 |
+| SST (k, ω) | 1.9 / 1.9 / 2.3 | 2.0 / 1.9 / 2.2 | 1.9 / 1.9 / 2.3 | 2.1 / 0.9 / 1.0 |
 | k-ε (k, ε) | 1.9 / 1.9 / 2.1 | 2.0 / 1.8 / 2.0 | 2.0 / 1.8 / 2.0 | 2.2 / 0.6 / 1.2 |
 
 - SA avec une paroi (rectangles) : vitesse 2.4, ν̃ 2.1.
@@ -1178,28 +1179,31 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      LES/DES.
    - **Transition (`sst_gamma`)** : validée
      seulement sur plaques planes sans gradient de pression ; début de transition bien placé
-     (T3A +3 %, T3A- −6 %) mais transition **trop raide** (mi-transition T3A 16 % trop tôt,
-     C_f max −8 %), C_f laminaire 10 à 26 % au-dessus de Blasius à Tu élevé (T3B : creux
-     laminaire manqué) ; **très sensible** à la turbulence amont (0.3 point de Tu au bord
+     sur maillage fin (T3A 0 %, T3A- −2 % ; maillage de l'exemple : −3 et −12 %) mais transition **trop raide**
+     (mi-transition T3A 15 à 17 % trop tôt, C_f max −4 %), C_f laminaire 14 à 25 % au-dessus de Blasius à Tu élevé (T3B :
+     creux laminaire manqué) ; **très sensible** à la turbulence amont (0.3 point de Tu au bord
      d'attaque déplace la transition de 17 %) et au schéma de convection de la turbulence
      (utiliser `linearUpwindLimited`) ; y⁺ ≈ 1 obligatoire. Voir `docs/transition.md`.
    - **Lois de paroi** : la loi de Spalding impose une loi log universelle (κ = 0.41, B = 5.2) ;
-     chaque modèle résolu a la sienne, d'où 2 à 5 % d'écart sur le débit par rapport au même
+     chaque modèle résolu a la sienne, d'où 0 à 6 % d'écart sur le débit par rapport au même
      modèle résolu (canal ci-dessus) ; moins précises dans la zone tampon (y⁺ ≈ 5-30) ; pas pour
      le k-ε Launder-Sharma (bas-Reynolds). Température et scalaires (loi de Kader 1981) :
-     Nusselt à −1 / +7 % de Gnielinski pour y⁺ de 30 à 80 (SST, Pr 0.71
+     Nusselt à −2 / +8 % de Gnielinski pour y⁺ de 30 à 80 (SST, Pr 0.71
      et 7) ; en zone tampon, jusqu'à +20 % (SST) et +43 % (SA).
 5. **Modèles à deux équations** :
-   - **k-ω / SST** : sensibles à la hauteur de la 1re maille (condition pariétale de Menter) ;
-     plaque plane SST 5 % sous les corrélations.
+   - **k-ω / SST** : précis si y⁺ ≤ 1.5 (point 19) ; plaque plane SST à −1 % de Schultz-Grunow et −6 % de White.
+     Sur un profil, ils donnent plus de traînée que SA : NACA 0012 à 4°, C_d = 0.01184 (SST) et 0.01272 (k-ω) contre 0.01145 ; pas
+     de mesure pour trancher.
+   - **k-ε : pas encore indépendant du maillage à y⁺ ≈ 0.5.** Tuyau à Re_τ = 550 : λ à −3.5, −6.5, −7.3 puis −7.5 % de la loi de
+     Prandtl quand on divise les mailles par 1, 2, 4 et 8 (même chose avant C66) : non corrigé.
    - **k-ε (Launder-Sharma) : déconseillé pour un profil.** Ce modèle a deux solutions
      stationnaires, turbulente et laminaire ; une turbulence éteinte (ν_t < ν partout) est signalée.
      Autour d'un profil s'y ajoutent des solutions voisines, qui diffèrent par l'endroit où le modèle
-     devient turbulent. Le départ depuis SST en choisit une à 48, 64 et 96 mailles, quelle que soit
-     sa longueur ; à 128, il en reste deux selon cette longueur (C_d = 0.01295 et 0.01309), et SIMPLEC
-     donne 0.01274 : **incertitude de 3 % sur C_d**. La valeur dépend aussi beaucoup du maillage :
-     0.0179, 0.0152, 0.0137 et 0.0131 à 48, 64, 96 et 128 mailles (k-ω : 0.0121 à 96, 0.0122 à 128).
-     À 192 mailles il ne converge pas (1 200 itérations, C_d = 0.0123, k-ω : 0.0124) ; il divergeait avant C58.
+     devient turbulent. Le départ depuis SST en choisit une à 48, 64 et 96 mailles ; à 128, C_d = 0.01238, mais
+     0.01230 avec un départ plus court et 0.01211 avec SIMPLEC : **incertitude de 2 % sur C_d**. La valeur
+     dépend aussi du maillage : 0.0140, 0.0132, 0.0126 et 0.0124 à 48, 64, 96 et 128 mailles (avant C66 : 0.0157,
+     0.0142, – et 0.0126 ; k-ω : 0.0128, 0.0127 et 0.0126 à 96, 128 et 192).
+     À 192 mailles il ne converge pas (1 500 itérations, C_d vers 0.0119).
 6. **Maillages** :
    - **Triangles et hybride** : cylindre, Re = 20, même domaine (40 × 20 diamètres, valeurs d'avant
      C55) : C_d 2.177 en triangles (20 506), 2.168 en hybride (21 389), 2.172 / 2.170 / 2.170 en
@@ -1212,8 +1216,10 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
 
      | Maillage | Cellules | C_l | C_d | dont pression |
      |---|---|---|---|---|
-     | O | 2 048 / 8 192 / 32 768 | 0.4287 / 0.4291 / 0.4304 | 0.01180 / 0.01149 / 0.01145 | 0.00283 / 0.00270 / 0.00270 |
-     | C | 3 072 / 12 288 / 49 152 | 0.4334 / 0.4304 / 0.4309 | 0.01161 / 0.01142 / 0.01144 | 0.00260 / 0.00262 / 0.00269 |
+     | O | 2 048 / 8 192 / 32 768 | 0.4298 / 0.4293 / 0.4305 | 0.01145 / 0.01145 / 0.01145 | 0.00274 / 0.00269 / 0.00270 |
+     | C | 3 072 / 12 288 / 49 152 | 0.4348 / 0.4306 / 0.4309 | 0.01127 / 0.01139 / 0.01144 | 0.00251 / 0.00261 / 0.00269 |
+     | O, avant C66 | idem O | 0.4287 / 0.4291 / 0.4304 | 0.01180 / 0.01149 / 0.01145 | 0.00283 / 0.00270 / 0.00270 |
+     | C, avant C66 | idem C | 0.4334 / 0.4304 / 0.4309 | 0.01161 / 0.01142 / 0.01144 | 0.00260 / 0.00262 / 0.00269 |
      | O, points en cosinus (avant C60) | idem O | 0.4277 / 0.4291 / 0.4306 | 0.01227 / 0.01154 / 0.01145 | 0.00347 / 0.00276 / 0.00270 |
      | C, points en cosinus (avant C60) | idem C | 0.4361 / 0.4329 / 0.4314 | 0.01228 / 0.01141 / 0.01144 | 0.00332 / 0.00257 / 0.00268 |
      | O, C55 sans la correction du champ lointain (C59) | idem O | 0.4210 / 0.4222 / 0.4238 | 0.01272 / 0.01199 / 0.01190 | 0.00390 / 0.00320 / 0.00314 |
@@ -1222,33 +1228,33 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      | C, avant C55 | idem C | 0.4153 / 0.4254 / 0.4249 | 0.01587 / 0.01222 / 0.01191 | 0.00717 / 0.00337 / 0.00313 |
      | Hybride, avant C55 | 24 664 | 0.4248 | 0.01183 | 0.00308 |
 
-     Extrapolés à maillage infini (GCI, Celik et al. 2008), O et C donnent la même valeur : C_l 0.4310 et
-     0.4309, C_d 0.01145 et 0.01144. À 128 mailles sur le profil (exemples), C_d est à 0.4 % de cette
-     valeur et C_l à 0.5 % ; à 64, 3 % et 0.6 %. Les points sont resserrés selon la courbure et vers le bord
+     Extrapolés à maillage infini (GCI, Celik et al. 2008 ; avant C66), O et C donnent la même valeur : C_l 0.4310 et
+     0.4309, C_d 0.01145 et 0.01144. À 128 mailles sur le profil (exemples), C_d est à 0.5 % de cette
+     valeur et C_l aussi ; à 64, 0.1 % (en O) et 1.5 % (en C), C_l 0.3 et 0.9 %. Les points sont resserrés selon la courbure et vers le bord
      de fuite (C60 ; `[mesh] surface_points`). Même contrôle en hybride, avant C55 (NACA 2412, α = 3°,
      Re = 2·10⁶, SA) : C_l 0.5423 et 0.5414, C_d 0.01039 et 0.01044 (21 171 et 36 445 cellules, carré de
      200 cordes), contre 0.5402 et 0.01050 pour un maillage en O de 44 032 cellules (R = 300).
    - **Comparaison à la NASA** (NACA 0012 pointu, α = 10°, Re = 6·10⁶, SA, champ lointain à 200 cordes ;
-     première maille 4·10⁻⁶ c, y⁺ ≤ 1.5 ; `tools/validation/naca_nasa.py`, 23 décembre 2026) :
+     première maille 4·10⁻⁶ c, y⁺ ≤ 1.5 ; `tools/validation/naca_nasa.py`, 28 décembre 2026) :
 
      | Maillage | Mailles sur le profil (cellules) | C_l | C_d | dont pression |
      |---|---|---|---|---|
-     | C | 128 (13 696) | 1.0784 | 0.01060 | 0.00441 |
-     | C | 192 (30 720) | 1.0774 | 0.01143 | 0.00519 |
-     | C | 256 (54 528) | 1.0770 | 0.01174 | 0.00548 |
-     | C | 360 (108 000) | 1.0775 | 0.01195 | 0.00568 |
-     | O | 128 (10 240) | 1.0774 | 0.01180 | 0.00559 |
-     | O | 192 (23 040) | 1.0778 | 0.01198 | 0.00574 |
-     | O | 256 (40 960) | 1.0773 | 0.01203 | 0.00578 |
+     | C | 128 (13 696) | 1.0796 | 0.01048 | 0.00432 |
+     | C | 192 (30 720) | 1.0781 | 0.01136 | 0.00514 |
+     | C | 256 (54 528) | 1.0775 | 0.01169 | 0.00545 |
+     | C | 360 (108 000) | 1.0778 | 0.01191 | 0.00565 |
+     | O | 128 (10 240) | 1.0780 | 0.01172 | 0.00553 |
+     | O | 192 (23 040) | 1.0782 | 0.01193 | 0.00569 |
+     | O | 256 (40 960) | 1.0777 | 0.01200 | 0.00574 |
      | NASA, CFL3D / FUN3D, 897 × 257, M = 0.15 | | 1.0909 / 1.0983 | 0.01231 / 0.01242 | |
 
      Les valeurs de la NASA (page « NACA 0012, SA » du site TMR) viennent d'un extrait de recherche, la page
      n'a pas pu être ouverte. Elles sont à M = 0.15 ; ramené à ce Mach par Prandtl-Glauert (+1.1 %), C_l
      vaut ici 1.090 : −0.1 % (CFL3D) et −0.8 % (FUN3D). C_d : O et C tendent vers 0.0120 à 0.0121,
      2 à 3 % sous la NASA, qui annonce elle-même 4 % d'écart entre codes. **Compter aussi les couches dans
-     la direction normale** : en C à 128 mailles sur le profil, C_d est 12 % trop bas parce que ses 64 couches
+     la direction normale** : en C à 128 mailles sur le profil, C_d est 13 % trop bas parce que ses 64 couches
      grandissent de 29 % de l'une à l'autre ; à champ lointain égal (100 cordes), passer de 64 à 128 couches
-     fait gagner 10 % (0.0108 → 0.0119). Le programme avertit au-delà de 25 % ; avec la correction du champ
+     fait gagner 10 % (0.0108 → 0.0119, avant C66). Le programme avertit au-delà de 25 % ; avec la correction du champ
      lointain, 15 à 30 cordes suffisent et demandent moins de couches.
    - **Maillage en C** (`type = "cgrid"`, expérimental) : profils à bord de fuite fermé ou pointu
      seulement ; **prendre `algorithm = "coupled"`** (choisi par défaut ; avertissement avec SIMPLEC,
@@ -1260,7 +1266,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    **6b. Taille du domaine autour d'un corps isolé** : au premier ordre, réglé en 2D par la correction
    du champ lointain (C59, automatique ; `[boundary.<nom>] vortex = "none"` : sans). NACA 0012, α = 4°,
    Re = 1e6, SA, maillage de l'exemple, résidus à 1e-9 (`tools/validation/naca_domaine.py`,
-   23 décembre 2026) :
+   23 décembre 2026, avant C66 : C_d vaut maintenant 0.01145 en O à R = 30) :
 
      | Maillage | Champ lointain | R = 15 | R = 30 (exemples) | R = 100 | R = 300 cordes |
      |---|---|---|---|---|---|
@@ -1374,27 +1380,31 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    - LU directe seulement sous 2 000 cellules en 3D (au-delà : AMG ; LU 3D de 32 768
      cellules : 7 s par résolution contre 0.04 s en AMG).
 18. **Repère tournant** (`[rotation]`) : laminaire validé, thermique comprise. **Chaleur
-   turbulente en rotation** : comparée à des mesures de la NASA (conduit carré, Re = 25 000), bonne sur la paroi vers laquelle Coriolis
-   pousse l'air, **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 62 % trop faible avec le réglage par défaut,
-   jusqu'à 86 % trop fort sans la correction de rotation ; la mesure est presque toujours entre les deux). Ne pas dimensionner
-   une pièce sur un seul calcul. Frottement turbulent : SST (corrigé) est à 0 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
+   turbulente en rotation** : comparée à des mesures de la NASA (conduit carré, Re = 25 000), 4 à 24 % trop forte sur la paroi vers laquelle Coriolis
+   pousse l'air, **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 60 % trop faible avec le réglage par défaut,
+   jusqu'à 96 % trop fort sans la correction de rotation ; la mesure y est presque toujours entre les deux). Ne pas dimensionner
+   une pièce sur un seul calcul. Frottement turbulent : SST (corrigé) est à 1 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
    modèles ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Trou rond court avec son entrée
    (`trou_radial_tournant_3d`) : vérifié en laminaire, aucune mesure trouvée en turbulent ; temps et mémoire : § 5 du même document ;
    `docs/repere_tournant.md` § 3.18 et 4.
-19. **k-ω et SST : frottement et chaleur trop faibles si la première maille est trop haute, même à y⁺ ≈ 1.** L'erreur est
-   d'ordre 1 : ω varie comme 1/y² près de la paroi, et la valeur imposée à la paroi (recette de Menter, 60ν/(β₁y²)) laisse ω trop
-   grand. Tuyau établi SST, Re_τ = 265, Pr = 0.7, écart à la limite des maillages fins (y⁺ au centre de la première maille) :
+19. **Première maille : y⁺ ≤ 1.5 à son centre, jamais entre 2 et 30.** Tuyau établi, Re_τ = 265, Pr = 0.7, écart à la limite des
+   maillages fins (28 décembre 2026) :
 
-   | y⁺ | débit, à perte de charge donnée | frottement λ | Nusselt |
-   |---:|---:|---:|---:|
-   | 1.4 | +7.2 % | −13 % | −6.3 % |
-   | 0.7 | +4.7 % | −9 % | −4.1 % |
-   | 0.35 | +2.6 % | −5 % | −2.3 % |
-   | 0.17 | +1.3 % | −3 % | −1.2 % |
+   | y⁺ | SST : débit, λ, Nusselt | k-ω | SA | SST avant C66 : débit, Nusselt |
+   |---:|---|---|---|---|
+   | 0.17 | −0.1, +0.1, +0.1 % | −0.1, +0.2, +0.1 % | −0.1, +0.1, 0.0 % | +1.7, −1.5 % |
+   | 0.35 | −0.1, +0.3, +0.1 % | −0.1, +0.3, +0.1 % | −0.1, +0.2, +0.1 % | +2.8, −2.4 % |
+   | 0.7 | −0.2, +0.5, +0.2 % | −0.3, +0.5, +0.2 % | −0.2, +0.4, +0.2 % | +4.3, −3.7 % |
+   | 1.4 | −0.3, +0.6, +0.4 % | −0.2, +0.4, +0.2 % | −0.3, +0.7, +0.4 % | +6.1, −5.4 % |
+   | 3 | **−3.3, +6.9, +3.1 %** | −2.6, +5.4, +2.3 % | −0.7, +1.4, +0.9 % | +3.5, −3.9 % |
+   | 5 | −4.1, +8.7, +3.4 % | **−8.3, +19, +7.6 %** | −5.8, +13, +5.3 % | −5.2, +3.5 % |
+   | 8 | −3.4, +7.2, +2.8 % | −8.6, +20, +8.2 % | −8.3, +19, +7.8 % | −6.0, +4.9 % |
 
-   Une correction a été essayée : débit à −0.5 % au lieu de +4.3 % à y⁺ = 0.7, mais −5.7 % au lieu de +3.5 % à y⁺ = 3 : pas intégrée. Viser y⁺ ≈ 0.2 à 0.3 avec SST ou k-ω. SA n'est pas
-   touché (λ change de 0.2 % quand on divise les mailles par 4). La plaque plane et les profils en SST ou k-ω n'ont pas été
-   revérifiés sous cet angle.
+   Jusqu'à C65, k-ω et SST gardaient une erreur d'ordre 1 même à y⁺ < 1 : ω varie comme 1/y² près de la paroi, et le schéma ne le
+   suivait pas. C'est maintenant g = 1/√ω, linéaire en y, qui est résolu. **Le solveur 1D (canal) n'est pas corrigé** : débit trop grand
+   de 0.7 % à y₁⁺ = 0.2 (défaut) et de 2.1 % à 0.8, en k-ω et SST (Re_τ = 395).
+   Corriger cette erreur ne corrige pas les modèles : SST surestime le transfert de chaleur en canal et en conduit droits (+11 % sur
+   une DNS à Re_b = 20 000, +20 % sur Gnielinski à Re_τ = 2 000), ce que l'ancienne erreur cachait en partie.
 
 ## 9. Feuille de route
 

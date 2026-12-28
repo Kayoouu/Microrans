@@ -264,27 +264,64 @@ class FVM:
                      xp.where(neg, dmin[:, None] / xp.where(neg, d, -1.0), 1.0))
         return grad * xp.minimum(xp.min(r, axis=1), 1.0)[:, None]
 
-    def _limiter_stencil(self):
+    def _neighbour_table(self):
+        """Voisines de chaque maille (nc, k) : mailles, puis nc + numéro de face frontière ; les places libres
+        (au moins une) portent la maille elle-même. (cs, pos, order) : où ranger une grandeur donnée dans
+        l'ordre faces de P, faces de N, faces frontières."""
         m, ni, nc = self.mesh, self.ni, self.nc
         P, N, Pb = m.owner[:ni], m.neighbour, m.owner[ni:]
-        C = m.cell_centers
         cells = np.concatenate([P, N, Pb])
-        other = np.concatenate([N, P, nc + np.arange(self.nb)])
-        R = np.concatenate([m.face_centers[:ni] - C[P],
-                            m.face_centers[:ni] - (C[N] - m.shift),
-                            m.face_centers[ni:] - C[Pb]])
         order = np.argsort(cells, kind="stable")
         cs = cells[order]
         counts = np.bincount(cells, minlength=nc)
-        start = np.concatenate([[0], np.cumsum(counts)[:-1]])
-        pos = np.arange(len(cs)) - start[cs]
-        k = int(counts.max()) + 1                                # + la cellule elle-même
-        idx = np.tile(np.arange(nc)[:, None], (1, k))
-        Rk = np.zeros((nc, k, self.dim))
-        idx[cs, pos] = other[order]
+        pos = np.arange(len(cs)) - np.concatenate([[0], np.cumsum(counts)[:-1]])[cs]
+        idx = np.tile(np.arange(nc)[:, None], (1, int(counts.max()) + 1))
+        idx[cs, pos] = np.concatenate([N, P, nc + np.arange(self.nb)])[order]
+        return idx, cs, pos, order
+
+    def _limiter_stencil(self):
+        m, ni = self.mesh, self.ni
+        P, N, Pb = m.owner[:ni], m.neighbour, m.owner[ni:]
+        C = m.cell_centers
+        R = np.concatenate([m.face_centers[:ni] - C[P],
+                            m.face_centers[:ni] - (C[N] - m.shift),
+                            m.face_centers[ni:] - C[Pb]])
+        idx, cs, pos, order = self._neighbour_table()
+        Rk = np.zeros(idx.shape + (self.dim,))
         Rk[cs, pos] = R[order]
         A = self.backend.asarray
         return A(idx), A(Rk)
+
+    def _slope_weights(self):
+        """(voisines, 1/|d| au même rang, aire/|d| des faces internes, des faces frontières) ; en cache."""
+        if getattr(self, "_down", None) is None:
+            m, ni = self.mesh, self.ni
+            d = np.linalg.norm(m.cell_centers[m.neighbour] - m.shift - m.cell_centers[m.owner[:ni]], axis=1)
+            idx, cs, pos, order = self._neighbour_table()
+            inv = np.zeros(idx.shape)
+            inv[cs, pos] = 1.0 / np.concatenate([d, d, m.d_perp_b])[order]
+            self._down = tuple(self.backend.asarray(a) for a in (
+                idx, inv, m.magSf[:ni] / d, m.magSf[ni:] / m.d_perp_b))
+        return self._down
+
+    def descent(self, phi, phi_b):
+        """Plus forte pente descendante de chaque maille vers une voisine ou une face frontière :
+        max (φ_P − φ_N)/|d|, 0 à un minimum local."""
+        idx, inv = self._slope_weights()[:2]
+        return self.xp.max((phi[:, None] - self.xp.concatenate([phi, phi_b])[idx]) * inv, axis=1)
+
+    def downhill(self, total, phi, phi_b):
+        """Répartit un puits (`total`, intégré sur chaque maille) sur les faces par lesquelles φ descend :
+        Σ c (φ_P − φ_N) = total, c ≥ 0. Renvoie ce qu'il ajoute à la matrice et au second membre
+        (diag, up, lo, rhs) : le puits est implicite et φ ne peut pas passer sous ses voisines."""
+        xp, P, N, Pb = self.xp, self.P, self.N, self.Pb
+        ci, cb = self._slope_weights()[2:]
+        jump, jump_b = phi[P] - phi[N], xp.maximum(phi[Pb] - phi_b, 0.0)
+        up, lo, b = ci * xp.maximum(jump, 0.0), ci * xp.maximum(-jump, 0.0), cb * jump_b
+        D = self._sum(P, up * jump) - self._sum(N, lo * jump) + self._sum(Pb, b * jump_b)
+        q = xp.where(D > 0.0, total / xp.where(D > 0.0, D, 1.0), 0.0)
+        up, lo, b = up * q[P], lo * q[N], b * q[Pb]
+        return self._sum(P, up) + self._sum(N, lo) + self._sum(Pb, b), -up, -lo, self._sum(Pb, b * phi_b)
 
     def div(self, flux_i, flux_b):
         return self.sum_faces(flux_i, flux_b)
