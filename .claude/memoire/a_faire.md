@@ -52,7 +52,7 @@ rapport dans `<scratchpad>/ag/<nom>/RAPPORT.md` ; consignes communes : `<scratch
       rotation, perte de charge du maillage léger.
 - [ ] C71 `un_d` : solveur 1D (C66 d), avertissement y⁺ (C66 e), gradient de bord (S10 b), lignes « avant C55 / C66 » (S10 d).
 **Point d'étape du 28 décembre, 20:35 UTC** (chiffres des agents, pas encore revérifiés ; l'utilisateur prévient que les tokens peuvent
-manquer : agents limités à conclure, pas de nouvel agent, intégrer d'abord C71, C69, C67) :
+manquer, mais veut que les agents fassent leur travail jusqu'au bout : missions complètes, commits locaux fréquents, sorties courtes) :
 - C67 : Kays-Crawford (Pr_t 1.7 à la paroi, 0.85 au loin) par défaut sauf k-ε : SST +9.9 → +2.7 % en moyenne (Pr 0.3 à 1.5, tuyau et canal,
   60 valeurs de DNS). Moins bon : conduite carrée (+0.3 → −6.8 %, Pr 1), SA à Pr > 1.5 (−2 → −7.4 %).
 - C68 : l'écart à la DNS côté instable vient en partie du calcul 1D, qui ne contient pas les rouleaux longitudinaux. Calcul dans le plan (y, z),
