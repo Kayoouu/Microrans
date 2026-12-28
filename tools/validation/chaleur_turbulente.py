@@ -3,7 +3,7 @@
     PYTHONPATH=. python tools/validation/chaleur_turbulente.py [tuyau canal carre] [mailles=96] [y1=0.1] [modeles=sst,kw,sa,ke]
 
 tuyau, canal : Pirozzoli et Modesti (arXiv 2403.17689, tableaux 2 et 3, chaleur produite partout), Re_b = 44 000 et 40 000.
-carre : conduite carrée sans écoulement secondaire, Pr = 1 (arXiv 2203.07878, tableau 1, cas C0 et D0) ; ces données n'ont pas
+carre : conduite carrée sans écoulement secondaire, Pr = 1 (arXiv 2203.07878, tableau 1, cas B0 à D0) ; ces données n'ont pas
 servi au choix de la formule.
 Chaque température est un scalaire passif : un seul écoulement par modèle. mailles : par rayon ou demi-hauteur ; y1 : y⁺ du
 centre de la première maille."""
@@ -17,10 +17,11 @@ from microrans.mesh2d.blocks import channel_mesh, grading_for_first_cell, rectan
 from microrans.mesh3d import box_mesh
 
 LAWS = (0.85, "kays-crawford", "kays")
+L = 20.0
 REF = {  # (géométrie, Re_b, Re_τ de la DNS) : {Pr: Nu}, Nu et Re_b avec le diamètre hydraulique, 2h pour le canal
     ("tuyau", 44000, 1138): {0.025: 12.6, 0.25: 53.8, 1.0: 119.9, 4.0: 233.3},
     ("canal", 40000, 1002): {0.025: 10.0, 0.25: 44.6, 1.0: 101.7, 4.0: 207.9},
-    ("carre", 12000, 367): {1.0: 44.5}, ("carre", 17800, 515): {1.0: 59.6}}
+    ("carre", 7000, 231): {1.0: 30.0}, ("carre", 12000, 367): {1.0: 44.5}, ("carre", 17800, 515): {1.0: 59.6}}
 
 
 def flow(kind, model, ret, n, y1, prs, before=None):
@@ -35,8 +36,8 @@ def flow(kind, model, ret, n, y1, prs, before=None):
         m = rectangle_mesh(0, 0.2, 0, 1, 2, n, grading=(1.0, 1.0 / g), names={**ends, "bottom": "axis", "top": "wall"},
                            periodic=[("in", "out")])
         b, kw = {"axis": {"type": "axis"}, "wall": wall}, {"axisymmetric": True}
-    else:                                                   # quart de section
-        m = box_mesh(0, 0.2, 0, 1, 0, 1, 2, n, n, grading=(1.0, g, g), periodic=[("in", "out")],
+    else:                       # quart de section ; long : la convection le long de l'axe ne freine plus la convergence
+        m = box_mesh(0, L, 0, 1, 0, 1, 2, n, n, grading=(1.0, g, g), periodic=[("in", "out")],
                      names={**ends, "bottom": "w1", "top": "s1", "back": "w2", "front": "s2"},
                      types={"w1": "wall", "w2": "wall", "s1": "symmetry", "s2": "symmetry"})
         b = {"w1": wall, "w2": wall, "s1": sym, "s2": sym}
@@ -70,7 +71,7 @@ def main(kinds, n, y1, models):
             for i, (Pr, ref) in enumerate(nu.items()):
                 d = [2 * q * Pr * ret * w.sum() / float(w @ s.scalars[f"T{i}_{j}"]) / ref - 1 for j in range(len(LAWS))]
                 out.append(f"Pr {Pr:g} : " + " / ".join(f"{100 * k:+.1f}" for k in d))
-            print(f"  {model:4s} Re_b {r * reb:.0f}, Re_τ {ret:.0f} (DNS {ret0}) | " + " | ".join(out) + (" %" if ok else " % NON CONVERGÉ"), flush=True)
+            print(f"  {model:4s} Re_b {r * reb:.0f}, Re_τ {ret:.0f} (DNS {ret0}), Cf {100 * ((ret / ret0 / r) ** 2 - 1):+.1f} % | " + " | ".join(out) + (" %" if ok else " % NON CONVERGÉ"), flush=True)
 
 
 if __name__ == "__main__":
