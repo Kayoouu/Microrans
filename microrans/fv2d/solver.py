@@ -574,7 +574,7 @@ class Step2D:
         xp = self.s.xp
         q = source - sink * w
         newton = xp.maximum(sink + 1.5 * g ** 2 * q, 0.0)
-        src = newton * g - 0.5 * g ** 3 * q
+        src = newton * g - 0.5 * g * g * g * q      # pas g ** 3 : arrondi différent selon le processeur
         slope2 = xp.minimum(xp.sum(grad ** 2, axis=1), 4.0 * self.s.fvm.descent(g, g_b) ** 2)
         return xp.maximum(src, 0.0), newton + xp.maximum(-src, 0.0) / g, 3.0 * gamma * slope2 / g
 

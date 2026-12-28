@@ -116,4 +116,7 @@ chiffres), puis lot suivant.
   mais pas `ruff` : le lancer en local. `ruff check tests` signale une erreur E731
   préexistante (`tests/test_mesh2d.py:74`). Pas de `import tomllib` dans les tests
   (absent de Python 3.10 : utiliser `microrans.tomlio`).
+- Les machines de la CI n'ont pas toutes AVX-512, ce conteneur si : `x ** 3`, `x ** 1.5` n'y sont pas arrondis pareil
+  (28 décembre : CI rouge sous 3.12 seulement). Pour reproduire :
+  `NPY_DISABLE_CPU_FEATURES="X86_V4 AVX512_ICL AVX512_SPR" python -m pytest ...`.
 - Le conteneur est éphémère : tout ce qui doit survivre va dans le dépôt (commit + push).

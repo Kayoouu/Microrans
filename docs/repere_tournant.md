@@ -445,35 +445,33 @@ Nu / Nu d'un conduit établi immobile (0.0176 Re^0.8). Chaque case : mesure ; ca
 | 0.24 | 0.13 | opposée | 0.74 ; 0.32 / 0.87 | 0.43 ; 0.36 / 0.84 | 0.77 ; 0.44 / 0.99 |
 | 0.35 | 0.13 | bien refroidie | 2.84 ; 2.97 / 2.27 | 3.17 ; 3.39 / 2.61 | 3.15 ; 3.52 / 2.82 |
 | 0.35 | 0.13 | opposée | 0.64 ; 0.37 / 1.10 | 0.66 ; 0.52 / 1.19 | 1.30 ; 0.63 / 1.39 |
-| 0.475 | 0.13 | bien refroidie | 3.60 ; 3.35* / 2.78 | 3.68 ; 3.98* / 3.34 | 3.40 ; 4.01* / 3.33 |
-| 0.475 | 0.13 | opposée | 0.77 ; 0.36* / 1.25 | 0.84 ; 0.53* / 1.51 | 1.22 ; 0.67* / 1.84 |
-
-(* : avant C66, calcul en temps en cours de reprise. Le reste : 28 décembre 2026, avec C66.)
+| 0.475 | 0.13 | bien refroidie | 3.60 ; 3.51 / 2.78 | 3.68 ; 4.16 / 3.34 | 3.40 ; 4.17 / 3.33 |
+| 0.475 | 0.13 | opposée | 0.77 ; 0.46 / 1.25 | 0.84 ; 0.52 / 1.51 | 1.22 ; 0.66 / 1.84 |
 
 (Le rapport écrit Ωd/V ; ailleurs dans cette page, 2Ωd/U : deux fois plus grand.)
 
-- **Paroi vers laquelle Coriolis pousse l'air : trop refroidie, de 4 à 24 %**, avec la correction (jusqu'à Ωd/V = 0.35) ; sans, −20 à +10 %.
-  Avant C66, le calcul paraissait meilleur (−3 à +16 %) : l'erreur de maillage à la paroi cachait une partie de l'excès du modèle SST.
+- **Paroi vers laquelle Coriolis pousse l'air : trop refroidie, de 4 à 24 %**, avec la correction (14 points sur 15 ; −2 % au dernier) ; sans, −23 à +10 %.
+  Avant C66, le calcul paraissait meilleur (−7 à +18 %) : l'erreur de maillage à la paroi cachait une partie de l'excès du modèle SST.
 - **Paroi opposée, la plus chaude : mauvais.** Avec la correction, refroidissement trop faible, de 17 à 60 % en général ; sans, trop
   fort, jusqu'à 96 %. Le modèle éteint trop, ou pas assez, la turbulence près de cette paroi. C66 n'y change rien.
-- **Sur cette paroi opposée, la mesure est presque toujours entre les deux calculs** : 10 fois sur 12 jusqu'à Ωd/V = 0.35, les deux exceptions à 4.7 d. **En
+- **Sur cette paroi opposée, la mesure est presque toujours entre les deux calculs** : 13 fois sur 15, les deux exceptions à 4.7 d. **En
   pratique : faire les deux calculs** (`[physics.model_options] rotation_correction = false` pour le second) et lire l'intervalle. Le calcul par
   défaut donne la paroi chaude trop chaude : du côté prudent pour une température maximale, sauf très près de l'entrée (+3 et +23 % à 4.7 d).
-  Sur l'autre paroi, la mesure est sous les deux calculs 8 fois sur 12.
+  Sur l'autre paroi, la mesure est sous les deux calculs 8 fois sur 15.
 - **Immobile** (moyenne des quatre parois) : mesuré 1.33, 1.06 et 1.06 ; calculé 1.28, 1.22 et 1.16. Parois latérales à Ωd/V = 0.24 : mesuré
   1.60, 1.42 et 1.42 ; calculé 1.75, 1.44 et 1.44.
 - **SA** (0.24 ; 0.13 ; avant C66, qui change peu SA à ce y⁺) : +26 à +34 % d'un côté, −40 à −76 % de l'autre : ne pas s'en servir ici.
 - **Coriolis seul** (avant C66 ; Δρ/ρ = 0 à 0.24, extrapolé par les auteurs, pas mesuré : 1.61, 1.53, 1.64 et 0.58, 0.37, 0.38) : calculé 1.80, 1.72, 1.65
   et 1.00, 0.48, 0.30 avec correction ; 1.67, 1.62, 1.53 et 1.01, 0.63, 0.45 sans.
 
-**Sensibilité** (0.24 ; 0.13 ; avant C66). Mailles 1.5 fois plus fines (172 800) : au plus 4 % sur la paroi bien refroidie, 17 % sur l'autre. Entrée
-uniforme au lieu du jet : −27, −17 et −9 % sur la paroi bien refroidie : **les 5 premiers diamètres dépendent beaucoup de l'entrée**, donc, pour un
+**Sensibilité** (0.24 ; 0.13). Mailles 1.5 fois plus fines (172 800) : au plus 3 % sur la paroi bien refroidie, 11 % sur l'autre (sans correction : 1 et
+4 %), sauf le premier point de la paroi opposée, qui oscille. Avant C66 : entrée uniforme au lieu du jet, −27, −17 et −9 % sur la paroi bien refroidie : **les 5 premiers diamètres dépendent beaucoup de l'entrée**, donc, pour un
 vrai trou, de ce qu'il y a en amont. Conduit de 26 d au lieu de 18 : au plus 1 % et 9 %.
 
 **Convergence.** Avec la correction, l'air chaud redescend le long de la paroi opposée, contre le débit (à la sortie du domaine, il rentre 3 à 7 % du
 débit à 0.24, 22 % à 0.35, presque la moitié à 0.475) :
 - à 0.475, **l'écoulement calculé n'est pas stationnaire** : le tableau donne la moyenne d'un calcul en temps (50 d/V, moyenne sur les
-  30 derniers, écart-type 7 à 10 %) ; les itérations stationnaires, elles, tournent sans fin et la dernière ne vaut rien ;
+  30 derniers ; écart-type 16 à 23 % : ces six valeurs sont moins sûres que les autres) ; les itérations stationnaires, elles, tournent sans fin et la dernière ne vaut rien ;
 - à 0.24, le résidu de pression est encore à 1e-4 (Δρ/ρ = 0.07) et 1e-3 (0.13) à 500 itérations ; à 0.13, le premier point de la paroi opposée varie de 0.30 à 0.37 ; un calcul en temps (Δρ/ρ = 0.13) redonne les mêmes Nu, à 2 % près sur la paroi bien
   refroidie et 9 % sur l'autre (avant C66) ;
 - immobile, et à 0.35 sans correction, le résidu de pression est encore à 1e-4 et 8e-4 à 500 itérations, Nu constants à 1 % près ;

@@ -18,6 +18,10 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
 - **L'exemple du trou converge maintenant complètement** (p à 3e-9 en 500 it ; avant : plancher 5e-6 puis remontée).
 - **Des accords publiés reposaient sur une compensation d'erreurs** : canal chauffé SST +7 → +11 % ; conduit NASA, paroi bien refroidie, −3 à
   +16 → +3 à +24 % ; Nu du tuyau +6 → +15 % (Gnielinski). Frottement du tuyau à Re_τ 550 et 2 000 : SST +5.4 et +2.7 %, k-ω +3.4 et −0.2 % (Prandtl).
+- **CI rouge après le premier envoi (9e92c15), Python 3.12 seulement** : `g ** 3` arrondi différemment sur une machine sans AVX-512, amplifié à 1e-7
+  par les 100 itérations du départ SST ; `test_ke_unites` exige 1e-10. Reproduit ici (`NPY_DISABLE_CPU_FEATURES`), corrigé par `g * g * g`
+  (écart nul sur les trois jeux d'instructions). Aucun effet sur les résultats.
+- Conduit NASA à 0.475, calcul en temps : 3.51, 4.16, 4.17 et 0.46, 0.52, 0.66, écart-type 16 à 23 % (7 à 10 % avant C66).
 - Trouvé en passant : k-ε, λ −3.5 % puis −7.5 % en raffinant (ancien code aussi), pas corrigé. Solveur 1D pas corrigé.
 - Transition, bord d'attaque : première maille de 3 mm trop longue ; raffinée, ancien et nouveau code donnent le même C_f. Conclure
   « le nouveau code est moins bon » sur le premier tableau aurait été faux.
