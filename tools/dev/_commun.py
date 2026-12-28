@@ -12,6 +12,9 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[2]
 BRANCHE = "claude/sweet-knuth-tdnyri"
+# copies de secours du travail des agents, accord de l'utilisateur du 28 décembre 2026, pour ces cinq noms seulement
+SAUVEGARDES = tuple("claude/sauvegarde-" + n for n in (
+    "c67-prandtl", "c68-rotation", "c69-keps", "c70-convergence", "c71-solveur-1d"))
 DEPOT = "Kayoouu/Microrans"
 
 

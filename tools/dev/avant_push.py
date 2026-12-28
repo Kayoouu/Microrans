@@ -1,7 +1,8 @@
 """Contrôles avant « git push » (règles de CLAUDE.md), lancés par le hook PreToolUse.
 
 Refuse la poussée (code 2, raisons sur la sortie d'erreur) si :
-- poussée forcée, poussée de tags, ou branche autre que la branche de travail ;
+- poussée forcée, poussée de tags, ou branche autre que la branche de travail (sauf les cinq copies de
+  secours nommées dans _commun.SAUVEGARDES, écrites <commit>:refs/heads/<nom>) ;
 - ruff signale une erreur (microrans, tools, tests) ;
 - une ligne ajoutée dans un fichier contient un nom de modèle, ou `import tomllib` dans
   tests/ (absent de Python 3.10, utilisé par la CI) ;
@@ -27,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _commun import BRANCHE, RACINE, arbres_code, dossier_travail, git  # noqa: E402
+from _commun import BRANCHE, RACINE, SAUVEGARDES, arbres_code, dossier_travail, git  # noqa: E402
 
 # noms de modèles écrits en morceaux : ce fichier ne doit pas lui-même les contenir
 _FAMILLES = "|".join(["o" "pus", "son" "net", "hai" "ku", "fa" "ble"])
@@ -54,7 +55,10 @@ def problemes_commande(cmd: str) -> list[str]:
                        "sont faites par l'utilisateur")
         if "--delete" in mots or "-d" in mots or any(x.startswith(":") for x in mots):
             out.append("suppression de branche distante interdite")
-        if BRANCHE not in reste:
+        cibles = [x.partition(":")[2].removeprefix("refs/heads/") for x in mots if ":" in x]
+        secours = (bool(cibles) and all(c in SAUVEGARDES for c in cibles)
+                   and mots == ["origin", *(x for x in mots if ":" in x)])
+        if BRANCHE not in reste and not secours:
             out.append(f"écrire la branche explicitement : git push -u origin {BRANCHE}")
     return out
 

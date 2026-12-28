@@ -21,7 +21,8 @@ est à lire quand il faut retrouver le détail d'un lot passé.
 - Dépôt : github.com/Kayoouu/Microrans (outils GitHub MCP : owner `Kayoouu`, repo
   `Claude-test`, ancien nom, toujours accepté). Branche unique : `claude/sweet-knuth-tdnyri`
   (branche par défaut) ; travailler, commiter et pousser seulement là. Pas de pull request
-  sauf demande.
+  sauf demande. Exception (accord de l'utilisateur, 28 décembre 2026) : cinq branches de secours
+  `claude/sauvegarde-c67-prandtl` à `-c71-solveur-1d`, copies du travail des agents, jamais fusionnées telles quelles.
 - Messages de commit en français, détaillés (quoi, pourquoi, chiffres mesurés), terminés
   par les lignes d'attribution fournies par la session. Aucun nom de modèle dans le dépôt.
 - Tags et releases : l'envoi d'un tag est refusé (403) depuis cet environnement ; ne pas
