@@ -563,7 +563,7 @@ python tools/audit/c25_stabilite_theta.py     # stabilité des schémas implicit
 | 20. Bilans globaux, 24 exemples | masse : 2e-14 ou mieux en incompressible, 4e-9 ou mieux en compressible ; chaleur et scalaires : 7e-11 ou mieux ; quantité de mouvement : 1.1e-5 ou mieux sur 16 des 22 exemples stationnaires. Les autres : cavités 0.8 et 1 % (vitesse discontinue aux coins), cylindre Re = 20 0.04 %, NACA à incidence nulle 0.13 % de la traînée, `tube_gmsh_3d` 0.12 % (tétraèdres, non étudié), **sphère axisymétrique 2.3 %** (ci-dessous) |
 | 21. Solutions manufacturées | vitesse, u_θ et scalaire d’ordre 1.7 à 2.5 partout ; pression 1.3 à 2.0 (tableau : README § 6). Avant C50 : ordre 1 sur maillage courbé |
 | 22. Idem, compressible | ordre 1.3 à 2.1 ; frottement et flux de chaleur 1.1 sur triangles |
-| 23. Ordre en temps | BDF2 : 1.7 à 2.4 (laminaire, flottabilité, loi puissance, poreux, axisymétrique, rotation, SA, SST, k-ω ; k-ε non vérifié : le cas reste laminaire). Avant C54 : 0.5 à 1.1 |
+| 23. Ordre en temps | BDF2 : 1.7 à 2.4 (laminaire, flottabilité, loi puissance, poreux, axisymétrique, rotation, SA, SST, k-ω ; k-ε : 1.6 à 2.3, tuyau turbulent à 24 mailles, échelon de la force motrice, 28 décembre 2026). Avant C54 : 0.5 à 1.1 |
 | 24. Solutions manufacturées, turbulence et 3D | Sources recodées à part d'après les équations publiées : aucun terme faux dans SA, k-ω, SST, k-ε ; 3D laminaire et scalaire d'ordre 2.3 et 1.9 (vitesse, scalaire). A trouvé C56 |
 
 - **Axisymétrique : la quantité de mouvement n'est pas conservée exactement**, à l'erreur de

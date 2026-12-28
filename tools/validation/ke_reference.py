@@ -4,6 +4,7 @@
     python tools/validation/ke_reference.py exact [Re_τ …]        U_b, frottement, comportement à la paroi
     python tools/validation/ke_reference.py ecarts [Re_τ …]       2D : 48 (64) mailles dans le rayon, ×2, ×4, ×8
     python tools/validation/ke_reference.py un_d [Re_τ …]         solveur 1D
+    python tools/validation/ke_reference.py profil [mailles]      NACA 0012 : une solution par départ
 
 La solution exacte est écrite à part de microrans : équations différentielles du modèle (Launder et Sharma,
 1974), collocation d'ordre 4 (`scipy.integrate.solve_bvp`, tolérance 1e-6) entre
@@ -118,6 +119,43 @@ def pipe_2d(re_tau, n, first, model="ke", pipe=True, tol=1e-8, max_iter=30000):
     return s, float(np.sum(s.U[:, 0] * s.fvm.V) / np.sum(s.fvm.V)), ok
 
 
+def airfoil(n, off):
+    """Exemple naca0012_sa en k-ε, n mailles autour du profil ; départ habituel (SST), puis turbulence ramenée
+    à celle de l'amont pour x < off cordes. Rend (C_d, itérations, convergé, x où C_f saute sur chaque face)."""
+    import warnings
+
+    from microrans.cli import examples_dir
+    from microrans.fv2d.case import build_solver
+    from microrans.mesh2d.builder import load_config
+    c = load_config(examples_dir() / "naca0012_sa.toml")
+    c["mesh"].update(n_around=n, n_radial=n // 2, first_height=2e-5 * 128 / n)
+    c["physics"]["model"] = "ke"
+    c["solver"].pop("monitor_tol", None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        s = build_solver(c, examples_dir(), verbose=False)
+    start = s.start_from_sst
+
+    def extinguished(*args, **kw):
+        start(*args, **kw)
+        if off == 0.0:
+            return
+        for k, v in s.model.freestream_values(s.U_ref).items():
+            s.state[k][s.mesh.cell_centers[:, 0] < off] = v
+        s.update_nut()
+    s.start_from_sst = extinguished
+    ok = s.run_steady(max_iter=1500, tol=1e-6)
+    sl = s.patch_slices["airfoil"]
+    xy = s.mesh.face_centers[s.mesh.n_internal:][sl]
+    te = xy[np.argmax(xy[:, 0])]
+    cf, jumps = np.abs(s.wall_shear("airfoil")[1]), []
+    for sign in (1, -1):
+        j = np.where((np.sign(te[0] * xy[:, 1] - te[1] * xy[:, 0]) == sign) & (xy[:, 0] > 0.01) & (xy[:, 0] < 0.9))[0]
+        j = j[np.argsort(xy[j, 0])]
+        jumps.append(xy[j[np.argmax(cf[j][1:] / cf[j][:-1]) + 1], 0])
+    return 2 * s.forces(["airfoil"])["airfoil"]["total"][0], s.iterations, ok, jumps
+
+
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else "exact"
     args = [float(a) for a in sys.argv[2:]]
@@ -147,6 +185,11 @@ def main():
                 r = run_rans_channel("ke", re_tau=re_tau, n_cells=n, y1_plus=y1).summary
                 print(f"  {n:4d} mailles, y1⁺ {y1:<5g} U_b {r['Ub_plus']:.4f} "
                       f"({100 * (r['Ub_plus'] / ub - 1):+.3f} %)", flush=True)
+    elif what == "profil":
+        for off in (0.0, 0.2, 0.4, 0.6):
+            cd, it, ok, x = airfoil(int(args[0]) if args else 96, off)
+            print((f"départ éteint pour x < {off:g}" if off else "départ habituel") + f" : C_d {cd:.5f}  C_f saute à x = {x[0]:.2f} (extrados), "
+                  f"{x[1]:.2f} (intrados)  it {it} {ok}", flush=True)
     else:
         sys.exit(__doc__)
 
