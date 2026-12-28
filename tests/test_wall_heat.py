@@ -60,7 +60,8 @@ def test_wall_function_imposed_flux_gives_the_matching_wall_temperature():
 
 def test_scalar_and_temperature_share_the_wall_law():
     s, _ = _channel({"T": 0.0, "scalars": {"c": 0.0}},
-                    scalars={"c": {"diffusivity": 1 / RE_TAU / 0.71, "Sc_t": 0.85, "source": 1.0}})
+                    scalars={"c": {"diffusivity": 1 / RE_TAU / 0.71, "Sc_t": "kays-crawford",
+                                    "source": 1.0}})
     np.testing.assert_allclose(s.scalars["c"], s.T, rtol=1e-4)
     f = s.scalar_fluxes("c")
     assert f["bottom"]["flux"] + f["top"]["flux"] == pytest.approx(f["source_total"], rel=1e-4)

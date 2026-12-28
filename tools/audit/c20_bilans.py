@@ -25,6 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from microrans.cli import examples_dir  # noqa: E402
 from microrans.fv2d.case import run_case  # noqa: E402
+from microrans.fv2d.turbulent_prandtl import eddy_diffusivity  # noqa: E402
 from microrans.mesh2d.builder import load_config  # noqa: E402
 
 warnings.simplefilter("ignore")
@@ -79,7 +80,7 @@ def incompressible(s):
     out["_parts"] = [q.round(8).tolist() for q in parts]
     if s.energy is not None:
         e = s.energy
-        a = s.nu / float(e["Pr"]) + s.nut / float(e["Pr_t"])
+        a = s.nu / float(e["Pr"]) + eddy_diffusivity(s.nut, e["Pr_t"], s.nu / float(e["Pr"]), np)
         Tb = s.boundary_T(s.T)
         terms = [np.sum(V) * float(e.get("source") or 0.0)]
         for p in ext:

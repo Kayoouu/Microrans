@@ -16,7 +16,8 @@ _DONE = {"mode", "model", "n_cells", "axisymmetric", "nu", "reference_velocity",
          "dynamic_pressure", "final_residuals", "time", "steps", "steps_this_run",
          "totals_initial", "totals_final", "viscosity", "porous", "actuator_disks", "scalars",
          "probes", "lines", "animation", "restart", "fmg", "warnings", "dimension",
-         "reference_area", "algorithm", "algorithm_choice", "microrans", "far_field", "ports", "head_loss", "rotation"}
+         "reference_area", "algorithm", "algorithm_choice", "microrans", "far_field", "ports", "head_loss", "rotation",
+         "turbulent_prandtl"}
 
 
 def quality_text(mesh) -> list[str]:
@@ -167,6 +168,9 @@ def summary_text(s: dict) -> str:
         other.append(f"Repère tournant : {_g(n)} rad/s ({_g(n * 30.0 / 3.141592653589793)} tr/min) autour de l'axe de "
                      f"direction ({', '.join(_g(k / (n or 1.0)) for k in w)}) passant par ("
                      f"{', '.join(_g(k) for k in r['center'])}).")
+    if s.get("turbulent_prandtl") is not None:
+        from .turbulent_prandtl import describe
+        other.append(f"Prandtl turbulent : {describe(s['turbulent_prandtl'])}.")
     v = s.get("viscosity")
     if isinstance(v, dict):
         other.append(f"Viscosité : {v.get('model')} ; ν de {_g(v.get('nu_min'))} à "

@@ -328,7 +328,7 @@ Contenu libre, sous la forme `nom = valeur`.
 |---|---|---|
 | `enabled` | false : thermique désactivée |  |
 | `Pr` | nombre de Prandtl |  |
-| `Pr_t` | Prandtl turbulent (défaut 0.85) |  |
+| `Pr_t` | Prandtl turbulent : un nombre, "kays-crawford" (0.85 loin des parois à 1.7 contre elles ; défaut, sauf en k-ε : 0.85) ou "kays" (métaux liquides, Pr < 0.1) |  |
 | `beta` | dilatation thermique (Boussinesq) |  |
 | `T_ref` | température de référence |  |
 | `gravity` | gravité [gx, gy] (3D : [gx, gy, gz] ; défaut [0, -9.81], et 0 avec [rotation], où elle doit être parallèle à l'axe) |  |
@@ -354,7 +354,7 @@ Contenu libre, sous la forme `nom = valeur`.
 |---|---|---|
 | `diffusivity` | diffusivité D |  |
 | `schmidt` | Sc = ν / D (au lieu de diffusivity) |  |
-| `Sc_t` | Schmidt turbulent (défaut 0.7) |  |
+| `Sc_t` | Schmidt turbulent : un nombre (défaut 0.7), "kays-crawford" ou "kays", comme [energy] Pr_t |  |
 | `source` | source (formule) |  |
 | `initial` | valeur initiale |  |
 | `scheme` | upwind \| linearUpwind \| linearUpwindLimited (défaut) \| kappa |  |

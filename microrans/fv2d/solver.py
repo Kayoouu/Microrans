@@ -60,6 +60,8 @@ from ..models import canonical_name, get_model
 from .farfield import FarField, body_center
 from .fvm import FVM, normalized_residual, residual_parts
 from .rotation import RotatingFrame, check_gravity, relative_boundaries
+from .turbulent_prandtl import default_pr_t, eddy_diffusivity
+from .turbulent_prandtl import parse as parse_pr_t
 
 BC_TYPES = ("wall", "inlet", "outlet", "symmetry", "farfield", "axis", "pressure_inlet")
 
@@ -677,11 +679,14 @@ class Solver2D:
             if unavailable:
                 raise ValueError("Maillage 3D : " + ", ".join(unavailable) + " disponible(s) "
                                  "en 2D seulement.")
-        # thermique (optionnelle) : Pr, Pr_t, beta (Boussinesq), T_ref, gravity, T0, source
+        # thermique (optionnelle) : Pr, Pr_t (nombre ou formule), beta (Boussinesq), T_ref, gravity, T0, source
         self.energy = None if energy is None else {
-            "Pr": 0.71, "Pr_t": 0.85, "beta": 0.0, "T_ref": 0.0,
+            "Pr": 0.71, "Pr_t": None, "beta": 0.0, "T_ref": 0.0,
             "gravity": (0.0, -9.81) if dim == 2 else (0.0, -9.81, 0.0), **energy}
         if self.energy is not None:
+            pr_t = self.energy["Pr_t"]              # formule ou nombre ; défaut selon le modèle
+            self.energy["Pr_t"] = (default_pr_t(canonical_name(model)) if pr_t is None
+                                   else parse_pr_t(pr_t, "[energy] Pr_t"))
             self.energy["gravity"] = tuple(_vector(self.energy["gravity"], dim,
                                                    "[energy] gravity"))
             if rotation:
@@ -1096,7 +1101,7 @@ class Solver2D:
             if scheme not in ("upwind", "linearUpwind", "linearUpwindLimited", "kappa"):
                 raise ValueError(f"Scalaire '{name}' : scheme = upwind | linearUpwind | "
                                  f"linearUpwindLimited | kappa (reçu {scheme}).")
-            out[name] = {"diffusivity": D, "Sc_t": float(sp.get("Sc_t", 0.7)),
+            out[name] = {"diffusivity": D, "Sc_t": parse_pr_t(sp.get("Sc_t", 0.7), f"Scalaire '{name}' : Sc_t"),
                          "source": sp.get("source", 0.0), "initial": sp.get("initial", 0.0),
                          "scheme": scheme}
         return out
@@ -1757,14 +1762,14 @@ class Solver2D:
         return self.fvm.face_values(T, a * T[self.fvm.Pb] + b, a != 0.0)
 
     def _energy_eq(self, a0=0.0, hist=None, relax=1.0):
-        """Équation de la température : ∂T/∂t + ∇·(UT) = ∇·((ν/Pr + ν_t/Pr_t)∇T) + Q."""
+        """Équation de la température : ∂T/∂t + ∇·(UT) = ∇·((ν/Pr + ν_t/Pr_t)∇T) + Q (Pr_t : turbulent_prandtl.py)."""
         if self.energy is None:
             return
         xp = self.xp
         fvm, s, e = self.fvm, self.settings, self.energy
         alpha = self.nu / float(e["Pr"])
-        a_eff = alpha + self.nut / float(e["Pr_t"])
-        gam_i = alpha + self._nut_faces() / float(e["Pr_t"])
+        a_eff = alpha + eddy_diffusivity(self.nut, e["Pr_t"], alpha, xp)
+        gam_i = alpha + eddy_diffusivity(self._nut_faces(), e["Pr_t"], alpha, xp)
         gam_b = xp.where(self.is_wall, self._wall_diffusivity(alpha), a_eff[fvm.Pb])
         bc = self.temperature_bc()
         Tb = fvm.face_values(self.T, bc[0] * self.T[fvm.Pb] + bc[1], bc[0] != 0.0)
@@ -1821,8 +1826,9 @@ class Solver2D:
                 continue
             phi = self.scalars[name]
             D = sp["diffusivity"]
-            gam = D + self.nut / sp["Sc_t"] if self.model.variables else xp.full(fvm.nc, D)
-            gam_i = D + self._nut_faces() / sp["Sc_t"]
+            gam = (D + eddy_diffusivity(self.nut, sp["Sc_t"], D, xp) if self.model.variables
+                   else xp.full(fvm.nc, D))
+            gam_i = D + eddy_diffusivity(self._nut_faces(), sp["Sc_t"], D, xp)
             gam_b = xp.where(self.is_wall, self._wall_diffusivity(D), gam[fvm.Pb])
             bc = self.scalar_bc_coeffs(name)
             phib = fvm.face_values(phi, bc[0] * phi[fvm.Pb] + bc[1], bc[0] != 0.0)
@@ -1919,7 +1925,7 @@ class Solver2D:
         phib = self.boundary_scalar(name)
         D = sp["diffusivity"]
         gam_b = xp.where(self.is_wall, self._wall_diffusivity(D),
-                         D + self.nut[fvm.Pb] / sp["Sc_t"])
+                         D + eddy_diffusivity(self.nut[fvm.Pb], sp["Sc_t"], D, xp))
         if fvm.skew is not None:                      # mêmes flux que dans l'équation
             G = fvm.grad(phi, phib)
             phib = xp.where(a != 0.0, a * phi[fvm.Pb] + b

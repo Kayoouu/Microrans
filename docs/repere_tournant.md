@@ -247,20 +247,20 @@ Vitesse de frottement de chaque paroi, divisée par celle du canal immobile. Ré
 
 | 2Ωh/U | | DNS | SST corrigé | SST sans correction | SA corrigé |
 |---:|---|---:|---:|---:|---:|
-| 0 | Nu* | 23.1 | 25.6 (+11 %) | – | 25.2 (+9 %) |
-| 0.15 | Nu* instable | 40.7 | 33.1 (−19 %) | 25.6 (−37 %) | 31.5 (−23 %) |
-| 0.15 | Nu* stable | 11.8 | 10.0 (−15 %) | 25.6 (+117 %) | 7.7 (−35 %) |
-| 0.45 | Nu* instable | 44.6 | 25.4 (−43 %) | 25.6 (−43 %) | 18.7 (−58 %) |
-| 0.45 | Nu* stable | 4.42 | 3.46 (−22 %) | 25.6 (+479 %) | 1.04 (−76 %) |
-| 0.65 | Nu* instable | 41.2 | 17.4 (−58 %) | – | 10.7 (−74 %) |
-| 0.65 | Nu* stable | 2.89 | 2.30 (−20 %) | – | 0.98 (−66 %) |
+| 0 | Nu* | 23.1 | 24.1 (+4 %) | – | 23.9 (+4 %) |
+| 0.15 | Nu* instable | 40.7 | 31.2 (−23 %) | 24.1 (−41 %) | 30.0 (−26 %) |
+| 0.15 | Nu* stable | 11.8 | 9.4 (−21 %) | 24.1 (+104 %) | 7.1 (−40 %) |
+| 0.45 | Nu* instable | 44.6 | 24.1 (−46 %) | 24.1 (−46 %) | 17.8 (−60 %) |
+| 0.45 | Nu* stable | 4.42 | 3.05 (−31 %) | 24.1 (+444 %) | 1.02 (−77 %) |
+| 0.65 | Nu* instable | 41.2 | 16.4 (−60 %) | – | 10.0 (−76 %) |
+| 0.65 | Nu* stable | 2.89 | 1.99 (−31 %) | – | 0.98 (−66 %) |
 
-(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change d'au plus 1.2 %, contre 1 à 7 % avant la
-correction C66.) **Sans rotation, SST surestime la chaleur de 11 %** : il paraissait meilleur (+7 %) parce qu'une erreur de maillage
-compensait une partie de l'erreur du modèle. Le frottement est bon, la chaleur
-non. **Cause** : la DNS montre que la turbulence côté instable transporte beaucoup mieux la chaleur que la quantité de mouvement
-(nombre de Prandtl turbulent sous 0.2 à forte rotation) ; ici il vaut 0.85 partout. C'est une limite du modèle, pas une erreur de
-calcul. Dans un conduit fermé, l'écoulement secondaire transporte aussi la chaleur, et lui est calculé : l'écart y est
+(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change d'au plus 1.2 %.) Mesuré avec le Prandtl turbulent
+variable (C67, [`chaleur_turbulente.md`](chaleur_turbulente.md)). **Il corrige le canal immobile** (+4 % au lieu de +11 % avec 0.85 partout ; d'une paroi
+à l'autre, +15 % au lieu de +21 %) **et aggrave les cas tournants**, déjà trop bas : SST corrigé donnait −19, −15, −43, −22, −58 et −20 % dans l'ordre du
+tableau. Le frottement est bon, la chaleur non. **Cause** : la DNS montre que la turbulence côté instable transporte beaucoup mieux la chaleur que la
+quantité de mouvement (nombre de Prandtl turbulent sous 0.2 à forte rotation) ; ici il n'est jamais inférieur à 0.85. C'est une limite du modèle,
+pas une erreur de calcul. Dans un conduit fermé, l'écoulement secondaire transporte aussi la chaleur, et lui est calculé : l'écart y est
 plus petit (§ 3.18).
 
 ### 3.7 Conduite ronde tournante, turbulente (Re = 20 000, y⁺ ≈ 0.7, 832 mailles)
@@ -339,16 +339,17 @@ Canal radial adiabatique, r = 1 à 2 : température de mélange en sortie, exact
 
 ### 3.14 Conduite ronde turbulente chauffée, établie : sans référence directe
 
-Re = 20 000, Pr = 0.71, SST, R = 49 d, 832 mailles. Immobile : Nu = 59.6, soit 15 % au-dessus de la corrélation de Gnielinski (51.8,
-précise à 10 % environ) ; avant C66 : 55.1, une erreur de maillage cachant une partie de l'écart. En rotation, aucune mesure en conduite ronde et établie n'a été trouvée ; pour un conduit carré avec son
+Re = 20 000, Pr = 0.71, SST, R = 49 d, 832 mailles. Immobile : Nu = 55.3, soit 7 % au-dessus de la corrélation de Gnielinski (51.8,
+précise à 10 % environ) ; avant C67, avec un Prandtl turbulent de 0.85 partout : 59.6 (+15 %). Le reste vient surtout de ce maillage léger : le même
+tuyau en axisymétrique, 96 mailles par rayon, est à +2 %. En rotation, aucune mesure en conduite ronde et établie n'a été trouvée ; pour un conduit carré avec son
 entrée, voir § 3.18. Nu rapporté au cas immobile :
 
 | 2Ωd/U | β ΔT (paroi − mélange) | moyenne | quart de tour stable | quart de tour instable | frottement |
 |---:|---:|---:|---:|---:|---:|
 | 0.24 | 0 | 1.18 | 0.45 | 1.72 | 1.26 |
-| 0.48 | 0 | 1.24 | 0.36 | 1.93 | 1.36 |
-| 0.24 | 0.098 | 1.15 | 0.39 | 1.80 | 1.30 |
-| 0.48 | 0.050 | 1.21 | 0.35 | 2.17 | 1.57 |
+| 0.48 | 0 | 1.26 | 0.36 | 1.93 | 1.36 |
+| 0.24 | 0.105 | 1.16 | 0.39 | 1.82 | 1.30 |
+| 0.48 | 0.053 | 1.23 | 0.36 | 2.18 | 1.57 |
 
 Avec une flottabilité double (2Ωd/U = 0.48, β ΔT ≈ 0.13), **aucune solution établie au débit voulu n'a été trouvée** : le fluide chaud
 près de la paroi est poussé contre l'écoulement, et l'écoulement établi bascule. Un trou réel, court, est à calculer avec
