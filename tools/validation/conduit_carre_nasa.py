@@ -1,7 +1,7 @@
 """Conduit carré chauffé, tournant, turbulent, contre des MESURES : docs/repere_tournant.md § 3.18.
 
     PYTHONPATH=.:tools/validation python tools/validation/conduit_carre_nasa.py Ro=0.24 dr=0.13 [f=1] [entree=jet|plate]
-        [modele=sst|sa] [correction=1] [tol=1e-5] [max_iter=1500] [relax_p=0.7]
+        [modele=sst|sa] [correction=1] [gk=0] [tol=1e-5] [max_iter=1500] [relax_p=0.7]
         [convection_turb=linearUpwindLimited|upwind] [L=18] [T=0 : durée du calcul en temps, en d/V, après max_iter itérations ; pas de 0.05]
     … conduit_carre_nasa.py tout           les six essais, avec et sans correction, et la figure (≈ 1 h 30 sur un cœur)
     … conduit_carre_nasa.py figure         la figure seule, à partir de conduit_carre_nasa.json
@@ -70,7 +70,7 @@ def progress(s, it):
 
 
 def main(Ro=0.24, dr=0.13, f=1.0, entree="jet", modele="sst", correction=1, tol=1e-5, max_iter=1500, relax_p=0.7, L=18.0, T=0.0,
-         convection_turb="linearUpwindLimited"):
+         convection_turb="linearUpwindLimited", gk=0):
     m, t0 = mesh(f, L), time.perf_counter()
     r = "sqrt((y - 0.5)**2 + (z - 0.5)**2)"
     U = f"0.15 + 1.45 * 0.5 * (1 - tanh(({r} - 0.4296) / 0.1))" if entree == "jet" else "1.0"
@@ -78,7 +78,8 @@ def main(Ro=0.24, dr=0.13, f=1.0, entree="jet", modele="sst", correction=1, tol=
     b = {"inlet": {"type": "inlet", "U": [U, "0", "0"], "T": 0.0}, "outlet": {"type": "outlet", "p_mean": 0.0},
          "leading": wall, "trailing": wall, "side": wall, "sym": {"type": "symmetry"}}
     for first in (True, False):                                 # débit exactement 1 (écart d'arrondi de la formule)
-        s = Solver2D(m, 1.0 / RE, b, model=modele, model_options={"rotation_correction": bool(correction)} if Ro else {},
+        s = Solver2D(m, 1.0 / RE, b, model=modele, model_options=({"rotation_correction": bool(correction)} if Ro else {}) | (
+                         {"buoyancy_production": True} if gk else {}),
                      energy={"Pr": PR, "beta": dr, "T_ref": 0.0, "gravity": [0.0, 0.0, 0.0]}, reference_velocity=1.0,
                      initial_U=(1.0, 0.0, 0.0), turbulence_inflow={"intensity": 0.05, "viscosity_ratio": 20.0},
                      rotation={"omega": [0.0, 0.0, Ro], "center": [-R0, 0.5, 0.5]} if Ro else None,
@@ -100,7 +101,7 @@ def main(Ro=0.24, dr=0.13, f=1.0, entree="jet", modele="sst", correction=1, tol=
         h = np.array(h)[2 * len(h) // 5:]
         out = dict(zip(out, h.mean(0).reshape(3, 3).tolist()))
         print("  moyenne en temps ; écart-type " + " ".join(f"{v:.2f}" for v in h.std(0)))
-    print(f"Ro {Ro}, Δρ/ρ {dr}, entrée {entree}, {modele}{'' if correction else ' sans correction'}, {m.n_cells} mailles "
+    print(f"Ro {Ro}, Δρ/ρ {dr}, entrée {entree}, {modele}{'' if correction else ' sans correction'}{', G_k' if gk else ''}, {m.n_cells} mailles "
           f"(débit {Q:.4f} avant mise à l'échelle) : {'convergé' if ok else 'NON convergé'}, {s.iterations} it, "
           f"{time.perf_counter() - t0:.0f} s, y+ max {max(s.wall_shear(k)[2].max() for k in out):.2f}")
     ref = dict(zip(("leading", "trailing"), MESURE.get((Ro, dr), ())))

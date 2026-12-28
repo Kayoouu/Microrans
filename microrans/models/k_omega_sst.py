@@ -25,9 +25,12 @@ class MenterSST(TurbulenceModel):
     sigma_k2, sigma_w2, beta2, gamma2 = 1.0, 0.856, 0.0828, 0.44
     cr2 = 2.0                                    # SST-RC (Smirnov et Menter, 2009) ; c_r1 = c_r3 = 1
 
-    def __init__(self, grid, nu, rotation_correction: bool = False):
+    c_theta = 0.3                                # flux de chaleur au gradient généralisé, dans G_k seulement
+
+    def __init__(self, grid, nu, rotation_correction: bool = False, buoyancy_production: bool = False):
         super().__init__(grid, nu)
         self.rotation_correction = bool(rotation_correction)
+        self.buoyancy_production = bool(buoyancy_production)
         if self.rotation_correction:
             self.label = self.label + ", correction de rotation (RC)"
 
@@ -95,12 +98,17 @@ class MenterSST(TurbulenceModel):
         beta = blend(self.beta1, self.beta2)
         gamma = blend(self.gamma1, self.gamma2)
 
-        prod_k = fr * anp.minimum(nut * s2, 10.0 * bs * k * w)
-        k_new = self._solve(step, "k", nu + sigma_k * nut, prod_k, bs * w)
+        prod_k, sink_k, buoy_w = fr * anp.minimum(nut * s2, 10.0 * bs * k * w), bs * w, 0.0
+        gk = flow.buoyancy_production(k, w, nut, bs, self.c_theta) if self.buoyancy_production else None
+        if gk is not None:                       # G_k < 0 : puits implicite ; ω : γ ω/k G_k (C_εb = 1)
+            prod_k = prod_k + anp.maximum(gk, 0.0)
+            sink_k = sink_k + anp.maximum(-gk, 0.0) / k
+            buoy_w = gamma * w / k * gk
+        k_new = self._solve(step, "k", nu + sigma_k * nut, prod_k, sink_k)
 
         # Diffusion croisée (∝ 1/ω) et −βω² linéarisés par Newton.
         cd = 2.0 * (1.0 - f1) * self.sigma_w2 * self.ops.grad_dot(k_new, w, "k", "omega") / w
-        q = gamma * fr * s2 + cd - beta * w ** 2
+        q = gamma * fr * s2 + buoy_w + cd - beta * w ** 2
         dq = -2.0 * beta * w - cd / w
         source, sink = linearize_source(w, q, dq)
         w_new = self._solve(step, "omega", nu + sigma_w * nut, source, sink)
