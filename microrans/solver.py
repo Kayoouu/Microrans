@@ -33,12 +33,12 @@ class ImplicitStep:
         self.a0 = a0
         self.history = history
 
-    def solve(self, name, gamma, source, sink, wall_values=(0.0, 0.0), model=None):
+    def solve(self, name, gamma, source, sink, wall_values=(0.0, 0.0), model=None, root=None):
         if model is not None:
             wall_values = model.wall_values(name)
         rhs = np.asarray(source, dtype=float) - self.history[name]
         diag = self.a0 + np.asarray(sink, dtype=float)
-        phi = solve_transport(self.grid, gamma, diag, rhs, wall_values)
+        phi = solve_transport(self.grid, gamma, diag, rhs, wall_values, root)
         if model is not None and name in model.floors:
             phi[1:-1] = np.maximum(phi[1:-1], model.floors[name])
         return phi
@@ -63,12 +63,12 @@ class EvalStep:
     def __init__(self, grid: Grid, state: dict[str, np.ndarray]):
         self.grid, self.state, self.F, self.gamma, self.sink = grid, state, {}, {}, {}
 
-    def solve(self, name, gamma, source, sink, wall_values=(0.0, 0.0), model=None):
+    def solve(self, name, gamma, source, sink, wall_values=(0.0, 0.0), model=None, root=None):
         phi = self.state[name]
         self.gamma[name] = np.broadcast_to(np.asarray(gamma, dtype=float), phi.shape)
         self.sink[name] = np.broadcast_to(np.asarray(sink, dtype=float), phi.shape)
         f = (np.asarray(source, dtype=float) - np.asarray(sink, dtype=float) * phi
-             + diffusion(self.grid, np.asarray(gamma, dtype=float), phi))
+             + diffusion(self.grid, np.asarray(gamma, dtype=float), phi, root))
         f[0] = f[-1] = 0.0
         self.F[name] = f
         return phi

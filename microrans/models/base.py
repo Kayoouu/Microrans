@@ -107,8 +107,9 @@ class TurbulenceModel(ABC):
         """Champs dérivés à écrire en sortie (ex. ε pour un modèle k-ω)."""
         return {}
 
-    def _solve(self, step, name, gamma, source, sink):
-        return step.solve(name, gamma, source, sink, model=self)
+    def _solve(self, step, name, gamma, source, sink, root=None):
+        """root = (Γ₀, φ connu) : la part uniforme Γ₀ de Γ diffuse comme 2√φ∇·(Γ₀∇√φ) = ∇·(Γ₀∇φ) − 2Γ₀|∇√φ|²."""
+        return step.solve(name, gamma, source, sink, model=self, root=root)
 
     def _zero_at_walls(self, a: np.ndarray) -> np.ndarray:
         a[self.wall_nodes] = 0.0

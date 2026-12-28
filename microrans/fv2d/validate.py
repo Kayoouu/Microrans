@@ -192,7 +192,8 @@ SCHEMA = Table({
         "model": K("laminar | sa | ke | kw | sst | sst_gamma (défaut laminar)", INC),
         "model_options": Table({}, "options du modèle (sa : ft2, rotation_correction ; sst : "
                                "rotation_correction (true d'office avec [rotation]) ; sst_gamma : "
-                               "kato_launder)", INC, free=True),
+                               "kato_launder ; ke : compact_terms = false, termes D et E d'avant C69)",
+                               INC, free=True),
         "body_force": K("force volumique [fx, fy] (3D : [fx, fy, fz] ; conduite périodique)", INC),
         "angle_of_attack": K("incidence (°) : tourne la vitesse amont (inlet, farfield, [flow]) "
                              "et les axes de Cd et Cl"),

@@ -27,8 +27,8 @@ def plaque(tmp_path, U=1.0, L=1.0, max_iter=1000, **kw):
 
 def test_flat_plate_turbulent_and_independent_of_units(tmp_path):
     ref = plaque(tmp_path)
-    # laminaire : 0.00083 ; C65 : 0.00662 ; 4 fois plus de mailles en hauteur : 0.00579
-    assert ref["plate"]["Cd"] == pytest.approx(0.006237, rel=5e-3)
+    # laminaire : 0.00083 ; avant C69 : 0.006237 ; 4 fois plus de mailles en hauteur : 0.005744 (avant : 0.005787)
+    assert ref["plate"]["Cd"] == pytest.approx(0.005822, rel=5e-3)
     assert ref["converged"] and ref["nut_ratio_max"] > 100
     for kw in ({"U": 100.0}, {"L": 1e-3}):
         s = plaque(tmp_path, **kw)

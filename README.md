@@ -348,7 +348,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE à projection incrémentale rotationnelle (instationnaire ; Guermond & Shen 2004), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
 | Temps | Euler, BDF2 à pas variable, Crank-Nicolson (θ automatique), RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique, message si le calcul oscille d'un pas à l'autre | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
-| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
+| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; k du k-ε diffuse sous une forme exacte pour √k linéaire, partout (C69) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
 | Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` | buoyantBoussinesq d'OpenFOAM |
@@ -837,8 +837,8 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Sphère Re = 20 (4 096 cellules, 1 s) | C_d | 2.715 | 2.735 (corrélation de Clift et al. 1978) |
 | Sphère Re = 100 (1 024 / 4 096 / 16 384 / 36 864 cellules) | C_d | 1.0877 / 1.0882 / 1.0883 / 1.0883 (avant C55 : 1.0913 / 1.0889 / 1.0884 / 1.0884) | 1.085 (Fornberg 1988) |
 | Tuyau chauffé à flux uniforme, laminaire | Nu établi (N_r = 12 / 24 / 48) | 4.375 / 4.367 / 4.365 (avant C55 : 4.386 / 4.370 / 4.366) | 48/11 = 4.364 |
-| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +5.4 / +3.4 / −3.5 % ; mailles 4 fois plus fines : +2.3 / +5.2 / +3.2 / **−7.3 %** (avant C66 : SST +1.8 et k-ω −0.1 %, accord dû à une erreur de maillage ; k-ε n'est pas encore indépendant du maillage, § 8, point 5) | loi de Prandtl (±2-3 % sur les mesures) |
-| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / +2.7 / −0.2 / −2.4 % ; mailles 4 fois plus fines : +2.4 / +2.6 / −0.3 / −5.6 % | idem |
+| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +5.4 / +3.4 / −5.0 % ; mailles 4 fois plus fines : +2.3 / +5.2 / +3.2 / **−7.3 %** (avant C66 : SST +1.8 et k-ω −0.1 %, accord dû à une erreur de maillage ; solution exacte du modèle k-ε : −7.5 %, § 8, point 5) | loi de Prandtl (±2-3 % sur les mesures) |
+| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / +2.7 / −0.2 / −3.6 % ; mailles 4 fois plus fines : +2.4 / +2.6 / −0.3 / −5.5 % (solution exacte du modèle k-ε : −5.7 %) | idem |
 
 ### 2D, scalaires transportés et fluides non newtoniens
 
@@ -1012,7 +1012,7 @@ Remesuré le 23 décembre 2026 avec les schémas de C55 et, pour le cylindre, le
 | Modèle | U_b⁺ Re_τ = 395 | écart Dean | U_b⁺ Re_τ = 5200 | écart Dean |
 |--------|-----------:|-----------:|------------:|-----------:|
 | SA     | 17.63 | +2.5 % | 23.80 | −4.3 % |
-| k-ε LS | 18.68 | +8.6 % | 24.55 | −1.2 % |
+| k-ε LS | 18.71 | +8.8 % | 24.59 | −1.1 % |
 | k-ω 06 | 17.52 | +1.9 % | 24.34 | −2.1 % |
 | SST    | 17.38 | +1.0 % | 23.89 | −3.9 % |
 
