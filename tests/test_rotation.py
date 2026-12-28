@@ -588,3 +588,37 @@ def test_what_the_rotating_thermal_model_neglects_is_said(tmp_path):
     assert "cp absent" not in text and "masse volumique supposée constante" in text
     cfg.pop("rotation")
     assert any("[energy] cp" in w for w in unused(cfg, "incompressible", 2))
+
+
+def _strong_rotation(**settings):
+    """Canal plan SST, 2Ωh/U = 0.9, Re_b = 20 000 : f_r1 fait passer la production de 0 à 1.25 fois sa valeur au cœur."""
+    from microrans.mesh2d.blocks import channel_mesh
+    nu = 1.0 / 20000.0
+    m = channel_mesh(2.0, 2.0, 2, 64, first_height=0.5 * nu / 0.05)
+    return Solver2D(m, nu, {"bottom": {"type": "wall"}, "top": {"type": "wall"}}, model="sst", body_force=(0.000789, 0.0),
+                    initial_U=(1.0, 0.0), rotation={"omega": 0.45}, reference_velocity=1.0,
+                    settings=Settings(tol=1e-6, max_iter=1000, **settings))
+
+
+def test_a_run_that_goes_round_in_circles_lowers_its_relaxation(tmp_path):
+    """Avec relax_U = 1 et relax_turb = 0.5 (choix automatiques), les résidus tournent sans fin vers 5e-4 ; baissées
+    pendant le calcul, ils convergent (698 itérations). Une valeur donnée par l'utilisateur n'est jamais changée."""
+    s = _strong_rotation()
+    assert s.run_steady()
+    fixed = _strong_rotation(relax_U=1.0, relax_turb=0.5)
+    fixed.run_steady(max_iter=300)
+    assert (fixed.settings.relax_U, fixed.settings.relax_turb) == (1.0, 0.5)
+    from microrans.fv2d.restart import load_checkpoint, save_checkpoint
+    r = _strong_rotation()
+    load_checkpoint(r, save_checkpoint(s, tmp_path / "c.npz"))
+    assert (r.relax_cuts, r.settings.relax_U, r.settings.relax_turb) == (1, 0.9, s.settings.relax_turb)
+
+
+def test_a_slow_but_steady_convergence_keeps_its_relaxation():
+    """Canal périodique en SIMPLEC : la convergence est lente mais en ligne droite. Une sous-relaxation plus forte
+    l'allongerait."""
+    from microrans.mesh2d.blocks import channel_mesh
+    s = Solver2D(channel_mesh(2.0, 2.0, 2, 32, first_height=2e-3), 1.0 / 395.0, {k: {"type": "wall"} for k in ("bottom", "top")},
+                 model="sst", body_force=(1.0, 0.0), settings=Settings(algorithm="SIMPLEC", tol=1e-7, max_iter=600))
+    s.run_steady()
+    assert s.iterations > 300 and s.relax_cuts == 0
