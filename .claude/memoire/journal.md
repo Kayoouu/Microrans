@@ -16,6 +16,7 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
 - Contrôle d'ensemble, code réuni (0988fc5), conduit NASA, Ωd/V 0.24, `relax_p = 1`, ≈ 30 min chacun à trois en parallèle : 0.13, 1 500 it, mêmes Nu qu'à 500
   (opposée 0.33 / 0.34 / 0.42) ; 0.07, convergé en 1 132 it (opposée 0.83 / 0.15 / 0.23, bien refroidie +8 à +15 %) ; 0.13 avec G_k, opposée 0.51 / 0.35 / 0.44.
   L'erreur vient du modèle ou du coude ignoré, pas de la convergence. **Remplace « aucune conclusion » ci-dessus pour G_k** : effet utile sur un point sur trois.
+- Durées du trou, machine libre, au bout : 259 s, 1 169 s, 5 194 s (f = 1, 1.5, 2 ; 321, 444, 822 it). C67 à C71 : +1 % au profileur ; A / B 47 et 54 s contre 55 et 56 s.
 
 ## 2026-12-29 — C71 : canal 1D, seuils y⁺, triangles aplatis (agent `un_d`, relu et intégré)
 

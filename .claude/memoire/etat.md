@@ -4,11 +4,11 @@
 
 - microrans : RANS / URANS 1D, 2D, 3D (périmètre réduit), mailleur, interface PySide6, exécutables PyInstaller Windows / Linux (CI).
 - **Priorité depuis le 26 décembre : trou radial tournant** sur le PC de l'utilisateur (texte exact dans `a_faire.md`). Les 5 étapes T1 à T5 sont
-  faites, et T6 (comparaison à des mesures). Exemple `trou_radial_tournant_3d` : 18 192 mailles, 321 it, ≈ 3 à 4 min, 0.28 Go ; chaleur 9.92e-3, Nu 28.4,
+  faites, et T6 (comparaison à des mesures). Exemple `trou_radial_tournant_3d` : 18 192 mailles, 321 it, 3 min 13 à 4 min 19, 0.31 Go (145 536 mailles : 822 it, 1 h 27, 1.29 Go) ; chaleur 9.92e-3, Nu 28.4,
   perte de charge 231.2. **Laminaire validé (≤ 0.9 %) ; turbulent PAS validé** (aucune mesure trouvée pour cette géométrie). `docs/repere_tournant.md`.
 - **« Corrige tout », cinq lots d'agents, tous intégrés le 29 décembre** (détail : `journal.md`) :
   - C69 k-ε près des parois ; C67 Prandtl turbulent de Kays-Crawford par défaut (sauf k-ε) ; C70 un calcul qui tourne en rond baisse seul ses
-    sous-relaxations (trou à 145 536 mailles : convergé en 797 it, réglages par défaut) ;
+    sous-relaxations (trou à 145 536 mailles : converge, réglages par défaut) ;
   - C71 **régression de C66 corrigée** (k-ω, SST sur triangles ou prismes aplatis à la paroi : débit −18 à −26 %), canal 1D, un seuil y⁺ par modèle ;
   - C68 canal tournant : la chaleur trop faible venait surtout du calcul à une dimension, sans rouleaux longitudinaux ; option `buoyancy_production`.
 - **Pas corrigé** : paroi opposée du conduit tournant de la NASA (refroidissement 17 à 62 % trop faible : ni la convergence ni, pour l'essentiel, la flottabilité) ; canal à 2Ωh/U = 0.65 (−38 à −55 %) ;

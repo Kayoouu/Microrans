@@ -600,21 +600,22 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
 
 ## 5. Temps et mémoire
 
-L'exemple `trou_radial_tournant_3d` tel quel, puis avec des mailles f fois plus fines dans les trois directions. Mesuré le 28 décembre 2026 (f = 3 : le 26),
-une seule fois, sur une machine virtuelle (4 cœurs Xeon à 2.1 GHz, 15 Go), rien d'autre ne tournant ; d'un jour à l'autre, la même machine
-varie jusqu'à 1.7 fois.
+L'exemple `trou_radial_tournant_3d` tel quel, puis avec des mailles f fois plus fines dans les trois directions. f = 1, 1.5 et 2 : calculs menés au bout le
+29 décembre 2026 (code C71, tous les réglages par défaut), l'un après l'autre, rien d'autre ne tournant, sur une machine virtuelle (4 cœurs Xeon à
+2.1 GHz, 15 Go) ; f = 3 : 20 itérations, le 26. D'un jour à l'autre, la même machine varie jusqu'à 1.7 fois.
 
 | f | mailles | s par itération | itérations | durée totale | mémoire (pic) | fichiers écrits |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 (l'exemple) | 18 192 | 0.59 | 321 | **3 min 13** | 0.28 Go | 6 Mo |
-| 1.5 | 57 216 | 2.16 | 444 | ≈ 17 min | 0.55 Go | 17 Mo |
-| 2 | 145 536 | 4.1 à 6.3 | plus de 700 ; 797 avec `upwind` pour k et ω | ≈ 50 min à 1 h 25 | 0.97 Go | 42 Mo |
+| 1 (l'exemple) | 18 192 | 0.79 (0.59 le 28 décembre) | 321 | **4 min 19** (3 min 13 le 28) | 0.31 Go | 6 Mo |
+| 1.5 | 57 216 | 2.6 (2.2 le 28) | 444 | **19 min 29** | 0.60 Go | 17 Mo |
+| 2 | 145 536 | 6.3 (4.1 à 6.3 avant) | 822 | **1 h 27** | 1.29 Go | 42 Mo |
 | 3 | 491 184 | 22.7 | non essayé | – | 2.9 Go | 139 Mo |
 
-(f = 1.5, 2 et 3 : temps par itération mesuré sur 20 itérations ; durées de f = 1.5 et 2 : ce temps multiplié par le nombre d'itérations d'un autre calcul mené au bout ; f = 2 mené au bout le 29 décembre, avec Numba, d'autres calculs tournant : 55 min. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
+(L'écart entre le 28 et le 29 vient de la machine, pas du code : ce que C67 à C71 ajoutent prend 1 % du temps au profileur, et la comparaison côte à côte, 60
+itérations, donne 47 et 54 s avant, 55 et 56 s après, un écart plus petit que celui entre deux mesures de la même version. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
 
 - **La mémoire n'est pas la limite, le temps l'est** : 3 Go suffisent pour 500 000 mailles, mais une itération y prend 23 s.
-- **Sur votre PC** : pas mesuré. Lancer l'exemple tel quel et diviser sa durée par 193 s donne le rapport de vitesse ; l'appliquer aux
+- **Sur votre PC** : pas mesuré. Lancer l'exemple tel quel et diviser sa durée par 4 min 19 (259 s) donne le rapport de vitesse ; l'appliquer aux
   autres lignes.
 - **Un calcul n'occupe qu'un cœur.** Un processeur à plus de cœurs ne l'accélère pas ; il permet de lancer plusieurs cas à la fois
   (trois calculs f = 2 ensemble sur ces 4 cœurs : 5 à 6 s par itération chacun, pas plus lent que seul).

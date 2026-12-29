@@ -10,7 +10,7 @@ Textuel : « Nouvelle priorité : simuler sur mon PC un trou radial tournant (th
 continue, utilise plusieurs agents » ; (29) « reprend les mais fais attention au token » → deux agents à la fois, consignes courtes.
 
 1. [x] **Exécutables** reconstruits avec les cinq lots (29 décembre, liens dans `etat.md`).
-2. [ ] Durées de `docs/repere_tournant.md` § 5 à remesurer, machine libre. (Conduit de la NASA avec les cinq lots réunis : fait le 29 décembre.)
+2. [x] Contrôle d'ensemble des cinq lots : conduit de la NASA et durées de `docs/repere_tournant.md` § 5, faits le 29 décembre.
 3. [ ] Paroi opposée du conduit de la NASA (la plus chaude, la plus importante pour une pièce) : fausse de 17 à 62 %. **Écartés par mesure** : arrêt trop tôt
        (1 500 it = 500 it), `buoyancy_production` (n'aide qu'à 4.7 d), Prandtl turbulent, EARSM en canal. Restent : le coude en aval, le modèle à une viscosité.
        Résultat négatif possible.
