@@ -15,8 +15,9 @@
   SST + γ sur triangles aplatis (débit +42 %, non convergé) ; `Solver2D(model="ke")` en Python sans `start_solver` (turbulence éteinte dès y⁺ 2.5).
 - Prandtl turbulent en rotation : 0.85 plus près de la DNS du canal, Kays-Crawford meilleur sur la paroi bien refroidie de la NASA : défaut gardé, encadrer.
 - À refaire par l'utilisateur : `docs/calculs_a_refaire.md`. Défauts corrigés, une ligne chacun : `docs/audit_utilisateur.md`.
-- Exécutables de **b060bd4** (C66, **avec la régression sur triangles**) : https://github.com/Kayoouu/Microrans/actions/runs/52292930395 ; à reconstruire
-  après C68. L'utilisateur a demandé « je peux tester l'outil ? » le 23 décembre : traiter ses retours en premier.
+- Exécutables de **0988fc5** (C67 à C71 compris) : https://github.com/Kayoouu/Microrans/actions/runs/52534245642 (Windows : artefact 18149074136,
+  Linux : 18150712130 ; expirent le 2027-03-29). **Ceux d'avant (b060bd4) ont la régression de C66 sur triangles.** Jamais essayés sur un vrai PC.
+  L'utilisateur a demandé « je peux tester l'outil ? » le 23 décembre : traiter ses retours en premier.
 - `en_cours/prototype_interface.patch` : assistant de mise en données, non intégré : **attend la décision de l'utilisateur** (question du 22 décembre).
 - **Relances programmées désactivées, ne pas les réactiver sans demande** : horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, fin
   `trig_01JSBfoaWDtZZ1uT2L5GFTGo`, quotidienne `trig_01RCTjquBZw82GuKW83rPuSG`.

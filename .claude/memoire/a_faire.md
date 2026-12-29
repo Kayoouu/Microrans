@@ -9,7 +9,7 @@ Textuel : « Nouvelle priorité : simuler sur mon PC un trou radial tournant (th
 élargir le périmètre du projet pour ça. Dis-moi clairement ce qui n'est pas validé. » T0 à T6 faits. Puis (28 décembre) : « Corrige tout et
 continue, utilise plusieurs agents » ; (29) « reprend les mais fais attention au token » → deux agents à la fois, consignes courtes.
 
-1. [ ] **Exécutables** à reconstruire avec les cinq lots (`python tools/dev/ci.py attendre --executables`), à noter dans `etat.md`.
+1. [x] **Exécutables** reconstruits avec les cinq lots (29 décembre, liens dans `etat.md`).
 2. [ ] Contrôle d'ensemble des cinq lots : conduit de la NASA avec le code réuni ; durées de `docs/repere_tournant.md` § 5 à remesurer, machine libre.
 3. [ ] Paroi opposée du conduit de la NASA (la plus chaude, la plus importante pour une pièce) : fausse de 17 à 60 %. Soupçon : flottabilité opposée à
        l'écoulement ; le coude en aval n'est pas calculé. Calcul avec `buoyancy_production` non convergé. Résultat négatif possible.
