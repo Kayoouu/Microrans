@@ -262,7 +262,7 @@ n = 0.3568
 [rotation]                 # optionnel : repère tournant (docs/repere_tournant.md)
 omega = 10.0               # rad/s ; 3D : [Ωx, Ωy, Ωz], ou rpm + axis ; center : point de l'axe
 [energy]                   # optionnel : thermique
-Pr = 0.71
+Pr = 0.71                  # Pr_t (Prandtl turbulent) : "kays-crawford" (défaut ; k-ε : 0.85) | "kays" | un nombre
 beta = 3.4e-3
 [scalars.c]                # optionnel : scalaire transporté (autant que voulu)
 diffusivity = 1e-3         # ou schmidt = Sc ; Sc_t = 0.7 ; source = 1 : âge du fluide
@@ -351,7 +351,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; k du k-ε diffuse sous une forme exacte pour √k linéaire, partout (C69) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
-| Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` | buoyantBoussinesq d'OpenFOAM |
+| Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` ; Prandtl turbulent variable (Kays-Crawford) ou constant : `docs/chaleur_turbulente.md` | buoyantBoussinesq d'OpenFOAM |
 | Scalaires passifs | transport convection-diffusion (D + ν_t/Sc_t), sources, limiteur de Barth-Jespersen (`linearUpwindLimited`), bilans par frontière, âge du fluide | `scalarTransport` / `cellLimited` d'OpenFOAM, UDS de Fluent |
 | Non newtonien | ν(γ̇) : loi puissance, Carreau(-Yasuda), Cross, Herschel-Bulkley / Bingham (bi-viscosité), Casson ; ν pariétal au cisaillement de paroi ; itération de Picard, sous-relaxation locale réduite là où ν oscille | `generalisedNewtonian` d'OpenFOAM, « Non-Newtonian » de Fluent |
 | Milieux poreux | Darcy-Forchheimer (vitesse superficielle), tenseurs anisotropes tournés, terme diagonal implicite, résistance incluse dans le gradient de pression imposé aux parois (`fixedFluxPressure`) | `explicitPorositySource` d'OpenFOAM, « Porous zone » de Fluent |
@@ -811,7 +811,8 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Plaque plane Re_L = 5e6, SA / SST, y⁺ ≈ 0.5 (7 168 cellules) | C_f(x = 0.97) | 0.00273 / 0.00270 (SST avant C66 : 0.00260) | 0.00273 (Schultz-Grunow), 0.00287 (White) |
 | idem, **lois de paroi**, y⁺ ≈ 90 (2 688 cellules), SA / SST / k-ω | C_f(x = 0.97) | 0.00278 / 0.00269 / 0.00287 | idem |
 | Canal Re_τ = 2000, **lois de paroi**, 1re cellule à y⁺ ≈ 50 (24 cellules), SA / SST / k-ω | U_b / U_b résolu (2D, 192 mailles, y⁺ = 0.1) | −2.3 % / +3.9 % / 0.0 % | même modèle résolu ; y⁺ ≈ 25 : −1.0 / +6.1 / +0.8 % |
-| Canal chauffé Re_τ = 2000, SST, **lois de paroi**, y⁺ = 30 à 80 : Pr = 0.71 ; 7 ; 100 | Nusselt / Gnielinski | +2 à +8 % ; −2 à +3 % ; −6 à −3 % | corrélation ; même modèle résolu : **+20 %** ; +15 % ; −6 % (avant C66 : +17 ; +9 ; −14 %) |
+| Canal chauffé Re_τ = 2000, SST, **lois de paroi**, y⁺ = 30 à 80 : Pr = 0.71 ; 7 ; 100 | Nusselt / Gnielinski | +1 à +8 % ; −2 à +3 % ; −6 à −3 % | corrélation ; même modèle résolu : +13 % ; +9 % ; −11 % (avant C67, Pr_t = 0.85 partout : +20 ; +15 ; −6 %). En canal plan, les DNS sont elles-mêmes 7 à 13 % au-dessus de cette corrélation (Pr = 1) |
+| Tuyau chauffé, SST / k-ω / SA, Re_b = 44 000, Pr = 0.025 ; 1 ; 4 (96 mailles, y⁺ = 0.1) | Nusselt / DNS | +14 ; +1.6 ; +5.6 % / +11 ; −1.0 ; +1.8 % / +15 ; +0.5 ; −5.8 % ; avec `Pr_t = "kays"`, Pr = 0.025 : +5 / +2 / +6 % | DNS (Pirozzoli et Modesti, arXiv 2403.17689) ; avant C67, Pr = 1 : +8.3 / +5.4 / +6.4 % ; autres cas : `docs/chaleur_turbulente.md` |
 | NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4293 ; 0.01145 (à 64 et 256 mailles sur le profil : 0.4298 et 0.4305 ; 0.01145 et 0.01145) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
 | idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01144 (0.00269) ; 0.4309 — O : 0.01145 (0.00270) ; 0.4305 (résidus à 1e-9) | les deux familles s'accordent à 0.1 % (§ 8, point 6) ; pas de référence embarquée |
 | NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; à 14° : C_l 1.353, C_d 0.0255 ; à 192 mailles sur le profil, avant C66 : 1.364 et 0.0253 en O, 1.368 et 0.0250 en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1074 /° ; \|C_m\| < 0.012 jusqu'à 10°, 0.020 à 14° ; C_l(−α) = −C_l(α) à 5 chiffres ; C_l(0) = 5e-9 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
@@ -867,7 +868,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Repère tournant : couche d'Ekman (24 / 48 / 96 mailles sur 6 δ) ; Taylor-Couette (128 × 32) | vitesse ; vitesse et pression | 0.32 / 0.10 / 0.029 % ; 0.11 et 0.46 % (repère fixe : 0.11 et 0.46 %) ; autres : `docs/repere_tournant.md` | exact |
 | Conduite ronde tournante, laminaire (K_l = 1e3 et 1e5, 1 280 mailles) | débit à gradient de pression donné | −0.03 % ; +0.25 % | code spectral indépendant |
 | Canal tournant turbulent, SST corrigé, Re_b = 20 000, 2Ωh/U = 0.15 et 0.45 (128 mailles) | u_τ / u_τ sans rotation : paroi stable ; paroi instable | 0.769 et 0.574 ; 1.029 et 0.921 | DNS (Brethouwer, arXiv 1710.10931) : 0.825 et 0.594 ; 1.107 et 0.964 |
-| Conduit carré chauffé tournant, SST, Re = 25 000, Ωd/V = 0.24, Δρ/ρ = 0.13, à 4.7 / 8.5 / 12.4 d de l'entrée | Nu / Nu établi immobile, avec / sans correction de rotation | paroi bien refroidie 2.25, 2.51, 2.67 / 1.96, 2.11, 2.26 ; paroi opposée 0.32, 0.36, 0.44 / 0.87, 0.84, 0.99 | mesures NASA CR-4396 : 1.92, 2.10, 2.38 ; 0.74, 0.43, 0.77 |
+| Conduit carré chauffé tournant, SST, Re = 25 000, Ωd/V = 0.24, Δρ/ρ = 0.13, à 4.7 / 8.5 / 12.4 d de l'entrée | Nu / Nu établi immobile, avec / sans correction de rotation | paroi bien refroidie 2.10, 2.33, 2.48 / 1.83, 1.96, 2.09 ; paroi opposée 0.33, 0.34, 0.42 / 0.82, 0.80, 0.95 (avec correction : résidu de pression à 7e-4, Nu stables ; avant C67 : 2.25, 2.51, 2.67 / 1.96, 2.11, 2.26 ; 0.32, 0.36, 0.44 / 0.87, 0.84, 0.99) | mesures NASA CR-4396 : 1.92, 2.10, 2.38 ; 0.74, 0.43, 0.77 |
 | Conduite ronde tournante, turbulente, SST, Re = 20 000, 2Ωd/U = 0.1 / 0.25 / 0.5 | λ / λ sans rotation | 1.143 / 1.263 / 1.374 | loi d'Ito et Nanbu (de mémoire) : 1.117 / 1.235 / 1.346 |
 | Conduite radiale tournante chauffée, laminaire, paroi chaude / froide (1 280 mailles) | débit ; température de mélange | +0.16 / +0.26 % ; 0.00 / −0.16 % | code spectral indépendant |
 | Convection centrifuge dans un anneau (384 × 64) | Ra critique | +0.47 % | stabilité linéaire (spectral) : 1 777 |
@@ -1195,7 +1196,8 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      modèle résolu (canal ci-dessus) ; moins précises dans la zone tampon (y⁺ ≈ 5-30) ; pas pour
      le k-ε Launder-Sharma (bas-Reynolds). Température et scalaires (loi de Kader 1981) :
      Nusselt à −2 / +8 % de Gnielinski pour y⁺ de 30 à 80 (SST, Pr 0.71
-     et 7) ; en zone tampon, jusqu'à +20 % (SST) et +43 % (SA).
+     et 7) ; en zone tampon, jusqu'à +20 % (SST) et +43 % (SA) avec Pr_t = 0.85 (pas remesuré depuis ; à y⁺ = 10, le
+     Prandtl turbulent variable retire 5 points à Pr = 0.71, rien à Pr = 100). La loi de paroi elle-même ne dépend pas de `Pr_t`.
 5. **Modèles à deux équations** :
    - **k-ω / SST** : précis si y⁺ ≤ 1.5 (point 19) ; plaque plane SST à −1 % de Schultz-Grunow et −6 % de White.
      Sur un profil, ils donnent plus de traînée que SA : NACA 0012 à 4°, C_d = 0.01184 (SST) et 0.01272 (k-ω) contre 0.01145 ; pas
@@ -1401,8 +1403,8 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    - LU directe seulement sous 2 000 cellules en 3D (au-delà : AMG ; LU 3D de 32 768
      cellules : 7 s par résolution contre 0.04 s en AMG).
 18. **Repère tournant** (`[rotation]`) : laminaire validé, thermique comprise. **Chaleur
-   turbulente en rotation** : comparée à des mesures de la NASA (conduit carré, Re = 25 000), 4 à 24 % trop forte sur la paroi vers laquelle Coriolis
-   pousse l'air, **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 60 % trop faible avec le réglage par défaut,
+   turbulente en rotation** : comparée à des mesures de la NASA (conduit carré, Re = 25 000), trop forte sur la paroi vers laquelle Coriolis
+   pousse l'air (4 à 24 % avant C67 ; 4 à 11 % depuis, sur le seul cas refait), **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 60 % trop faible avec le réglage par défaut,
    jusqu'à 96 % trop fort sans la correction de rotation ; la mesure y est presque toujours entre les deux). Ne pas dimensionner
    une pièce sur un seul calcul. Frottement turbulent : SST (corrigé) est à 1 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
    modèles ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Trou rond court avec son entrée
@@ -1424,8 +1426,14 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    Jusqu'à C65, k-ω et SST gardaient une erreur d'ordre 1 même à y⁺ < 1 : ω varie comme 1/y² près de la paroi, et le schéma ne le
    suivait pas. C'est maintenant g = 1/√ω, linéaire en y, qui est résolu. **Le solveur 1D (canal) n'est pas corrigé** : débit trop grand
    de 0.7 % à y₁⁺ = 0.2 (défaut) et de 2.1 % à 0.8, en k-ω et SST (Re_τ = 395).
-   Corriger cette erreur ne corrige pas les modèles : SST surestime le transfert de chaleur en canal et en conduit droits (+11 % sur
-   une DNS à Re_b = 20 000, +20 % sur Gnielinski à Re_τ = 2 000), ce que l'ancienne erreur cachait en partie.
+   Corriger cette erreur ne corrige pas les modèles : SST surestimait le transfert de chaleur en canal et en conduit droits (+11 % sur
+   une DNS à Re_b = 20 000), ce que l'ancienne erreur cachait en partie. Une moitié environ venait du Prandtl turbulent constant : point 20.
+20. **Chaleur turbulente** (`docs/chaleur_turbulente.md`, 28 décembre 2026) : le Prandtl turbulent n'est plus 0.85 partout mais
+   suit Kays-Crawford (0.85 loin des parois, jusqu'à 1.7 contre elles), sauf en k-ε. Sans rotation, en tuyau et en canal,
+   le Nusselt est à +3 % des DNS en moyenne avec SST (−3 à +15 %), à 0 % avec k-ω, à +1 % avec SA (Pr de 0.3 à 1.5). Restent mauvais : SA à Pr > 1.5
+   (−7 % en moyenne ; prendre SST) ; métaux liquides avec le réglage par défaut (+14 % ; prendre `Pr_t = "kays"`) ; k-ε à
+   Pr > 1.5 (−11 %) ; canal tournant (point 18). **Moins bon qu'avant en conduite carrée** (DNS sans écoulement secondaire,
+   Pr = 1 : SST −6 à −7 % au lieu de 0 à +1 %). Encadrer : refaire avec `Pr_t = 0.85`. `Pr_t = 0.85` redonne l'ancien résultat au bit près.
 
 ## 9. Feuille de route
 

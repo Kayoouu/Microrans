@@ -124,6 +124,44 @@ def set_combo(c: QComboBox, value) -> bool:
     return i >= 0
 
 
+class ChoiceEdit(QComboBox):
+    """Liste de choix [(valeur, libellé), ...] où l'on peut aussi taper un nombre (0.9 ou 0,9) ; None : clé absente."""
+    valueChanged = Signal()
+
+    def __init__(self, options, value=None, parent=None):
+        super().__init__(parent)
+        for val, label in options:
+            self.addItem(label, val)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.NoInsert)
+        self.setCompleter(None)              # sinon « 0.8 » devient « 0.85 » pendant la frappe
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(14)
+        self.set_value(value)
+        self.currentTextChanged.connect(lambda _: self.valueChanged.emit())
+
+    def value(self):
+        t = self.currentText().strip()
+        for k in range(self.count()):
+            if self.itemText(k) == t:
+                return self.itemData(k)
+        try:
+            return float(t.replace(",", "."))
+        except ValueError:
+            return t or None                 # texte inconnu : gardé, refusé avec un message au calcul
+
+    def set_value(self, v):
+        data = [self.itemData(k) for k in range(self.count())]
+        self.blockSignals(True)
+        if isinstance(v, str):
+            v = v.strip().lower()
+        if v in data:
+            self.setCurrentIndex(data.index(v))
+        else:
+            self.setEditText(f"{v:g}" if isinstance(v, (int, float)) and float(f"{v:g}") == v else str(v))
+        self.blockSignals(False)
+
+
 _EXTRA = Qt.UserRole + 1                     # option ajoutée pour une valeur hors liste
 
 
@@ -138,7 +176,7 @@ class Binder(QObject):
 
     def _add(self, path, widget, default, kind):
         self.items.append((tuple(path), widget, default, kind))
-        sig = {"sci": "valueChanged", "vec": "valueChanged", "int": "valueChanged",
+        sig = {"sci": "valueChanged", "vec": "valueChanged", "int": "valueChanged", "choice": "valueChanged",
                "combo": "currentIndexChanged", "check": "toggled", "text": "textChanged",
                "points": "textChanged"}[kind]
         getattr(widget, sig).connect(lambda *_: self.changed.emit())
@@ -164,6 +202,9 @@ class Binder(QObject):
         w = combo(options)
         set_combo(w, default if default is not None else options[0][0])
         return self._add(path, w, default, "combo")
+
+    def choice(self, path, options, default=None):
+        return self._add(path, ChoiceEdit(options, default), default, "choice")
 
     def check(self, path, default=False, text=""):
         w = QCheckBox(text)
@@ -210,7 +251,7 @@ class Binder(QObject):
                 w.setToolTip("" if simple else "Valeur avancée : modifiez-la dans l'onglet TOML")
                 if simple:
                     w.set_value(v)
-            elif kind == "sci":
+            elif kind in ("sci", "choice"):
                 w.set_value(v)
             elif kind == "int":
                 w.setValue(int(v or 0))
@@ -238,7 +279,7 @@ class Binder(QObject):
                 continue
             if not w.isEnabled():
                 continue                    # groupe masqué/désactivé : clé inchangée
-            if kind in ("sci", "vec"):
+            if kind in ("sci", "vec", "choice"):
                 v = w.value()
             elif kind == "int":
                 v = int(w.value())

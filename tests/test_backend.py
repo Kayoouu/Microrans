@@ -205,3 +205,20 @@ def test_gpu_backends_explained_in_executable(monkeypatch):
             get_backend(name)
     with pytest.raises(ValueError, match="Backend inconnu"):
         get_backend("gpu2")
+
+
+@pytest.mark.parametrize("law", ["kays-crawford", "kays"])
+def test_variable_turbulent_prandtl(law):
+    """Température et scalaire avec un Prandtl turbulent en formule : mêmes valeurs des deux côtés."""
+    dom = Rectangle(-2, -1.5, 4, 1.5, names={"left": "inlet", "right": "outlet", "bottom": "side", "top": "side"})
+    m = triangulate(dom - Circle((0, 0), 0.3, "body").as_wall(), 0.35, [], max_iter=60)
+
+    def build(st):
+        return Solver2D(m, 1e-3, {"inlet": {"type": "inlet", "U": [1, 0]}, "outlet": {"type": "outlet"},
+                                  "side": {"type": "symmetry"}, "body": {"type": "wall", "T": 1.0, "scalars": {"c": 1.0}}},
+                        model="sst", initial_U=(1, 0), energy={"Pr": 0.71, "Pr_t": law},
+                        scalars={"c": {"schmidt": 2.0, "Sc_t": law}}, settings=st)
+    c, g = _pair(build, lambda s: s.run_steady(max_iter=15, tol=1e-12), solver_p="direct", solver_turb="direct",
+                 solver_U="direct")
+    assert c.T.max() > 0.1 and np.max(np.abs(c.T - g.T)) < 1e-7
+    assert np.max(np.abs(c.scalars["c"] - g.scalars["c"])) < 1e-7

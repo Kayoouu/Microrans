@@ -243,7 +243,8 @@ SCHEMA = Table({
                         "turbulence amont (k-ε, k-ω, SST, transition)", INC),
     "energy": Table({
         "enabled": K("false : thermique désactivée"), "Pr": K("nombre de Prandtl"),
-        "Pr_t": K("Prandtl turbulent (défaut 0.85)"),
+        "Pr_t": K("Prandtl turbulent : un nombre, \"kays-crawford\" (0.85 loin des parois à 1.7 contre elles ; défaut, "
+                  "sauf en k-ε : 0.85) ou \"kays\" (métaux liquides, Pr < 0.1)"),
         "beta": K("dilatation thermique (Boussinesq)"), "T_ref": K("température de "
                                                                    "référence"),
         "gravity": K("gravité [gx, gy] (3D : [gx, gy, gz] ; défaut [0, -9.81], et 0 avec [rotation], où elle doit "
@@ -262,7 +263,8 @@ SCHEMA = Table({
     "scalars": Table({"*": Table({
         "diffusivity": K("diffusivité D"), "schmidt": K("Sc = ν / D (au lieu de "
                                                          "diffusivity)"),
-        "Sc_t": K("Schmidt turbulent (défaut 0.7)"), "source": K("source (formule)"),
+        "Sc_t": K("Schmidt turbulent : un nombre (défaut 0.7), \"kays-crawford\" ou \"kays\", comme [energy] "
+                  "Pr_t"), "source": K("source (formule)"),
         "initial": K("valeur initiale"),
         "scheme": K("upwind | linearUpwind | linearUpwindLimited (défaut) | kappa")})},
         "scalaires passifs [scalars.<nom>]", INC),
@@ -1077,9 +1079,21 @@ def _check_values(cfg: dict, kind: str, mesh_type: str, mesh_only: bool, errors:
     en = cfg.get("energy")
     if kind == INC and isinstance(en, dict):
         V.num("energy", en, "Pr", gt=0)
-        V.num("energy", en, "Pr_t", gt=0)
+        _turbulent_prandtl("[energy] Pr_t", en.get("Pr_t"), errors)
         V.vec2("energy", en, "gravity", dim)
         V.num("energy", en, "cp", gt=0)
+    for name, sp in (cfg.get("scalars") if kind == INC and isinstance(cfg.get("scalars"), dict) else {}).items():
+        if isinstance(sp, dict):
+            _turbulent_prandtl(f"[scalars.{name}] Sc_t", sp.get("Sc_t"), errors)
+
+
+def _turbulent_prandtl(label: str, value, errors: list):
+    from .turbulent_prandtl import parse
+    if value is not None:
+        try:
+            parse(value, label)
+        except ValueError as e:
+            errors.append(str(e))
 
 
 # ordres de grandeur mesurés (cavité, SIMPLEC, solveur de pression AMG, un cœur) : mémoire

@@ -3,6 +3,17 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-29 — C67 : Prandtl turbulent variable (agent `prandtl`, relu et intégré après C69)
+
+- Pr_t = 0.85 partout → formule de Kays et Crawford (`fv2d/turbulent_prandtl.py`), sauf k-ε. `"kays"` pour les métaux liquides. Détail et
+  sources : `docs/chaleur_turbulente.md`. 60 valeurs de DNS, SST : +9.9 → +2.7 % (Pr 0.3 à 1.5), +9.2 → +3.4 % (Pr > 1.5).
+- **Décision du défaut (agent principal)** : gardé malgré la conduite carrée (0 à +1 → −6 à −7 %) et le canal tournant (pire partout), parce
+  qu'avec le ν_t exact des DNS il est à −1.6 % (0.85 : +5.1 %), et que le trou de l'utilisateur est un tuyau. À Pr ≈ 1 une partie du gain vient
+  de l'excès de frottement de SST. Encadrer : refaire avec `Pr_t = 0.85` (5 à 8 % d'écart). À revoir après C68.
+- Trou tournant : chaleur −5.6 %, Nu 30.4 → 28.7, mêmes 322 it. NASA, paroi bien refroidie : +12 à +20 → +4 à +11 % ; opposée toujours fausse.
+- Révision : reste « C69 » (intégré après) ; seule l'ambiguïté du commit 62444fa, quelques heures. Les exécutables suivants porteront C71.
+- Pas montré : indépendance au maillage de la conduite carrée (64 mailles, non convergé).
+
 ## 2026-12-29 — C69 : k-ε près des parois (agent `keps`, relu et intégré)
 
 - Cause : k ∝ y² ; ∇·(ν∇k) et D = 2ν|∇√k|² discrétisés à part ne se compensent pas (k de la 1re maille à 76 % puis 57 % de l'exact en

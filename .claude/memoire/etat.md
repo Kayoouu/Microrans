@@ -21,6 +21,8 @@
 - **T5 fait (26 décembre ; depuis C66 : exemple 193 s, ×2 avec `relax_U = 0.8` ≈ 425 it, docs § 5)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
   ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. L'oscillation de la
   bulle d'entrée, en rotation, a disparu avec C66 (docs § 4 point 9).
+- **C67 fait (29 décembre)** : Prandtl turbulent de Kays-Crawford par défaut (sauf k-ε) : chaleur SST en tuyau et canal +10 → +3 % des DNS ;
+  moins bon en conduite carrée (−6 à −7 %) et en canal tournant. Trou tournant : chaleur −5.6 %, Nu 28.7. `docs/chaleur_turbulente.md`.
 - **C69 fait (29 décembre)** : k-ε à −0.1 % de la solution exacte de ses équations sur maillage fin (tuyau, 192 mailles) ; le modèle lui-même est à
   −7.5 % de Prandtl en tuyau, et a plusieurs solutions sur un profil : à ne pas utiliser pour ça.
 - **C66 fait (28 décembre, « Corriger la chaleur »)** : ω résolu sous la forme g = 1/√ω (2D, 3D), ν_t aux faces en puissance de y. Tuyau : λ à
@@ -71,7 +73,7 @@
   https://github.com/Kayoouu/Microrans/actions/runs/52292930395 (Windows : artefact 18047704877,
   Linux : 18050020179 ; expirent le 2027-03-28). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 861 passés, 3 ignorés, 9.4 min en deux parties (29 décembre, C69), d'autres calculs en même temps.
+- Suite de tests : 890 passés, 3 ignorés, 17.6 min en deux parties (29 décembre, C67), deux agents calculant en même temps (seule : ≈ 10 min).
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

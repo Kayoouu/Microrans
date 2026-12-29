@@ -247,20 +247,20 @@ Vitesse de frottement de chaque paroi, divisée par celle du canal immobile. Ré
 
 | 2Ωh/U | | DNS | SST corrigé | SST sans correction | SA corrigé |
 |---:|---|---:|---:|---:|---:|
-| 0 | Nu* | 23.1 | 25.6 (+11 %) | – | 25.2 (+9 %) |
-| 0.15 | Nu* instable | 40.7 | 33.1 (−19 %) | 25.6 (−37 %) | 31.5 (−23 %) |
-| 0.15 | Nu* stable | 11.8 | 10.0 (−15 %) | 25.6 (+117 %) | 7.7 (−35 %) |
-| 0.45 | Nu* instable | 44.6 | 25.4 (−43 %) | 25.6 (−43 %) | 18.7 (−58 %) |
-| 0.45 | Nu* stable | 4.42 | 3.46 (−22 %) | 25.6 (+479 %) | 1.04 (−76 %) |
-| 0.65 | Nu* instable | 41.2 | 17.4 (−58 %) | – | 10.7 (−74 %) |
-| 0.65 | Nu* stable | 2.89 | 2.30 (−20 %) | – | 0.98 (−66 %) |
+| 0 | Nu* | 23.1 | 24.1 (+4 %) | – | 23.9 (+4 %) |
+| 0.15 | Nu* instable | 40.7 | 31.2 (−23 %) | 24.1 (−41 %) | 30.0 (−26 %) |
+| 0.15 | Nu* stable | 11.8 | 9.4 (−21 %) | 24.1 (+104 %) | 7.1 (−40 %) |
+| 0.45 | Nu* instable | 44.6 | 24.1 (−46 %) | 24.1 (−46 %) | 17.8 (−60 %) |
+| 0.45 | Nu* stable | 4.42 | 3.05 (−31 %) | 24.1 (+444 %) | 1.02 (−77 %) |
+| 0.65 | Nu* instable | 41.2 | 16.4 (−60 %) | – | 10.0 (−76 %) |
+| 0.65 | Nu* stable | 2.89 | 1.99 (−31 %) | – | 0.98 (−66 %) |
 
-(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change d'au plus 1.2 %, contre 1 à 7 % avant la
-correction C66.) **Sans rotation, SST surestime la chaleur de 11 %** : il paraissait meilleur (+7 %) parce qu'une erreur de maillage
-compensait une partie de l'erreur du modèle. Le frottement est bon, la chaleur
-non. **Cause** : la DNS montre que la turbulence côté instable transporte beaucoup mieux la chaleur que la quantité de mouvement
-(nombre de Prandtl turbulent sous 0.2 à forte rotation) ; ici il vaut 0.85 partout. C'est une limite du modèle, pas une erreur de
-calcul. Dans un conduit fermé, l'écoulement secondaire transporte aussi la chaleur, et lui est calculé : l'écart y est
+(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change d'au plus 1.2 %.) Mesuré avec le Prandtl turbulent
+variable (C67, [`chaleur_turbulente.md`](chaleur_turbulente.md)). **Il corrige le canal immobile** (+4 % au lieu de +11 % avec 0.85 partout ; d'une paroi
+à l'autre, +15 % au lieu de +21 %) **et aggrave les cas tournants**, déjà trop bas : SST corrigé donnait −19, −15, −43, −22, −58 et −20 % dans l'ordre du
+tableau. Le frottement est bon, la chaleur non. **Cause** : la DNS montre que la turbulence côté instable transporte beaucoup mieux la chaleur que la
+quantité de mouvement (nombre de Prandtl turbulent sous 0.2 à forte rotation) ; ici il n'est jamais inférieur à 0.85. C'est une limite du modèle,
+pas une erreur de calcul. Dans un conduit fermé, l'écoulement secondaire transporte aussi la chaleur, et lui est calculé : l'écart y est
 plus petit (§ 3.18).
 
 ### 3.7 Conduite ronde tournante, turbulente (Re = 20 000, y⁺ ≈ 0.7, 832 mailles)
@@ -339,16 +339,17 @@ Canal radial adiabatique, r = 1 à 2 : température de mélange en sortie, exact
 
 ### 3.14 Conduite ronde turbulente chauffée, établie : sans référence directe
 
-Re = 20 000, Pr = 0.71, SST, R = 49 d, 832 mailles. Immobile : Nu = 59.6, soit 15 % au-dessus de la corrélation de Gnielinski (51.8,
-précise à 10 % environ) ; avant C66 : 55.1, une erreur de maillage cachant une partie de l'écart. En rotation, aucune mesure en conduite ronde et établie n'a été trouvée ; pour un conduit carré avec son
+Re = 20 000, Pr = 0.71, SST, R = 49 d, 832 mailles. Immobile : Nu = 55.3, soit 7 % au-dessus de la corrélation de Gnielinski (51.8,
+précise à 10 % environ) ; avant C67, avec un Prandtl turbulent de 0.85 partout : 59.6 (+15 %). Le reste vient surtout de ce maillage léger : le même
+tuyau en axisymétrique, 96 mailles par rayon, est à +2 %. En rotation, aucune mesure en conduite ronde et établie n'a été trouvée ; pour un conduit carré avec son
 entrée, voir § 3.18. Nu rapporté au cas immobile :
 
 | 2Ωd/U | β ΔT (paroi − mélange) | moyenne | quart de tour stable | quart de tour instable | frottement |
 |---:|---:|---:|---:|---:|---:|
 | 0.24 | 0 | 1.18 | 0.45 | 1.72 | 1.26 |
-| 0.48 | 0 | 1.24 | 0.36 | 1.93 | 1.36 |
-| 0.24 | 0.098 | 1.15 | 0.39 | 1.80 | 1.30 |
-| 0.48 | 0.050 | 1.21 | 0.35 | 2.17 | 1.57 |
+| 0.48 | 0 | 1.26 | 0.36 | 1.93 | 1.36 |
+| 0.24 | 0.105 | 1.16 | 0.39 | 1.82 | 1.30 |
+| 0.48 | 0.053 | 1.23 | 0.36 | 2.18 | 1.57 |
 
 Avec une flottabilité double (2Ωd/U = 0.48, β ΔT ≈ 0.13), **aucune solution établie au débit voulu n'a été trouvée** : le fluide chaud
 près de la paroi est poussé contre l'écoulement, et l'écoulement établi bascule. Un trou réel, court, est à calculer avec
@@ -385,6 +386,12 @@ Près de l'entrée, en rotation, il n'y a pas de référence.
 
 Air, Re = 7 700, SST, trou de 10 d. **Aucune mesure sur cette géométrie** (trou rond, arête vive) ; la plus proche : § 3.18. Ce qui a
 été vérifié ici, c'est le calcul lui-même.
+
+**Les chaleurs, températures et Nu de ce paragraphe datent de C66, avec un Prandtl turbulent de 0.85 partout.** Avec le défaut actuel (Kays-Crawford, C67,
+[`chaleur_turbulente.md`](chaleur_turbulente.md)), la chaleur baisse de 5.6 à 5.7 % sur les cinq maillages refaits. Sans rotation, en axisymétrique
+(1 001 / 4 056 / 16 224 mailles) : 9.85 / 9.85 / 9.77, sortie à 406.27 / 406.27 / 406.22 K ; en 3D (18 192) : 9.79, 406.30 K ; pertes de charge inchangées.
+**L'exemple tel quel, en rotation : chaleur 10.02, sortie à 409.87 K, Nu moyen 28.7 (côté −x : 37.0 ; côté +x : 16.0), perte de charge 235.0 m²/s².** Les écarts
+entre maillages ne changent pas, les conclusions non plus. Aucune mesure ne dit lequel des deux réglages est le plus juste ici ; `Pr_t = 0.85` redonne les tableaux.
 
 **Sans rotation ni flottabilité**, 3D contre axisymétrique :
 
@@ -452,6 +459,19 @@ Nu / Nu d'un conduit établi immobile (0.0176 Re^0.8). Chaque case : mesure ; ca
 | 0.475 | 0.13 | opposée | 0.77 ; 0.46 / 1.25 | 0.84 ; 0.52 / 1.51 | 1.22 ; 0.66 / 1.84 |
 
 (Le rapport écrit Ωd/V ; ailleurs dans cette page, 2Ωd/U : deux fois plus grand.)
+
+**Ce tableau, la figure et les pourcentages qui suivent datent de C66 (Prandtl turbulent de 0.85 partout).** Trois calculs ont été refaits avec le défaut
+actuel (Kays-Crawford, C67) ; Nu / Nu établi immobile à 4.7 / 8.5 / 12.4 d, avec C66 entre parenthèses :
+
+| Ωd/V ; Δρ/ρ | paroi | mesure | avec correction | sans correction |
+|---|---|---:|---:|---:|
+| 0 ; 0.13 | moyenne | 1.33 / 1.06 / 1.06 | 1.21 / 1.14 / 1.09 (1.28 / 1.22 / 1.16) | – |
+| 0.24 ; 0.13 | bien refroidie | 1.92 / 2.10 / 2.38 | 2.10 / 2.33 / 2.48 (2.25 / 2.51 / 2.67) | 1.83 / 1.96 / 2.09 (1.96 / 2.11 / 2.26) |
+| 0.24 ; 0.13 | opposée | 0.74 / 0.43 / 0.77 | 0.33 / 0.34 / 0.42 (0.32 / 0.36 / 0.44) | 0.82 / 0.80 / 0.95 (0.87 / 0.84 / 0.99) |
+
+La paroi bien refroidie passe de +12 à +20 % à **+4 à +11 %** ; la paroi opposée reste fausse, et la mesure reste entre les deux calculs. Immobile : mieux à 8.5 et
+12.4 d, moins bien à 4.7 d. Comme ceux du tableau, les deux calculs avec correction sont arrêtés à 500 itérations sans atteindre 1e-5 (résidu de pression 9e-5
+immobile, 7e-4 à 0.24 ; Nu stables à 0.01 près sur les 50 dernières) ; celui sans correction a convergé. Les autres lignes n'ont pas été refaites.
 
 - **Paroi vers laquelle Coriolis pousse l'air : trop refroidie, de 4 à 24 %**, avec la correction (14 points sur 15 ; −2 % au dernier) ; sans, −23 à +10 %.
   Avant C66, le calcul paraissait meilleur (−7 à +18 %) : l'erreur de maillage à la paroi cachait une partie de l'excès du modèle SST.

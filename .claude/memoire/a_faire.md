@@ -44,7 +44,7 @@ pour ça. Dis-moi clairement ce qui n'est pas validé. »
 Cinq agents lancés le 28 décembre vers 19:10 UTC, chacun dans sa copie (`git worktree list`, sous `.claude/worktrees/`), commits locaux,
 rapport dans `<scratchpad>/ag/<nom>/RAPPORT.md` ; consignes communes : `<scratchpad>/ag/CONSIGNES.md`. L'agent principal seul intègre
 (un lot à la fois : relecture, suite, bancs, poussée, CI) et tient la mémoire. Conteneur remplacé = copies perdues : relancer.
-- [ ] C67 `prandtl` : Prandtl turbulent variable (Kays…), chaleur SST +11 % sans rotation (reste C66 b).
+- [x] C67 `prandtl` : Prandtl turbulent variable (Kays-Crawford), chaleur sans rotation (reste C66 b) : **intégré le 29 décembre**.
 - [ ] C68 `rotation` : paroi chaude en rotation (reste C66 a, pistes T6) : flottabilité dans k et ω, corrections publiées, EARSM + flux
       algébrique ; jugé sur la DNS du canal, vérifié sans réglage sur la NASA. Résultat négatif possible.
 - [x] C69 `keps` : k-ε dépendant du maillage (C66 c), k-ε sur profil (S10 c : limite du modèle) : **intégré le 29 décembre**.
@@ -63,7 +63,7 @@ manquer, mais veut que les agents fassent leur travail jusqu'au bout : missions 
 - C71 : ω 1D en g = 1/√ω : débit à 0.1 % de la limite à y₁⁺ 0.2 (avant +0.6 %), 0.3 % à 0.8 (avant +2.1 %).
 - **29 décembre, 10:50 UTC : reprise.** Les cinq agents ont atteint la limite de tokens (5 h) le 28 vers 20:50 UTC, machine redémarrée ;
   copies intactes. L'utilisateur : « reprend les mais fais attention au token » → deux agents à la fois, consigne courte (finir, pas de
-  nouvelle piste) : C69 rendu et intégré ; C67 et C71 en cours ; ensuite C70, puis C68. Relance par SendMessage avec l'identifiant de l'agent.
+  nouvelle piste) : C69 et C67 intégrés ; C71 et C70 en cours ; ensuite C68. Relance par SendMessage avec l'identifiant de l'agent.
 - **Copies de secours** envoyées le 28 décembre à 20:50 UTC (accord de l'utilisateur) : `claude/sauvegarde-c67-prandtl`, `-c68-rotation`,
   `-c69-keps`, `-c70-convergence`, `-c71-solveur-1d` ; [skip ci], provisoires. Conteneur perdu : repartir de là. Les remettre à jour sans
   envoi forcé : `git commit-tree <arbre> -p <tête de l'agent> -p <copie précédente>`. À supprimer par l'utilisateur une fois les lots intégrés.

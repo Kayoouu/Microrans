@@ -68,6 +68,8 @@ from .restart import load_checkpoint, save_checkpoint
 from .rotation import relative_boundaries
 from .sampling import Sampler, TimeAverage, parse_points, write_lines
 from .solver import Settings, Solver2D, choose_reference_velocity
+from .turbulent_prandtl import describe
+from .turbulent_prandtl import notes as pr_t_notes
 
 
 def _settings_from(cfg: dict) -> Settings:
@@ -89,7 +91,7 @@ def strouhal(times, signal, frac: float = 0.5):
 
 
 def _energy_from(cfg):
-    """Section [energy] : Pr, Pr_t, beta, T_ref, gravity, T0, delta_T, source (convection
+    """Section [energy] : Pr, Pr_t (nombre ou formule : turbulent_prandtl.py), beta, T_ref, gravity, T0, delta_T, source (convection
     naturelle adimensionnée : voir l'exemple convection_naturelle_ra1e5)."""
     e = cfg.get("energy")
     if e is None or e.get("enabled", True) is False:
@@ -222,8 +224,9 @@ def build_solver(cfg: dict, base_dir=".", verbose=False, mesh=None):
         return solver
     if solver.model_name == "ke" and cfg.get("solver", {}).get("mode", "steady") == "steady":
         ph0 = {k: v for k, v in ph.items() if k != "model_options"}
+        en0 = {"energy": {**cfg["energy"], "Pr_t": solver.energy["Pr_t"]}} if solver.energy is not None else {}
         solver.start_solver = lambda: build_solver(
-            {**cfg, "physics": {**ph0, "model": "sst"}}, base_dir, mesh=mesh)
+            {**cfg, **en0, "physics": {**ph0, "model": "sst"}}, base_dir, mesh=mesh)
     amp = init.get("perturbation", 0.0)
     if amp:
         # tourbillon gaussien dans le sillage pour déclencher une instabilité (lâcher) ;
@@ -317,6 +320,8 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
         if mode == "steady":
             print(f"Algorithme : {ALGORITHMS[solver.settings.algorithm.upper()]}"
                   + (f" ({solver.algorithm_choice})" if solver.algorithm_choice else ""))
+        if solver.energy is not None and solver.model_name != "laminar":
+            print(f"Prandtl turbulent : {describe(solver.energy['Pr_t'])}")
         if solver.far is not None:
             print(FAR_TEXT)
         if solver.rot is not None:
@@ -335,6 +340,9 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
     notes = list(getattr(solver, "reference_notes", []))
     if solver.rot is not None and solver.energy is not None:
         notes += solver.rot.thermal_notes(solver.energy)
+    if solver.energy is not None and solver.model_name != "laminar":
+        summary["turbulent_prandtl"] = solver.energy["Pr_t"]
+        notes += pr_t_notes(cfg["energy"], solver.model_name)
     if solver.far is not None:
         notes += reference_length_note(ph, solver.mesh, [
             p.name for p in solver.mesh.patches if p.type == "wall"])

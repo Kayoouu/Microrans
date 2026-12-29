@@ -711,7 +711,9 @@ class MainWindow(QMainWindow):
         f.addRow(self.energy_on)
         self.energy_fields = [
             ("Prandtl Pr = ν/α", B.sci(("energy", "Pr"), 0.71)),
-            ("Prandtl turbulent Pr_t", B.sci(("energy", "Pr_t"), 0.85)),
+            ("Prandtl turbulent Pr_t", B.choice(("energy", "Pr_t"), [
+                (None, "Automatique (Kays-Crawford ; k-ε : 0.85)"), ("kays-crawford", "Kays-Crawford (variable)"),
+                ("kays", "Kays 1994 (métaux liquides)"), (0.85, "0.85"), (0.9, "0.9")])),
             ("β (dilatation ; 0 = sans flottabilité)", B.sci(("energy", "beta"), 0.0)),
             ("Gravité (gx, gy[, gz])", B.vec(("energy", "gravity"), (0.0, -9.81),
                                              follow_dim=True)),

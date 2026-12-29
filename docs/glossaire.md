@@ -163,6 +163,9 @@ paroi : `wall_<paroi>.csv`, page « Résultats », tracés pariétaux.
 **Nombre de Nusselt** — flux de chaleur à une paroi rapporté au flux de conduction pure
 (`[energy] delta_T`) ; **nombre de Prandtl** Pr = ν / α (α : diffusivité thermique).
 
+**Nombre de Prandtl turbulent Pr_t** — rapport entre ce que la turbulence transporte de quantité de mouvement et de
+chaleur : α_t = ν_t / Pr_t (`[energy] Pr_t`, voir [`chaleur_turbulente.md`](chaleur_turbulente.md)).
+
 ## Modèles de turbulence
 
 **Spalart-Allmaras (SA)** — une équation ; conçu pour l'aérodynamique externe (profils,

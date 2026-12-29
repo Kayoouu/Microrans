@@ -1006,3 +1006,23 @@ def test_hole_form(win):
     win.mesh_type.setCurrentIndex(win.mesh_type.findData("disk"))     # autre maillage : clés du trou retirées
     assert not {"diameter", "nz", "n_chamber"} & set(win.cfg["mesh"]) and win._dim() == 2
     win.load_cfg({"mesh": {"type": "rectangle"}, "physics": {"nu": 0.01}})
+
+
+@pytest.mark.parametrize("value, shown", [(None, "Automatique"), (0.85, "0.85"), (0.123456789, "0.123456789"),
+                                          ("kays", "Kays 1994"), ("Kays-Crawford", "Kays-Crawford (variable)")])
+def test_turbulent_prandtl_choice(win, value, shown):
+    """[energy] Pr_t : formule ou nombre, dans les deux sens ; absent du cas : le reste (défaut selon le modèle)."""
+    energy = {"Pr": 0.71} if value is None else {"Pr": 0.71, "Pr_t": value}
+    win.load_cfg({"mesh": {"type": "rectangle", "nx": 4, "ny": 4}, "physics": {"nu": 0.01, "model": "sst"},
+                  "energy": energy, "boundary": {}})
+    w = dict(win.energy_fields)["Prandtl turbulent Pr_t"]
+    assert w.currentText().startswith(shown)
+    win._form_changed()
+    got = win.cfg["energy"].get("Pr_t")
+    assert got == (value.lower() if isinstance(value, str) else value)
+    from PySide6.QtTest import QTest
+    w.lineEdit().selectAll()
+    QTest.keyClicks(w.lineEdit(), "0,8")                # pas complété en 0.85
+    assert win.cfg["energy"]["Pr_t"] == 0.8
+    w.setCurrentIndex(0)
+    assert "Pr_t" not in win.cfg["energy"]
