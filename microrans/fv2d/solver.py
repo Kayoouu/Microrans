@@ -504,16 +504,35 @@ class FlowField2D:
 
     @property
     def second_derivative_sq(self):
-        xp = self.solver.xp
+        """Σ (∂²uᵢ/∂xⱼ∂xₖ)² (terme E du k-ε). Le gradient des gradients de maille H enjambe la maille elle-même :
+        trop faible au coude du profil, y⁺ ≈ 10, c'était la plus forte erreur du modèle près d'une paroi (C69).
+        Dans la direction d̂ de chaque face, son carré est remplacé par celui de la pente entre les deux
+        centres : Σ_f a_f (|ΔG/d|² − |H·d̂|²), a_f = S_f·r_f/V (Σ a_f d̂d̂ = 1 sur maillage orthogonal)."""
         if self._d2 is None:
-            s = self.solver
-            tot = xp.zeros(s.fvm.nc)
+            s, xp = self.solver, self.solver.xp
+            fvm, P, N, Pb, n = s.fvm, s.fvm.P, s.fvm.N, s.fvm.Pb, s.fvm.nb_hat
+            if not getattr(s.model, "compact_terms", True):               # avant C69
+                self._d2 = sum(xp.sum(fvm.grad(G, G[Pb]) ** 2, axis=1)
+                               for G in (self.gradU[:, i, j] for i in range(s.dim) for j in range(s.dim)))
+                return self._d2
+            d, size, aP, aN, ab = fvm.slope_shares()
+            # frontière, valeur imposée : parabole passant par u_b et u_P, de pente ∇u_P·n en P ; symétrie :
+            # pente (u_b − u_P)/d ; gradient nul (sortie) : H gardé
+            ab = xp.where(s.kindU == 1, 0.0, ab)
+            twice = (xp.where(s.kindU == 0, 2.0, 1.0) / fvm.dperp ** 2)[:, None]
+            slope = twice * (s.boundary_U(self.U) - self.U[Pb]
+                             - xp.einsum("nij,nj->ni", self.gradU[Pb], fvm.rb))
+            tot = xp.zeros(fvm.nc)
             for i in range(s.dim):
                 for j in range(s.dim):
-                    comp = self.gradU[:, i, j]
-                    gg = s.fvm.grad(comp, comp[s.fvm.Pb])
-                    tot += xp.sum(gg ** 2, axis=1)
-            self._d2 = tot
+                    G = self.gradU[:, i, j]
+                    H = fvm.grad(G, G[Pb])
+                    D2 = ((G[N] - G[P]) / size) ** 2
+                    tot = (tot + xp.sum(H ** 2, axis=1)
+                           + fvm._sum(P, aP * (D2 - xp.sum(H[P] * d, axis=1) ** 2))
+                           + fvm._sum(N, aN * (D2 - xp.sum(H[N] * d, axis=1) ** 2))
+                           + fvm._sum_b(ab * ((slope[:, i] * n[:, j]) ** 2 - xp.sum(H[Pb] * n, axis=1) ** 2)))
+            self._d2 = xp.maximum(tot, 0.0)
         return self._d2
 
 
@@ -578,7 +597,8 @@ class Step2D:
         slope2 = xp.minimum(xp.sum(grad ** 2, axis=1), 4.0 * self.s.fvm.descent(g, g_b) ** 2)
         return xp.maximum(src, 0.0), newton + xp.maximum(-src, 0.0) / g, 3.0 * gamma * slope2 / g
 
-    def solve(self, name, gamma, source, sink, model=None):
+    def solve(self, name, gamma, source, sink, model=None, root=None):
+        """root = (Γ₀, φ connu) : part de Γ (ν, k du k-ε) qui diffuse comme 2√φ∇·(Γ₀∇√φ), FVM.root_diffusion."""
         xp = self.s.xp
         s = self.s
         fvm = s.fvm
@@ -587,6 +607,8 @@ class Step2D:
         # ν_t aux faces : voir nut_faces (SA diffuse ν̃, linéaire près de la paroi)
         gam_i = fvm.interp(gamma) if name == "nu_tilde" else self.nu + s.nut_faces(gamma - self.nu)
         gam_b = gamma[fvm.Pb]
+        if root is not None:
+            gam_i, gam_b = gam_i - root[0], gam_b - root[0]
         # gradient : correction non orthogonale et/ou convection linearUpwind(Limited)
         # (auparavant ignoré sur maillage orthogonal : linearUpwind y retombait sur upwind)
         scheme = s.settings.convection_turb
@@ -602,6 +624,10 @@ class Step2D:
                                          nonorth_limit=s.settings.nonorth_limit,
                                          grad_conv=gconv, monotone=name in POSITIVE,
                                          tangent=True, walls=s.is_wall)
+        if root is not None:
+            grad_s = None if fvm.orthogonal else s.model.ops._grad(xp.sqrt(root[1]), "sqrt_" + name)
+            add = fvm.root_diffusion(*root, bc, grad_s, s.settings.nonorth_limit, s.is_wall)
+            diag, up, lo, rhs = diag + add[0], up + add[1], lo + add[2], rhs + add[3]
         V = fvm.V
         rhs += xp.asarray(source) * V
         diag += xp.asarray(sink) * V

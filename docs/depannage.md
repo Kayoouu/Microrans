@@ -286,8 +286,9 @@ d'un écoulement laminaire malgré le modèle de turbulence. Normal à petit nom
 Le modèle de turbulence est actif, mais la viscosité turbulente reste partout inférieure à la
 viscosité du fluide : le calcul a donné un écoulement **laminaire**. C'est normal si le Reynolds
 est bas. Sinon le frottement est faux : plaque plane, Re = 5e6, k-ε, 960 mailles : C_d = 0.0008
-au lieu de 0.0066, « Convergé » (cas corrigé le 23 décembre 2026 ; il partait d'un champ peu
-turbulent).
+au lieu de 0.0058, « Convergé » (cas corrigé le 23 décembre 2026 ; il partait d'un champ peu
+turbulent). Avec k-ε, la couche limite peut aussi rester laminaire sur une partie seulement de la
+paroi, sans message : voir README, § 8, point 5.
 
 À faire : vérifier `nu` et les unités (Reynolds = vitesse × longueur / `nu`) ; augmenter la
 turbulence d'entrée (`[turbulence] intensity = 0.01`, `viscosity_ratio = 50`) ; préférer SA ou

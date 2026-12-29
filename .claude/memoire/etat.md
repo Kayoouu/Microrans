@@ -1,4 +1,4 @@
-# État du projet (mis à jour le 2026-12-28)
+# État du projet (mis à jour le 2026-12-29)
 
 ## Où on en est
 
@@ -21,6 +21,8 @@
 - **T5 fait (26 décembre ; depuis C66 : exemple 193 s, ×2 avec `relax_U = 0.8` ≈ 425 it, docs § 5)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
   ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. L'oscillation de la
   bulle d'entrée, en rotation, a disparu avec C66 (docs § 4 point 9).
+- **C69 fait (29 décembre)** : k-ε à −0.1 % de la solution exacte de ses équations sur maillage fin (tuyau, 192 mailles) ; le modèle lui-même est à
+  −7.5 % de Prandtl en tuyau, et a plusieurs solutions sur un profil : à ne pas utiliser pour ça.
 - **C66 fait (28 décembre, « Corriger la chaleur »)** : ω résolu sous la forme g = 1/√ω (2D, 3D), ν_t aux faces en puissance de y. Tuyau : λ à
   0.7 % et Nu à 0.4 % de la limite des maillages fins jusqu'à y⁺ = 1.4 (avant : −11 et −5.4 %). Exemple du trou : chaleur 9.89 → 10.61e-3,
   mais perte de charge +6 % sur maillage léger (avant +0.5 %, limite 130). **Montre que SST surestime la chaleur** (canal +11 % sur la DNS, paroi
@@ -69,7 +71,7 @@
   https://github.com/Kayoouu/Microrans/actions/runs/52292930395 (Windows : artefact 18047704877,
   Linux : 18050020179 ; expirent le 2027-03-28). L'utilisateur a demandé « je peux
   tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 857 passés, 3 ignorés, 10.6 min (28 décembre, C66), d'autres calculs en même temps.
+- Suite de tests : 861 passés, 3 ignorés, 9.4 min en deux parties (29 décembre, C69), d'autres calculs en même temps.
 - Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
   académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
 - Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de

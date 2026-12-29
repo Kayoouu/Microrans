@@ -304,6 +304,22 @@ class FVM:
                 idx, inv, m.magSf[:ni] / d, m.magSf[ni:] / m.d_perp_b))
         return self._down
 
+    def slope_shares(self):
+        """Direction d̂ et longueur du segment entre les centres, parts a_f = S_f·r_f/V de chaque face interne
+        dans ses deux mailles, puis de chaque face frontière (FlowField2D.second_derivative_sq) ; en cache.
+        Nulles sauf entre faces opposées (gradient.has_opposite)."""
+        if getattr(self, "_shares", None) is None:
+            from .gradient import has_opposite
+            xp, d = self.xp, self.rP - self.rN
+            size = xp.sqrt(xp.sum(d * d, axis=1))
+            keep = self.backend.asarray(has_opposite(self.mesh))
+            aP = xp.maximum(xp.sum(self.gSi * self.rP, axis=1), 0.0) / self.gV[self.P]
+            aN = xp.maximum(-xp.sum(self.gSi * self.rN, axis=1), 0.0) / self.gV[self.N]
+            ab = xp.maximum(xp.sum(self.gSb * self.rb, axis=1), 0.0) / self.gV[self.Pb]
+            self._shares = (d / size[:, None], size, aP * keep[:self.ni], aN * keep[:self.ni],
+                            ab * keep[self.ni:])
+        return self._shares
+
     def descent(self, phi, phi_b):
         """Plus forte pente descendante de chaque maille vers une voisine ou une face frontière :
         max (φ_P − φ_N)/|d|, 0 à un minimum local."""
@@ -427,6 +443,43 @@ class FVM:
                     fb = xp.maximum(fb, 0.0)
                 rhs = rhs + self._sum_b(fb)
         return diag, upper, lower, rhs
+
+    def root_diffusion(self, gam, phi, bc, grad_s=None, nonorth_limit: float | None = 1.0, walls=None):
+        """∇·(Γ∇φ) − 2Γ|∇√φ|² écrit 2√φ ∇·(Γ∇√φ) (même chose, φ ≥ 0, Γ uniforme) : renvoie ce qu'il ajoute à
+        la matrice et au second membre (diag, upper, lower, rhs), coefficients positifs et second membre ≥ 0.
+
+        Près d'une paroi k ∝ y² : √k, linéaire, est suivi exactement par les différences centrées, alors
+        que ∇·(ν∇k) et D = 2ν|∇√k|² calculés à part s'y trompent chacun d'une fraction fixe de leur valeur
+        (origine de k décalée de 0.15 maille : erreur d'ordre 1, C69). Flux de la face, vu de P :
+        Γ|S|/d · 2√φ_P (√φ_N − √φ_P) = Γ|S|/d · w_P (φ_N − φ_P), w_P = 2√φ_P / (√φ_P + √φ_N).
+
+        grad_s : gradient de √φ (maillage non orthogonal) ; walls : parois sans correction d'asymétrie."""
+        xp, P, N, Pb = self.xp, self.P, self.N, self.Pb
+        s = xp.sqrt(xp.maximum(phi, 1e-300))
+        c = gam * self.g
+        wP = 2.0 * s[P] / (s[P] + s[N])
+        up, lo = -c * wP, -c * (2.0 - wP)
+        # frontières : √φ_b, valeur imposée (φ_b = β) ou gradient nul (rien ne passe)
+        sb = xp.where(bc[0] == 0.0, xp.sqrt(xp.maximum(bc[1], 0.0)), s[Pb])
+        cb = xp.where(bc[0] == 0.0, gam * self.magSb * 2.0 * s[Pb] / (s[Pb] + sb), 0.0)
+        diag = self._sum(P, -up) + self._sum(N, -lo) + self._sum_b(-cb * bc[2])
+        rhs = self._sum_b(cb * bc[3])
+        if grad_s is None or self.orthogonal:
+            return diag, up, lo, rhs
+        # correction non orthogonale : bornée et répartie comme dans `assemble` (monotone)
+        cap = c * (xp.abs(s[N] - s[P]) + xp.minimum(s[P], s[N]))
+        nf = xp.clip(self.nonorth_flux(gam, grad_s, s, nonorth_limit), -cap, cap)
+        gain, loss = 2.0 * xp.maximum(nf, 0.0), 2.0 * xp.maximum(-nf, 0.0)
+        diag = diag + (self._sum(P, loss) + self._sum(N, gain)) / s
+        rhs = rhs + (self._sum(P, gain) + self._sum(N, loss)) * s
+        if self.skew is not None:
+            fixed = xp.where(bc[0] == 0.0, 1.0, 0.0)
+            fb = 2.0 * gam * self.magSb * self.tangent_dn(
+                (bc[0], sb * fixed, bc[2], bc[3]), grad_s, walls=False)
+            fb = fb if walls is None else xp.where(walls, 0.0, fb)
+            diag = diag + self._sum_b(xp.maximum(-fb, 0.0)) / s
+            rhs = rhs + self._sum_b(xp.maximum(fb, 0.0)) * s
+        return diag, up, lo, rhs
 
     def matrix(self, diag, upper, lower):
         if self.fast:

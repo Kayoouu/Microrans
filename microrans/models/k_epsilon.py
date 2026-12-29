@@ -6,6 +6,7 @@ Réf. : Launder & Sharma, Letters in Heat and Mass Transfer 1, 131-138 (1974) ;
 Un k-ε « standard » (haut-Reynolds) ne peut pas être intégré jusqu'à la paroi : il faut
 soit des fonctions d'amortissement (ce qui est fait ici), soit des lois de paroi.
 La variable transportée est la dissipation « isotrope » ε̃ = ε − D, nulle à la paroi.
+Solution exacte du modèle en canal et en tuyau : tools/validation/ke_reference.py.
 """
 from __future__ import annotations
 
@@ -21,6 +22,11 @@ class LaunderSharmaKE(TurbulenceModel):
     floors = {"k": 1e-14, "eps": 1e-14}
 
     c_mu, c1, c2, sigma_k, sigma_e = 0.09, 1.44, 1.92, 1.0, 1.3
+
+    def __init__(self, grid, nu, compact_terms: bool = True):
+        """compact_terms = False : D et E discrétisés comme avant C69 (frottement moins précis)."""
+        super().__init__(grid, nu)
+        self.compact_terms = bool(compact_terms)
 
     def _rt(self, k, eps):
         return k ** 2 / (self.nu * anp.maximum(eps, self.floors["eps"]))
@@ -53,11 +59,13 @@ class LaunderSharmaKE(TurbulenceModel):
         s2 = flow.strain ** 2
         nut = self.eddy_viscosity(state, flow)
 
-        # Équation de k : P_k − ε̃ − D
-        d_term = self._d_term(k)
+        # Équation de k : P_k − ε̃ − D ; ∇·(ν∇k) − D = 2√k ∇·(ν∇√k), exact près d'une paroi où √k est
+        # linéaire (root), alors que D calculé à part ne compense pas l'erreur sur ∇·(ν∇k) (C69)
         k_safe = anp.maximum(k, self.floors["k"])
-        k_new = self._solve(step, "k", nu + nut / self.sigma_k, nut * s2,
-                            (eps + d_term) / k_safe)
+        if self.compact_terms:
+            k_new = self._solve(step, "k", nu + nut / self.sigma_k, nut * s2, eps / k_safe, root=(nu, k))
+        else:
+            k_new = self._solve(step, "k", nu + nut / self.sigma_k, nut * s2, (eps + self._d_term(k)) / k_safe)
 
         # Équation de ε̃ : C1 (ε̃/k) P_k − C2 f2 ε̃²/k + E, E = 2 ν ν_t (∂²Uᵢ/∂xⱼ∂xₖ)².
         # C1 (ε̃/k) P_k est écrit C1 C_μ f_μ k S² (identique, sans division par k).

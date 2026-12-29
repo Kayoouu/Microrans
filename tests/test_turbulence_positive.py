@@ -53,13 +53,13 @@ def test_monotone_diffusion_not_truncated_on_a_smooth_field():
     assert np.abs(r1 - r0).sum() < 0.02 * np.abs(r0).sum()
 
 
-# première maille plus fine : k-ε (4 fois) 0.4324 et 0.01271, k-ω (4 et 16 fois) 0.4362 / 0.4360 et 0.01283 /
-# 0.01282 ; avant C66 : 0.4280 et 0.01416 (4 fois : 0.01288), 0.4351 et 0.01158 (0.01204, 0.01225)
-@pytest.mark.parametrize("modele,n,Cl,Cd", [("ke", 64, 0.4310, 0.01321), ("kw", 96, 0.4367, 0.01279)])
+# k-ε avant C69 : 0.4310 et 0.01321. Première maille plus fine : k-ω (4 et 16 fois) 0.4362 / 0.4360 et 0.01283 /
+# 0.01282 ; avant C66 : 0.4351 et 0.01158 (0.01204, 0.01225)
+@pytest.mark.parametrize("modele,n,Cl,Cd", [("ke", 64, 0.4337, 0.01215), ("kw", 96, 0.4367, 0.01279)])
 def test_two_equation_models_converge_around_an_airfoil(tmp_path, modele, n, Cl, Cd):
     c = naca(n)
     c["physics"]["model"] = modele
-    c["solver"].update(algorithm="coupled", max_iter=700, tol=1e-6)
+    c["solver"].update(algorithm="coupled", max_iter=900, tol=1e-6)
     c["solver"].pop("monitor_tol", None)
     s = run_case(c, out_dir=tmp_path, verbose=False, plot=False)
     assert s["converged"]
@@ -94,7 +94,7 @@ def test_k_epsilon_started_from_sst(tmp_path, monkeypatch):
     la longueur du départ (C_d égaux à 1e-7 près pour 80 à 200 itérations)."""
     c = naca(48)
     c["physics"]["model"] = "ke"
-    c["solver"].update(algorithm="coupled", max_iter=500, tol=1e-6)
+    c["solver"].update(algorithm="coupled", max_iter=700, tol=1e-6)
     c["solver"].pop("monitor_tol", None)
     Cd = []
     for n in (80, 160):
@@ -103,4 +103,4 @@ def test_k_epsilon_started_from_sst(tmp_path, monkeypatch):
         assert s["converged"]
         Cd.append(s["airfoil"]["Cd"])
     assert Cd[1] == pytest.approx(Cd[0], rel=1e-4)
-    assert Cd[0] == pytest.approx(0.01396, rel=0.01)          # C59 : 0.01746 ; C65 : 0.01569 ; 128 mailles : 0.01238
+    assert Cd[0] == pytest.approx(0.01229, rel=0.01)          # C65 : 0.01569 ; C68 : 0.01396 ; 128 mailles : 0.01185

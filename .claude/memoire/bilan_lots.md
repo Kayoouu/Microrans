@@ -49,6 +49,7 @@ et trouvés plus tard (à remplir rétroactivement).
 | 2026-12-26 | T5 temps et mémoire du trou tournant ; C66 trouvé, pas corrigé | non estimé | 26/12 20:15 → ≈ 21:40 (mesures 30 min, machine libre ; pas de changement dans microrans/) | 0 | — | calcul ×2 muet attendu une heure alors qu'il tournait en rond → tout calcul de plus de 10 min écrit son historique (tools : `callback`) ; détour par C66 pendant l'attente : prototype jugé « bon » sur y⁺ ≤ 1.4 seulement, faux au-dessus → essayer un schéma de paroi de y⁺ 0.1 à 10 avant de l'intégrer |
 | 2026-12-27 | T6 chaleur turbulente en rotation contre mesures NASA et DNS | non estimé | 27/12 07:55 → ≈ 10:35 (calculs 3D surtout ; 1 suite) | 0 | — | dernière itération d'un calcul qui oscille prise pour un résultat ; numéro de rapport écrit de mémoire
 | 2026-12-28 | C66 ω à la paroi (« Corriger la chaleur ») | non estimé | 28/12 08:28 → ≈ 13:10 (6 suites, 5 bancs ; un tiers du temps à refaire les tableaux publiés) | 7 | 9e92c15 : CI rouge (arrondi de `g ** 3` sans AVX-512), corrigé dans l'heure | voir rétro ci-dessous |
+| 2026-12-29 | C69 k-ε près des parois (agent `keps`) | non estimé | agent : 28/12 19:10 → 20:50, puis 29/12 10:50 → 10:56 ; relecture et intégration : 10:56 → 11:20 | 1 (intégration) | — | cinq agents à la fois ont épuisé la limite de tokens de 5 h en 1 h 40 → deux à la fois, consigne courte |
 
 ## Indicateur du jalon A : résultats faux silencieux trouvés par audit
 

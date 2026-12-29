@@ -100,6 +100,27 @@ def local_weight(mesh):
     return np.maximum(e[mesh.owner[:mesh.n_internal]], e[mesh.neighbour])
 
 
+def has_opposite(mesh):
+    """1 pour les faces dont chaque maille a une face en vis-à-vis (quadrilatères, hexaèdres, bases des
+    prismes), 0 pour les autres (triangles, tétraèdres, pyramides). Sans vis-à-vis, l'erreur du gradient de
+    maille, d'ordre 1, change de signe d'une maille à l'autre : la pente entre deux mailles est fausse
+    d'une quantité qui ne diminue pas quand on raffine."""
+    m, ni, nc = mesh, mesh.n_internal, mesh.n_cells
+    P, N = m.owner, m.neighbour
+    tri = np.sum(m.face_nodes >= 0, axis=1) == 3
+
+    def count(faces):
+        return (np.bincount(P, faces, nc) + np.bincount(N, faces[:ni], nc)).astype(int)
+    n, t = count(np.ones(m.n_faces)), count(tri.astype(float))
+    if m.Sf.shape[1] == 2:
+        full, caps = n == 4, np.zeros(nc, dtype=bool)
+    else:
+        full, caps = (n == 6) & (t == 0), (n == 5) & (t == 2)
+    ok = full[P] | (caps[P] & tri)
+    ok[:ni] &= full[N] | (caps[N] & tri[:ni])
+    return ok.astype(float)
+
+
 class SkewCorrection:
     """Opérateurs de la correction, construits une fois (CPU) puis transférés sur le matériel
     de calcul. gauss(φ, φ_b) : gradient de Green-Gauss du solveur."""

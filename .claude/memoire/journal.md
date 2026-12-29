@@ -3,6 +3,18 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-29 — C69 : k-ε près des parois (agent `keps`, relu et intégré)
+
+- Cause : k ∝ y² ; ∇·(ν∇k) et D = 2ν|∇√k|² discrétisés à part ne se compensent pas (k de la 1re maille à 76 % puis 57 % de l'exact en
+  raffinant). Remède : 2√k ∇·(ν∇√k) (`FVM.root_diffusion`, 1D : `numerics._coefficients`). Terme E : pente entre centres voisins aux
+  faces en vis-à-vis (`gradient.has_opposite`) ; triangles et tétraèdres inchangés (cette pente n'y converge pas).
+- Référence : `tools/validation/ke_reference.py` (équations du modèle, solve_bvp) : λ −7.48 % de Prandtl à Re_τ 550. **Le modèle est
+  faible, plus le code** : débit à −1.52/−0.45/−0.12/−0.03 % de l'exact (48 à 384 mailles), avant −2.38/−0.62/−0.11/0 par compensation.
+- NACA k-ε : autant de solutions que de départs (C_d 0.0118/0.0104/0.0084, toutes convergées) : S10 (c) clos, limite du modèle (Rumsey 2006).
+- Moins bon : itérations +6 à +135 % selon le cas ; maillage en C à 96 mailles : 1e-6 plus atteint en 1 500 it (avant 299), efforts stables.
+- Relecture : limite explicite 1D annoncée 1.4 à 1.5 fois plus grande (D n'est plus un puits), mais encore prudente : stable à 1.4 fois la
+  limite, diverge à 1.6 (avant : 2 et 2.5). Essai abandonné : « E centré », deux branches de solution sur maillage étiré (≥ 1.4).
+
 ## 2026-12-28 — C66 : ω à la paroi, frottement et chaleur trop faibles en k-ω et SST (« Corriger la chaleur »)
 
 - Deux causes. (1) ω = 6ν/(βy²) ne peut pas être suivi par un schéma centré : l'erreur sur la diffusion ne diminue pas près de la paroi.

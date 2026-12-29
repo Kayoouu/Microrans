@@ -6,6 +6,7 @@ SST 2003, Launder-Sharma), recodées indépendamment du solveur, dérivées par 
 d'ordre 8. Un terme faux ou oublié dans le solveur donne une erreur qui ne diminue pas.
 
   sa_paroi          paroi en y = 0 (U = 0, ν̃ = 0), valeurs imposées ailleurs
+  ke_paroi          idem, k ∝ y² et ε̃ ∝ y à la paroi (C69)
   sa, kw, sst, ke   sans paroi, distance à la paroi d = y imposée (0.5 à 1.5)
   kw_lim, sst_lim   idem, limiteur de contrainte actif partout
   3d                laminaire + scalaire : hexaèdres réguliers et déplacés au hasard, prismes
@@ -166,8 +167,12 @@ def model_terms(name, wall):
                   - bs * k(q) * w(q)),
             "omega": (w, lambda q: NU + mix(q, 0.5, 0.856) * nut(q), sw)}
 
+    if wall:                                      # comportement de Launder-Sharma à la paroi : k ∝ y², ε̃ ∝ y
+        def k(q):
+            return 0.3 * q[:, 1] ** 2 * wave(q, 0.3)
+
     def eps(q):
-        return 0.09 * k(q) * w(q)
+        return 0.5 * q[:, 1] * (1 + 0.15 * np.cos(np.pi * q[:, 0])) if wall else 0.09 * k(q) * w(q)
 
     def ret(q):
         return k(q) ** 2 / (NU * eps(q))
@@ -243,10 +248,10 @@ def turbulent(name, kind, n, conv):
     s.scalar_bc = scalar_bc
     solve = Step2D.solve
 
-    def with_source(self, var, gamma, source, sink, model=None):
+    def with_source(self, var, gamma, source, sink, model=None, **kw):
         f = src[var]
         return solve(self, var, gamma, source + np.maximum(f, 0),
-                     sink + np.maximum(-f, 0) / np.maximum(s.state[var], 1e-12), model)
+                     sink + np.maximum(-f, 0) / np.maximum(s.state[var], 1e-12), model, **kw)
     Step2D.solve = with_source
     try:
         s.U = np.column_stack([u(C), v(C)])
@@ -333,7 +338,7 @@ def laminar_3d(kind, n):
         "p": l2(dp - np.sum(V * dp) / V.sum()), "c": l2(s.scalars["c"] - c(C))}
 
 
-CASES = ("sa_paroi", "sa", "kw", "kw_lim", "sst", "sst_lim", "ke", "3d")
+CASES = ("sa_paroi", "sa", "kw", "kw_lim", "sst", "sst_lim", "ke", "ke_paroi", "3d")
 
 
 def main():

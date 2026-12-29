@@ -348,7 +348,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE à projection incrémentale rotationnelle (instationnaire ; Guermond & Shen 2004), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
 | Temps | Euler, BDF2 à pas variable, Crank-Nicolson (θ automatique), RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique, message si le calcul oscille d'un pas à l'autre | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
-| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
+| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; k du k-ε diffuse sous une forme exacte pour √k linéaire, partout (C69) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
 | Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` | buoyantBoussinesq d'OpenFOAM |
@@ -583,11 +583,16 @@ deux côtés, écart affiché). Sélection d'un matériel Intel précis : `backe
   montait à 1e6 ν. L'équation de chaque maille est maintenant divisée par la taille de sa variable :
   3 % au plus, 0.3 % en moyenne. Mêmes solutions en k-ω et SST. Prix : SST demande 331 itérations au
   lieu de 270 sur ce profil à 128 mailles (296 contre 292 à 96).
+- **k-ε près des parois** (C69, 28 décembre 2026) : la diffusion visqueuse de k et le terme D = 2ν|∇√k|² sont résolus ensemble,
+  2√k ∇·(ν∇√k), exact là où k ∝ y² ; à part, leurs erreurs ne se compensaient pas et k restait faux de 24 à 43 % dans la première
+  maille, quel que soit le maillage. Terme E (dérivée seconde de la vitesse) : pente entre centres voisins, au lieu du gradient du
+  gradient, dans les quadrangles, les hexaèdres et entre les bases des prismes. Tuyau, 48 mailles : débit à −1.5 % de la solution
+  exacte du modèle au lieu de −2.4 %, 688 itérations au lieu de 592. Ancien calcul : `[physics.model_options] compact_terms = false`.
 - **k-ε stationnaire part de quelques itérations de SST** (C58 ; 100 avec le couplé, 400 avec SIMPLEC, comptées
   à part), puis ε = 0.09 k ω. Launder-Sharma a plusieurs solutions stationnaires et un champ de
   départ uniforme mène à l'une ou l'autre, ou à aucune. NACA 0012 de l'exemple, 128 mailles :
-  converge avec le couplé (482 itérations), avec SIMPLEC (734) et en maillage en C (430) ; avant, seulement avec le
-  premier. Plaque plane : 370 itérations au lieu de 671, même C_d. Sans effet en instationnaire ni en
+  converge avec le couplé (371 itérations), avec SIMPLEC (563) et en maillage en C (387 avec les réglages de l'exemple ; 1 163 si
+  l'on exige des résidus de 1e-6 : k dérive longtemps dans le sillage, avant C69 aussi, efforts stables dès 300). Le résultat dépend quand même du départ (§ 8, point 5). Sans effet en instationnaire ni en
   reprise.
 - **Thermique / Boussinesq** : la force est évaluée **aux faces** dans le flux de Rhie-Chow et
   la condition de pression pariétale vaut ∂p/∂n = f·n (`fixedFluxPressure`) : une cavité
@@ -837,8 +842,8 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Sphère Re = 20 (4 096 cellules, 1 s) | C_d | 2.715 | 2.735 (corrélation de Clift et al. 1978) |
 | Sphère Re = 100 (1 024 / 4 096 / 16 384 / 36 864 cellules) | C_d | 1.0877 / 1.0882 / 1.0883 / 1.0883 (avant C55 : 1.0913 / 1.0889 / 1.0884 / 1.0884) | 1.085 (Fornberg 1988) |
 | Tuyau chauffé à flux uniforme, laminaire | Nu établi (N_r = 12 / 24 / 48) | 4.375 / 4.367 / 4.365 (avant C55 : 4.386 / 4.370 / 4.366) | 48/11 = 4.364 |
-| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +5.4 / +3.4 / −3.5 % ; mailles 4 fois plus fines : +2.3 / +5.2 / +3.2 / **−7.3 %** (avant C66 : SST +1.8 et k-ω −0.1 %, accord dû à une erreur de maillage ; k-ε n'est pas encore indépendant du maillage, § 8, point 5) | loi de Prandtl (±2-3 % sur les mesures) |
-| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / +2.7 / −0.2 / −2.4 % ; mailles 4 fois plus fines : +2.4 / +2.6 / −0.3 / −5.6 % | idem |
+| Tuyau lisse turbulent, Re_τ = 550 (Re_D ≈ 19 000), y1⁺ = 0.5 | λ, SA / SST / k-ω / k-ε | +2.5 / +5.4 / +3.4 / −5.0 % ; mailles 4 fois plus fines : +2.3 / +5.2 / +3.2 / **−7.3 %** (avant C66 : SST +1.8 et k-ω −0.1 %, accord dû à une erreur de maillage ; solution exacte du modèle k-ε : −7.5 %, § 8, point 5) | loi de Prandtl (±2-3 % sur les mesures) |
+| idem Re_τ = 2 000 (Re_D ≈ 83 000) | λ, SA / SST / k-ω / k-ε | +2.5 / +2.7 / −0.2 / −3.6 % ; mailles 4 fois plus fines : +2.4 / +2.6 / −0.3 / −5.5 % (solution exacte du modèle k-ε : −5.7 %) | idem |
 
 ### 2D, scalaires transportés et fluides non newtoniens
 
@@ -960,7 +965,8 @@ du modèle dans l'ordre du nom) :
 | SA (ν̃) | 2.0 / 1.9 | 2.0 / 1.9 | 2.0 / 1.9 | 2.0 / 0.9 |
 | k-ω (k, ω) | 1.9 / 2.0 / 2.3 | 2.0 / 1.9 / 2.2 | 2.0 / 1.9 / 2.3 | 2.1 / 1.0 / 1.0 |
 | SST (k, ω) | 1.9 / 1.9 / 2.3 | 2.0 / 1.9 / 2.2 | 1.9 / 1.9 / 2.3 | 2.1 / 0.9 / 1.0 |
-| k-ε (k, ε) | 1.9 / 1.9 / 2.1 | 2.0 / 1.8 / 2.0 | 2.0 / 1.8 / 2.0 | 2.2 / 0.6 / 1.2 |
+| k-ε (k, ε ; C69) | 1.9 / 1.9 / 2.1 | 2.0 / 1.8 / 2.0 | 2.0 / 1.7 / 2.1 | 2.2 / 0.7 / 1.2 |
+| k-ε, avec une paroi (C69) | 2.4 / 2.1 / 1.8 | 2.4 / 2.2 / 1.9 | 2.4 / 2.2 / 1.9 | 2.5 / 2.0 / 2.6 |
 
 - SA avec une paroi (rectangles) : vitesse 2.4, ν̃ 2.1.
 - Sur **triangles**, les variables turbulentes ne sont que d'ordre 1 : le taux de déformation, donc la
@@ -1012,7 +1018,7 @@ Remesuré le 23 décembre 2026 avec les schémas de C55 et, pour le cylindre, le
 | Modèle | U_b⁺ Re_τ = 395 | écart Dean | U_b⁺ Re_τ = 5200 | écart Dean |
 |--------|-----------:|-----------:|------------:|-----------:|
 | SA     | 17.63 | +2.5 % | 23.80 | −4.3 % |
-| k-ε LS | 18.68 | +8.6 % | 24.55 | −1.2 % |
+| k-ε LS | 18.71 | +8.8 % | 24.59 | −1.1 % |
 | k-ω 06 | 17.52 | +1.9 % | 24.34 | −2.1 % |
 | SST    | 17.38 | +1.0 % | 23.89 | −3.9 % |
 
@@ -1193,17 +1199,32 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
 5. **Modèles à deux équations** :
    - **k-ω / SST** : précis si y⁺ ≤ 1.5 (point 19) ; plaque plane SST à −1 % de Schultz-Grunow et −6 % de White.
      Sur un profil, ils donnent plus de traînée que SA : NACA 0012 à 4°, C_d = 0.01184 (SST) et 0.01272 (k-ω) contre 0.01145 ; pas
-     de mesure pour trancher.
-   - **k-ε : pas encore indépendant du maillage à y⁺ ≈ 0.5.** Tuyau à Re_τ = 550 : λ à −3.5, −6.5, −7.3 puis −7.5 % de la loi de
-     Prandtl quand on divise les mailles par 1, 2, 4 et 8 (même chose avant C66) : non corrigé.
-   - **k-ε (Launder-Sharma) : déconseillé pour un profil.** Ce modèle a deux solutions
-     stationnaires, turbulente et laminaire ; une turbulence éteinte (ν_t < ν partout) est signalée.
-     Autour d'un profil s'y ajoutent des solutions voisines, qui diffèrent par l'endroit où le modèle
-     devient turbulent. Le départ depuis SST en choisit une à 48, 64 et 96 mailles ; à 128, C_d = 0.01238, mais
-     0.01230 avec un départ plus court et 0.01211 avec SIMPLEC : **incertitude de 2 % sur C_d**. La valeur
-     dépend aussi du maillage : 0.0140, 0.0132, 0.0126 et 0.0124 à 48, 64, 96 et 128 mailles (avant C66 : 0.0157,
-     0.0142, – et 0.0126 ; k-ω : 0.0128, 0.0127 et 0.0126 à 96, 128 et 192).
-     À 192 mailles il ne converge pas (1 500 itérations, C_d vers 0.0119).
+     de mesure pour trancher. k-ω à 96, 128 et 192 mailles : 0.0128, 0.0127 et 0.0126.
+   - **k-ε (Launder-Sharma) : le code suit le modèle (C69), mais le modèle est faible.** Ses équations, résolues à part
+     (`tools/validation/ke_reference.py`), donnent en tuyau λ à −7.5 % de la loi de Prandtl à Re_τ = 550 et −5.7 % à 2 000, et en
+     canal un débit à +9.4 % de Dean à Re_τ = 395. Écart du débit calculé à cette solution, tuyau à 550 : −1.5, −0.45, −0.12 et
+     −0.03 % avec 48, 96, 192 et 384 mailles dans le rayon (y⁺ de la première maille : 0.25, 0.12, 0.06, 0.03) ; −4 % avec 24 mailles
+     et y⁺ = 1 : ce modèle demande un maillage plus fin que SST (point 19). **Un maillage grossier paraît plus juste (λ à −5.0 %
+     à 48 mailles) : l'erreur de maillage cache alors une partie de celle du modèle.** Sur maillage non étiré ou peu étiré ; si
+     chaque couche est plus de 1.4 fois plus épaisse que la précédente, l'erreur dépend aussi de la position des mailles.
+   - **k-ε : à ne pas utiliser pour un profil. Le modèle y a autant de solutions que de départs.** Sa turbulence peut s'éteindre
+     dans la couche limite, et la longueur éteinte dépend du champ de départ, pas de l'écoulement : propriété connue du modèle
+     (Rumsey, Pettersson Reif et Gatski, 2006, *Arbitrary Steady-State Solutions with the K-epsilon Model*, résumé lu).
+     Mesuré sur le NACA 0012 à 4°, tous calculs convergés (résidus 1e-6, efforts stables à 1e-4) :
+
+     | Turbulence éteinte au départ | C_d, 96 mailles | C_d, 128 mailles |
+     |---|---|---|
+     | départ habituel (SST) | 0.01181 | 0.01185 |
+     | jusqu'à x = 0.2 corde | 0.01041 | 0.01039 |
+     | jusqu'à x = 0.4 corde | 0.00844 | 0.00858 |
+
+     Le départ habituel donne toujours la même solution (96 mailles, 30 à 1 500 itérations de SST : mêmes chiffres), avec 1.6 à 2.5 %
+     d'écart entre le couplé et SIMPLEC (0.01162 et 0.01156). C_d à 48, 64, 96 et 128 mailles : 0.0123, 0.0122, 0.0118 et 0.0119
+     (avant C69 : 0.0140, 0.0132, 0.0126 et 0.0124).
+     Deux fois plus de mailles en hauteur (128 mailles autour) : 0.0117. À 192 mailles, C_d = 0.0116 en 2 678 itérations : la zone
+     turbulente de l'intrados recule d'une maille à la fois (x = 0.19 à 0.23), et la limite de 1 500 itérations arrivait avant la fin.
+     Turbulence éteinte jusqu'à x = 0.6 : pas de convergence en 1 500 itérations, à 96 comme à 128 mailles.
+     Seule la turbulence éteinte partout (ν_t < ν) est signalée.
 6. **Maillages** :
    - **Triangles et hybride** : cylindre, Re = 20, même domaine (40 × 20 diamètres, valeurs d'avant
      C55) : C_d 2.177 en triangles (20 506), 2.168 en hybride (21 389), 2.172 / 2.170 / 2.170 en
