@@ -12,11 +12,11 @@ diameter = 0.01                    # m
 length = 0.1
 chamber_diameter = 0.04
 chamber_length = 0.02
-n_side = 6                         # maillage léger : 18 192 mailles ; plus précis : § 3.17 de la doc
+n_side = 6                         # maillage léger : 23 136 mailles ; plus précis : § 3.17 de la doc
 n_radial = 10
 nz = 36
-n_chamber = 10
-nz_chamber = 16
+n_chamber = 16                     # chaque maille au plus 1.4 fois plus grande que la précédente (avertissement au-delà)
+nz_chamber = 20
 first_height = 5.3e-5              # paroi du trou
 first_dz = 4.2e-5                  # face percée et début du trou
 

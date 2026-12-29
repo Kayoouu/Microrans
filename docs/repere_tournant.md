@@ -86,8 +86,8 @@ chamber_length = 0.02
 n_side = 6                    # mailles : 4 n_side sur le tour
 n_radial = 10                 # couches autour du carré central du trou
 nz = 36                       # le long du trou
-n_chamber = 10                # couronnes de la chambre
-nz_chamber = 16
+n_chamber = 16                # couronnes de la chambre
+nz_chamber = 20
 first_height = 5.3e-5         # première maille à la paroi du trou
 first_dz = 4.2e-5             # première maille contre la face percée
 
@@ -427,8 +427,8 @@ Air, Re = 7 700, SST, trou de 10 d. **Aucune mesure sur cette géométrie** (tro
 **Les chaleurs, températures et Nu de ce paragraphe datent de C66, avec un Prandtl turbulent de 0.85 partout.** Avec le défaut actuel (Kays-Crawford, C67,
 [`chaleur_turbulente.md`](chaleur_turbulente.md)), la chaleur baisse de 5.6 à 5.7 % sur les cinq maillages refaits. Sans rotation, en axisymétrique
 (1 001 / 4 056 / 16 224 mailles) : 9.85 / 9.85 / 9.77, sortie à 406.27 / 406.27 / 406.22 K ; en 3D (18 192) : 9.79, 406.30 K ; pertes de charge inchangées.
-**L'exemple tel quel, en rotation (C67 et C70, 29 décembre) : chaleur 9.92, sortie à 409.80 K, Nu moyen 28.4 (côté −x : 36.3 ; côté +x : 16.0), perte de charge 231.2 m²/s², 321 itérations.**
-Avec les anciens réglages de l'exemple (`linearUpwind`, `relax_p = 0.7`, retirés par C70) : 10.02, 409.87 K, 28.7 (37.0 ; 16.0), 235.0. Les écarts
+**L'exemple tel quel, en rotation (C72, 29 décembre, 23 136 mailles) : chaleur 9.94, sortie à 409.81 K, Nu moyen 28.5 (côté −x : 36.4 ; côté +x : 16.0), perte de charge 229.7 m²/s², 322 itérations.**
+Avec le maillage d'avant C72 (18 192 mailles, lignes « l'exemple » des tableaux qui suivent) : 9.92, 409.80 K, 28.4 (36.3 ; 16.0), 231.2. Avec, en plus, les anciens réglages (`linearUpwind`, `relax_p = 0.7`, retirés par C70) : 10.02, 409.87 K, 28.7 (37.0 ; 16.0), 235.0. Les écarts
 entre maillages ne changent pas, les conclusions non plus. Aucune mesure ne dit lequel des deux réglages est le plus juste ici ; `Pr_t = 0.85` redonne les tableaux.
 
 **Sans rotation ni flottabilité**, 3D contre axisymétrique :
@@ -446,12 +446,25 @@ entre maillages ne changent pas, les conclusions non plus. Aucune mesure ne dit 
 soit 7 % de moins, et le maillage le plus fin 10.18, encore en hausse). **La perte de charge, elle, est moins bonne qu'avant sur maillage
 léger** : 6 % au-dessus de la limite (≈ 130), 4 % sur le maillage 1.5 fois plus fin (avant C66 : 130.1 et 129.4). L'écart
 s'efface en raffinant, avec l'ancienne version comme avec la nouvelle : les deux tendent vers les mêmes valeurs.
-Avec les réglages d'aujourd'hui (C70), l'exemple sans rotation donne 136.6 (5 %).
+Avec les réglages d'aujourd'hui, ce maillage de 18 192 mailles donne 135.8 sans rotation (4.5 %).
 
-**D'où vient l'écart** (axisymétrique, coupe du maillage de l'exemple, 836 mailles : 137.5) : de la chambre, près de l'arête. Deux fois plus de mailles
-dans la chambre selon l'axe : 135.5 ; selon le rayon : 135.1 ; dans le trou, selon l'axe ou le rayon : 137.8, aucun gain. À nombre de mailles 3D presque égal
-(18 504), `n_radial = 9`, `n_chamber = 16`, `nz = 28`, `nz_chamber = 18` donne 133.5 au lieu de 136.0 (schéma par défaut), soit 2 à 3 % au-dessus de la limite.
-**Mesuré en axisymétrique seulement, pas vérifié en 3D : l'exemple n'a pas été changé.**
+**D'où vient l'écart (C72)** : de mailles qui grandissent trop vite d'une à la suivante, dans la chambre, près de l'arête. Mesuré en axisymétrique, une
+direction à la fois, les autres fines, rapport entre deux mailles voisines : chambre selon le rayon, 1.70 (l'ancien exemple) : perte de charge +1.6 % ; chambre
+selon l'axe, 1.70 : +2.3 % ; trou selon le rayon, 1.76 : **−4.4 %, et chaleur −5 %** ; trou selon l'axe : effet faible. Les deux erreurs sont de signes contraires.
+En laminaire : 0.5 à 2.2 %. Le programme avertit au-delà de 1.4 (`MAX_HOLE_RATIO`) et donne le nombre de mailles qui ramène à 1.3.
+
+L'exemple a donc 16 couronnes et 20 couches dans la chambre au lieu de 10 et 16 (rapports 1.33 et 1.28 au lieu de 1.70 et 1.39). En 3D, réglages par défaut :
+
+| maillage (`n_side`, `n_radial`, `nz`, `n_chamber`, `nz_chamber`) | mailles | perte de charge sans rotation | en rotation | chaleur sans rotation | en rotation |
+|---|---:|---:|---:|---:|---:|
+| avant C72 (6, 10, 36, 10, 16) | 18 192 | 135.8 | 231.2 | 9.69 | 9.92 |
+| **l'exemple (6, 10, 36, 16, 20)** | 23 136 | 134.0 | 229.7 | 9.69 | 9.94 |
+| avant C72, 1.5 fois plus fin | 57 216 | 133.8 | 231.4 | 9.78 | 10.16 |
+| l'exemple, 1.5 fois plus fin | 71 424 | – | 231.2 | – | 10.15 |
+
+**Sans rotation, l'exemple gagne** : 134.0 au lieu de 135.8, pour une limite d'environ 130 ; autant que l'ancien maillage raffiné 1.5 fois. **En rotation, il ne gagne rien** : 229.7, soit −0.6 % par rapport aux maillages fins (231.2 et 231.4), alors
+que l'ancien tombait dessus. Cet accord venait d'erreurs qui se compensaient : affiner la chambre seule l'abaisse de 1.5, affiner tout le ramène à 231.2. Chaleur :
+2.1 % sous le maillage fin au lieu de 2.4 %. Le nouveau maillage est retenu pour son erreur la plus grande des deux cas (3 % au lieu de 4.5 %), pour 27 % de mailles en plus.
 
 **L'exemple tel quel, en rotation** (2Ωd/U = 0.31), en raffinant toutes les mailles :
 
@@ -575,7 +588,7 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
    moteur de recherche ou mémoire). La forme de D⁴ utilisée dans Spalart-Allmaras, (½(S² + W²))², n'a pas pu être vérifiée. La DNS de
    Brethouwer et le rapport de la NASA ont été lus (27 décembre).
 3. **Trou rond court, turbulent, entrée à arête vive** : aucune mesure trouvée (§ 3.17). Erreur de maillage de l'exemple : perte de charge
-   +6 % et chaleur +1 % sans rotation ; en rotation, la chaleur monte de 2 % quand on double la finesse. Raffiner d'un facteur 1.5 avant de se servir d'un chiffre.
+   +3 % sans rotation (C72) ; en rotation, la chaleur monte de 2 % quand on raffine de 1.5. Raffiner d'un facteur 1.5 avant de se servir d'un chiffre.
    En rotation, même en laminaire, la zone d'entrée n'a pas de référence (§ 3.16).
 4. **Rotation très forte** : en turbulent, rien n'a été essayé au-delà de 2Ωh/U = 0.9 (§ 3.6). SIMPLEC (3D) converge dans un conduit carré
    laminaire (Re = 100, 16 × 16 mailles, 29 décembre) à Ω D / U = 20 (309 itérations) et 35 (575) ; il ralentit quand Ω augmente (cavité 2D à Ω L / U = 100 : pas
@@ -593,20 +606,21 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
    départ) et baisse seul `relax_U` et `relax_turb`. Tous les réglages par défaut (`upwind` pour k et ω compris), 145 536 mailles : résidu
    bloqué à 5e-3, une baisse à l'itération 201 (0.9 → 0.82 et 0.5 → 0.33), **convergé en 797 itérations** (`tol` = 1e-5). Avec l'ordre 2 pour k et ω :
    une baisse au même endroit, 5e-6 à 700 itérations, où j'ai arrêté le calcul (efforts encore en variation de plus de 1e-4). 57 216 mailles :
-   444 itérations, sans baisse ; l'exemple : 321, sans baisse. **C'est plus lent qu'un bon réglage à la main** : `relax_U = 0.8` dès le départ
+   444 itérations, sans baisse ; l'exemple : 321, sans baisse (322 depuis C72). **C'est plus lent qu'un bon réglage à la main** : `relax_U = 0.8` dès le départ
    descendait à 5e-6 en 425 itérations. Mécanisme pas complètement expliqué : repris de l'oscillation, le calcul en sort aussi avec
    `relax_p = 1` seul (2e-4 en 70 itérations), mais parti de zéro avec `relax_p = 1`, il stagne quand même à 3.5e-3 entre 150 et 230
    itérations.
 
 ## 5. Temps et mémoire
 
-L'exemple `trou_radial_tournant_3d` tel quel, puis avec des mailles f fois plus fines dans les trois directions. f = 1, 1.5 et 2 : calculs menés au bout le
+L'exemple `trou_radial_tournant_3d` tel quel, puis, avec la répartition d'avant C72, des mailles f fois plus fines dans les trois directions. f = 1, 1.5 et 2 : calculs menés au bout le
 29 décembre 2026 (code C71, tous les réglages par défaut), l'un après l'autre, rien d'autre ne tournant, sur une machine virtuelle (4 cœurs Xeon à
 2.1 GHz, 15 Go) ; f = 3 : 20 itérations, le 26. D'un jour à l'autre, la même machine varie jusqu'à 1.7 fois.
 
 | f | mailles | s par itération | itérations | durée totale | mémoire (pic) | fichiers écrits |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 (l'exemple) | 18 192 | 0.79 (0.59 le 28 décembre) | 321 | **4 min 19** (3 min 13 le 28) | 0.31 Go | 6 Mo |
+| 1 (l'exemple, C72) | 23 136 | 0.87 (un autre calcul à côté) | 322 | **4 min 46** | 0.32 Go | 8 Mo |
+| l'exemple avant C72 | 18 192 | 0.79 (0.59 le 28 décembre) | 321 | 4 min 19 (3 min 13 le 28) | 0.31 Go | 6 Mo |
 | 1.5 | 57 216 | 2.6 (2.2 le 28) | 444 | **19 min 29** | 0.60 Go | 17 Mo |
 | 2 | 145 536 | 6.3 (4.1 à 6.3 avant) | 822 | **1 h 27** | 1.29 Go | 42 Mo |
 | 3 | 491 184 | 22.7 | non essayé | – | 2.9 Go | 139 Mo |
@@ -615,7 +629,7 @@ L'exemple `trou_radial_tournant_3d` tel quel, puis avec des mailles f fois plus 
 itérations, donne 47 et 54 s avant, 55 et 56 s après, un écart plus petit que celui entre deux mesures de la même version. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
 
 - **La mémoire n'est pas la limite, le temps l'est** : 3 Go suffisent pour 500 000 mailles, mais une itération y prend 23 s.
-- **Sur votre PC** : pas mesuré. Lancer l'exemple tel quel et diviser sa durée par 4 min 19 (259 s) donne le rapport de vitesse ; l'appliquer aux
+- **Sur votre PC** : pas mesuré. Lancer l'exemple tel quel et diviser sa durée par 4 min 46 (286 s) donne le rapport de vitesse ; l'appliquer aux
   autres lignes.
 - **Un calcul n'occupe qu'un cœur.** Un processeur à plus de cœurs ne l'accélère pas ; il permet de lancer plusieurs cas à la fois
   (trois calculs f = 2 ensemble sur ces 4 cœurs : 5 à 6 s par itération chacun, pas plus lent que seul).

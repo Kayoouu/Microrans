@@ -954,7 +954,8 @@ def test_rotation_form(win):
     win._store_forms()
     assert win.cfg["rotation"] == HOLE["rotation"] and win.cfg["energy"]["cp"] == 1005.0
     assert win.cfg["energy"]["gravity"] == [0.0, 0.0, 0.0]
-    assert check_case(copy.deepcopy(win.cfg)) == []
+    w = check_case(copy.deepcopy(win.cfg))                             # maillage de test, volontairement grossier : signalé
+    assert len(w) == 1 and "plus grande que la précédente" in w[0]
     win.rot_unit.setCurrentIndex(win.rot_unit.findData("omega"))      # même rotation, autre unité
     assert "rpm" not in win.cfg["rotation"]
     assert np.allclose(win.cfg["rotation"]["omega"], [0.0, 100 * np.pi, 0.0], rtol=1e-9)
@@ -972,7 +973,7 @@ def test_rotation_form(win):
     win.rot_on.setChecked(False)
     assert "rotation" not in win.cfg and "cp" not in win.cfg["energy"]
     assert "frame" not in win.cfg["boundary"]["chamber"] and win.bc_table.isColumnHidden(BC_FRAME)
-    assert check_case(copy.deepcopy(win.cfg)) == []
+    assert len(check_case(copy.deepcopy(win.cfg))) == 1                # toujours le seul maillage
     # cas 2D : cocher la case suffit, axe z, pesanteur remise à zéro puis rendue
     win.load_cfg({"mesh": {"type": "rectangle", "x0": 0, "x1": 1, "y0": 0, "y1": 1, "nx": 4, "ny": 4},
                   "physics": {"nu": 0.01}, "energy": {"beta": 0.1},

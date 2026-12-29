@@ -72,3 +72,23 @@ def hole_cells(m: dict) -> int:
     side, nr, nz, nc, nzc = (int(m.get(k, d)) for k, d in (("n_side", 8), ("n_radial", 12), ("nz", 40),
                                                            ("n_chamber", 12), ("nz_chamber", 16)))
     return side * (side + 4 * nr) * (nz + nzc) + 4 * side * nc * nzc
+
+
+def hole_ratios(m: dict, target: float = 1.3) -> dict:
+    """Rapport de taille entre deux mailles voisines de [mesh] type = "hole" (table du cas) : {clé : (rapport, nombre de
+    mailles pour lequel il tombe à target)}. Mêmes longueurs et mêmes défauts que hole_mesh."""
+    R = 0.5 * float(m.get("diameter", 1.0))
+    first = float(m.get("first_height") or 2.0 * R / 50.0)
+    dz = float(m.get("first_dz") or first)
+    size = {"n_radial": (12, first, R * (1.0 - float(m.get("core", 0.6)))),
+            "n_chamber": (12, first, 0.5 * float(m.get("chamber_diameter") or 8.0 * R) - R),
+            "nz": (40, dz, float(m.get("length", 10.0))),
+            "nz_chamber": (16, dz, float(m.get("chamber_length") or 4.0 * R))}
+    out = {}
+    for key, (n, h, total) in size.items():
+        if not (0.0 < h and 0.0 < total):
+            raise ValueError(f"{key} : longueur ou première maille négative ou nulle")       # refusé ailleurs, avec le détail
+        r = geometric_layers(int(m.get(key, n)), h, total)
+        q = (r[2] - r[1]) / (r[1] - r[0]) if len(r) > 2 else 1.0
+        out[key] = (float(q), int(np.ceil(np.log1p((target - 1.0) * total / h) / np.log(target))))
+    return out

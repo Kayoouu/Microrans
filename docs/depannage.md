@@ -14,7 +14,7 @@ Termes : [`glossaire.md`](glossaire.md) ; toutes les clés du fichier de cas :
 - Dans l'interface :
   - fenêtre « Réglages à corriger » : le calcul n'est pas lancé ;
   - fenêtre « À vérifier avant de lancer » : on peut lancer quand même ;
-  - fin du calcul : résumé de la page « 7. Résultats ».
+  - fin du calcul : résumé de la page « Résultats › Champs et efforts » ; la page « Diagnostic » explique chaque avertissement.
 - Les noms de réglages des messages (`[solver] max_iter`…) sont ceux du fichier de cas,
   visibles dans l'onglet « Fichier de cas (TOML) ».
 
@@ -109,9 +109,9 @@ La 2e commande reprend `res/checkpoint.npz` avec les réglages du fichier
 (`kappa`, le défaut) et fait `max_iter` itérations **de plus**.
 
 **Procédure dans l'interface** :
-1. Page « 5. Numérique » : « Convection U » = upwind, « Itérations max » = 400.
-2. Page « 6. Calcul » : « Lancer le calcul ».
-3. Revenir en kappa (page 5).
+1. Page « Étude › Schémas et arrêt » : « Convection U » = upwind, « Itérations max » = 400.
+2. Page « Calcul » : « Lancer le calcul ».
+3. Revenir en kappa (page « Schémas et arrêt »).
 4. Page 6 : « Continuer le calcul précédent ».
 
 **Qualité du maillage.** Chaque calcul affiche en tête :
@@ -121,7 +121,7 @@ Maillage : non-orthogonalité max 63.2° (moy. 8.2°), asymétrie max 19.25
   ATTENTION : asymétrie max 19.25 > 4 (seuil usuel : précision et convergence dégradées)
 ```
 
-La même alerte apparaît dans la page « 2. Maillage » de l'interface et dans
+La même alerte apparaît dans la page « Maillage » de l'interface et dans
 `microrans mesh`. Les seuils (70° et 4) sont ceux d'OpenFOAM. Ce sont des seuils d'alerte
 usuels, pas une limite au-delà de laquelle le calcul échoue à coup sûr. Pour améliorer le
 maillage :
@@ -279,8 +279,8 @@ Où lire y⁺ :
 - colonne `y⁺ max` du tableau des efforts ;
 - colonne `yplus` de `wall_<paroi>.csv`.
 
-Dans les exemples fournis, y⁺ max vaut au plus 1.8 en traitement résolu (4.9 sur la plaque et 3.7 dans le
-trou pour `trou_radial_tournant_3d`, maillage léger : 31 % du frottement de la plaque vient de mailles à y⁺ > 2.5, erreur estimée
+Dans les exemples fournis, y⁺ max vaut au plus 1.8 en traitement résolu (4.9 sur la plaque et 3.8 dans le
+trou pour `trou_radial_tournant_3d`, maillage léger : 29 % du frottement de la plaque vient de mailles à y⁺ > 2.5, erreur estimée
 sous 3 %, pas d'avertissement), et 143 avec lois de paroi.
 
 ### « Turbulence éteinte »

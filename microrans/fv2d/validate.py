@@ -226,7 +226,8 @@ SCHEMA = Table({
         "sutherland_S": K("Sutherland : constante S (défaut 110.4 K)"),
     }, "écoulement amont (compressible)", COMP),
     "initial": Table({
-        "U": K("vitesse initiale [ux, uy] (3D : [ux, uy, uz] ; valeurs ou formules en x, y, z)"),
+        "U": K("vitesse initiale [ux, uy] (3D : [ux, uy, uz] ; valeurs ou formules en x, y, z ; sans elle : vitesse du champ "
+               "lointain en stationnaire, 0 sinon)"),
         "perturbation": K("amplitude d'un tourbillon initial (déclenche le lâcher)", INC),
         "perturbation_center": K("centre du tourbillon initial (défaut [1.5, 0] ; 3D : [x, y] "
                                  "= tube selon z, ou [x, y, z])", INC),
@@ -1105,6 +1106,7 @@ BIG_MESH = 500_000
 
 
 MAX_LAYER_RATIO = 1.25
+MAX_HOLE_RATIO = 1.4
 
 
 def _check_rotation(cfg: dict, dim, errors: list):
@@ -1158,6 +1160,26 @@ def _layers_warning(cfg: dict, mesh_type: str) -> str | None:
             "rapport 1.28 : C_d 10 % trop faible en maillage en C). Conseil : n_radial = "
             f"{need} (rapport 1.2)" + (" ou farfield_radius plus petit (15 à 20 fois la taille du "
                                       "corps suffisent)." if r > 20 else "."))
+
+
+def _hole_warning(cfg: dict, mesh_type: str) -> str | None:
+    """C72 : trou et chambre dont les mailles grandissent trop vite."""
+    if mesh_type != HOLE or not isinstance(cfg.get("mesh"), dict):
+        return None
+    from ..mesh3d.hole import hole_ratios
+    try:
+        bad = {k: v for k, v in hole_ratios(cfg["mesh"]).items() if v[0] > MAX_HOLE_RATIO}
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError, IndexError):
+        return None
+    if not bad:
+        return None
+    where = {"n_radial": "couches autour du carré central du trou", "n_chamber": "couronnes de la chambre",
+             "nz": "mailles selon z dans le trou", "nz_chamber": "mailles selon z dans la chambre"}
+    return ("[mesh] type = \"hole\" : chaque maille est beaucoup plus grande que la précédente : "
+            + " ; ".join(f"{k} = {cfg['mesh'].get(k, 'défaut')} ({where[k]}), {q:.2f} fois ; conseil : {n}"
+                         for k, (q, n) in bad.items())
+            + ". Mesuré sur le trou de l'exemple, sans rotation : à 1.4, perte de charge et chaleur fausses de 1 % environ ; "
+              "à 1.7, jusqu'à 5 % (laminaire : 2 %).")
 
 
 def _size_warning(m: dict, mesh_type: str, base_dir=".") -> str | None:
@@ -1366,7 +1388,7 @@ def check_case(cfg: dict, mesh_only: bool = False, values: bool = True,
             cfg.get("mesh"), dict) else None
         if big:
             c.warnings.append(big)
-        layers = _layers_warning(cfg, mesh_type)
+        layers = _layers_warning(cfg, mesh_type) or _hole_warning(cfg, mesh_type)
         if layers:
             c.warnings.append(layers)
         if not c.errors:

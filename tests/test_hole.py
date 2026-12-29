@@ -10,7 +10,7 @@ from microrans.fv2d.fmg import coarsen_config
 from microrans.fv2d.solver import Settings, Solver2D
 from microrans.fv2d.validate import case_dim, check_case
 from microrans.mesh2d.builder import build_mesh, load_config
-from microrans.mesh3d.hole import hole_cells, hole_mesh
+from microrans.mesh3d.hole import hole_cells, hole_mesh, hole_ratios
 
 CASE = {"mesh": {"type": "hole", "diameter": 0.01, "length": 0.05, "n_side": 4, "n_radial": 4, "nz": 10,
                  "n_chamber": 5, "nz_chamber": 6},
@@ -53,7 +53,8 @@ def test_geometry():
 
 
 def test_case_file_and_checks():
-    assert check_case(copy.deepcopy(CASE)) == [] and case_dim(CASE) == 3
+    w = check_case(copy.deepcopy(CASE))
+    assert len(w) == 1 and "beaucoup plus grande" in w[0] and case_dim(CASE) == 3      # maillage grossier exprès
     m = build_mesh(CASE)
     assert m.dim == 3 and m.n_cells == hole_cells(CASE["mesh"]) == 4 * (4 + 16) * 16 + 16 * 5 * 6
     assert hole_cells({}) == hole_mesh().n_cells
@@ -156,3 +157,27 @@ def test_example_outputs(tmp_path):
     text = summary_text(s)
     assert "314.2 rad/s (3000 tr/min) autour de l'axe de direction (0, 1, 0) passant par (0, 0, -0.25)" in text
     assert "rotation =" not in text and "outlet" in text.split("Entrées et sorties")[1]
+
+
+def test_uneven_cells_are_reported():
+    """C72 : l'exemple avait des couronnes 1.7 fois plus larges de l'une à l'autre dans la chambre, sans message."""
+    m = {"type": "hole", "diameter": 0.01, "length": 0.05, "chamber_diameter": 0.03, "n_side": 4, "n_radial": 6, "nz": 9,
+         "n_chamber": 7, "nz_chamber": 5, "first_height": 1e-4, "first_dz": 3e-4}
+    p = build_mesh({"mesh": m}).points
+    x = np.unique(p[(np.abs(p[:, 1]) < 1e-12) & (p[:, 0] > 0.005 - 1e-9) & (p[:, 2] == 0.0), 0].round(12))
+    z = np.unique(p[:, 2].round(12))
+    built = {"n_chamber": np.diff(x), "nz": np.diff(z[z >= 0]), "nz_chamber": np.diff(z[z <= 0])[::-1]}
+    got = hole_ratios(m)
+    for k, d in built.items():
+        assert got[k][0] == pytest.approx(d[1] / d[0], rel=1e-6), k
+    for k, (q, n) in got.items():                               # nombre conseillé : rapport ramené à 1.3
+        assert hole_ratios({**m, k: n})[k][0] <= 1.3 + 1e-9 < hole_ratios({**m, k: n - 1})[k][0], k
+
+    def notes(**mesh):
+        cfg = load_config(examples_dir() / "trou_radial_tournant_3d.toml")
+        return [w for w in check_case({**cfg, "mesh": {**cfg["mesh"], **mesh}}) if "beaucoup plus grande" in w]
+    assert not notes()
+    w = notes(n_chamber=10)
+    assert len(w) == 1 and "n_chamber = 10" in w[0] and "1.70 fois ; conseil : 17" in w[0] and "nz_chamber" not in w[0]
+    assert "nz = 12" in notes(nz=12)[0]
+    assert not [w for w in check_case({**CASE, "mesh": {"type": "hole"}}) if "beaucoup plus grande" in w]      # défauts
