@@ -3,6 +3,19 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-29 — C70 : convergence sans réglage caché (agent `robustesse`, relu et intégré)
+
+- Trou tournant à 145 536 mailles : résidu bloqué à 5e-3 avec les défauts, il fallait savoir donner `relax_U = 0.8`. `_watch_cycle`
+  (`fv2d/solver.py`) : sur 50 itérations, résidu qui baisse de moins de 20 % et vitesse revenue près du départ (déplacement < 0.3 × chemin
+  parcouru) → (1 − α)/α doublé pour `relax_U` et `relax_turb` **automatiques** seulement, trois fois au plus. Reprise : valeurs gardées.
+- Preuve : 797 it, 55 min, tous défauts (historique relu : la baisse est à l'it 201, puis descente régulière). Avec l'ordre 2 pour k et ω : 5e-6
+  à 700 it, arrêté là, **pas déclaré convergé**. Moins bon : ≈ 425 it avec `relax_U = 0.8` donné dès le départ.
+- Contrôle ajouté à la relecture : cylindre laminaire Re 100 stationnaire, identique (167 it SIMPLEC, 46 couplé, mêmes efforts, 0 baisse) ;
+  Re 1 000 à 7° (pas de solution stationnaire stable trouvée) : « NON convergé » avant et après, efforts de la dernière itération sans valeur dans les deux cas.
+- Exemple du trou au schéma par défaut (`kappa`, `relax_p = 1`) : 321 it, perte 235.0 → 231.2, chaleur 10.02 → 9.92, Nu 28.7 → 28.4.
+- Rejeté : `convection_turb` d'ordre 2 par défaut (k-ε diverge sur le NACA en O et en C, SST en C ne converge pas en 3 000 it).
+- Pas prouvé : mécanisme de l'oscillation ; seuils choisis sur peu de cas ; l'ancien code aurait peut-être fini par converger (jamais mené au bout).
+
 ## 2026-12-29 — C67 : Prandtl turbulent variable (agent `prandtl`, relu et intégré après C69)
 
 - Pr_t = 0.85 partout → formule de Kays et Crawford (`fv2d/turbulent_prandtl.py`), sauf k-ε. `"kays"` pour les métaux liquides. Détail et
@@ -11,7 +24,7 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
   qu'avec le ν_t exact des DNS il est à −1.6 % (0.85 : +5.1 %), et que le trou de l'utilisateur est un tuyau. À Pr ≈ 1 une partie du gain vient
   de l'excès de frottement de SST. Encadrer : refaire avec `Pr_t = 0.85` (5 à 8 % d'écart). À revoir après C68.
 - Trou tournant : chaleur −5.6 %, Nu 30.4 → 28.7, mêmes 322 it. NASA, paroi bien refroidie : +12 à +20 → +4 à +11 % ; opposée toujours fausse.
-- Révision : reste « C69 » (intégré après) ; seule l'ambiguïté du commit 62444fa, quelques heures. Les exécutables suivants porteront C71.
+- Révision : reste « C69 » (intégré après) ; seule l'ambiguïté du commit 62444fa, quelques heures. C70 porte la révision C70.
 - Pas montré : indépendance au maillage de la conduite carrée (64 mailles, non convergé).
 
 ## 2026-12-29 — C69 : k-ε près des parois (agent `keps`, relu et intégré)

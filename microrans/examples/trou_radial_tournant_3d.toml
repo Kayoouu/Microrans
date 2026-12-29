@@ -67,9 +67,7 @@ intensity = 0.02
 viscosity_ratio = 5.0
 
 [solver]
-convection_U = "linearUpwind"      # le schéma par défaut (kappa) ne converge pas sur ce maillage (il converge 1.5 fois plus fin)
 convection_turb = "linearUpwindLimited"   # k et ω : ordre 2 ; avec "upwind" (défaut), chaleur + 4.7 % sur ce maillage
-relax_p = 0.7                      # 1 par défaut : peut empêcher la convergence quand on raffine
 max_iter = 1500
 tol = 1e-5
 

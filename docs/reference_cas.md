@@ -481,10 +481,10 @@ Contenu libre, sous la forme `nom = valeur`.
 | `pseudo_cfl` | CFL de pseudo-temps (stationnaire pseudo-transitoire) | auto |  | incompressible seulement |
 | `pseudo_dt` | pas de pseudo-temps (stationnaire pseudo-transitoire) | auto |  | incompressible seulement |
 | `relax_T` | sous-relaxation de la température (défaut : 0.9 avec flottabilité, sinon 1 : la température n'agit pas sur l'écoulement) | auto |  | incompressible seulement |
-| `relax_U` | sous-relaxation de la vitesse (défaut auto) | auto |  | incompressible seulement |
+| `relax_U` | sous-relaxation de la vitesse (défaut auto ; baissée pendant un calcul stationnaire qui tourne en rond ; une valeur donnée ici n'est jamais changée) | auto |  | incompressible seulement |
 | `relax_p` | sous-relaxation de la pression (défaut 1) | 1 |  | incompressible seulement |
 | `relax_scalar` | sous-relaxation des scalaires (défaut 1) | 1 |  | incompressible seulement |
-| `relax_turb` | sous-relaxation de la turbulence (défaut 0.8 ; 0.5 avec [rotation]) | auto |  | incompressible seulement |
+| `relax_turb` | sous-relaxation de la turbulence (défaut 0.8 ; 0.5 avec [rotation] ; baissée comme relax_U) | auto |  | incompressible seulement |
 | `relax_turb_cfl` | stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 avec [rotation] : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C) | auto |  | incompressible seulement |
 | `rhie_chow` | facteur de la dissipation de Rhie-Chow (couplage pression-vitesse), > 0 et ≤ 1 ; auto (défaut) : 0.25 dans les quadrangles et hexaèdres, 1 ailleurs | `auto` |  | incompressible seulement |
 | `shock_fix` | true (défaut) : flux HLL près des chocs forts (pression plus que triplée entre une maille et ses voisines), contre l'instabilité des chocs alignés avec le maillage ; false : sans |  | true | compressible seulement |

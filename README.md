@@ -1407,7 +1407,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    pousse l'air (4 à 24 % avant C67 ; 4 à 11 % depuis, sur le seul cas refait), **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 60 % trop faible avec le réglage par défaut,
    jusqu'à 96 % trop fort sans la correction de rotation ; la mesure y est presque toujours entre les deux). Ne pas dimensionner
    une pièce sur un seul calcul. Frottement turbulent : SST (corrigé) est à 1 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
-   modèles ignorent la rotation (avertissement) ; SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. Trou rond court avec son entrée
+   modèles ignorent la rotation (avertissement). Trou rond court avec son entrée
    (`trou_radial_tournant_3d`) : vérifié en laminaire, aucune mesure trouvée en turbulent ; temps et mémoire : § 5 du même document ;
    `docs/repere_tournant.md` § 3.18 et 4.
 19. **Première maille : y⁺ ≤ 1.5 à son centre, jamais entre 2 et 30.** Tuyau établi, Re_τ = 265, Pr = 0.7, écart à la limite des

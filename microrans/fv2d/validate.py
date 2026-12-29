@@ -355,9 +355,10 @@ _SOLVER_CASE = {
 _SOLVER_DOC = {
     # incompressible (fv2d/solver.py, Settings)
     "algorithm": "stationnaire : auto (défaut : couplé en 2D, SIMPLEC en 3D, avec flottabilité ou transition, sur carte graphique, au-delà de 100 000 mailles ou si le couplé diverge) | coupled | SIMPLEC | SIMPLE",
-    "relax_U": "sous-relaxation de la vitesse (défaut auto)",
+    "relax_U": "sous-relaxation de la vitesse (défaut auto ; baissée pendant un calcul stationnaire qui tourne en rond ; une valeur "
+               "donnée ici n'est jamais changée)",
     "relax_p": "sous-relaxation de la pression (défaut 1)",
-    "relax_turb": "sous-relaxation de la turbulence (défaut 0.8 ; 0.5 avec [rotation])",
+    "relax_turb": "sous-relaxation de la turbulence (défaut 0.8 ; 0.5 avec [rotation] ; baissée comme relax_U)",
     "relax_turb_cfl": "stationnaire : borne locale de la sous-relaxation de la turbulence, nombre de Courant du pseudo-temps qu'elle représente (défaut 20 ; 0 avec [rotation] : sous-relaxation uniforme, qui bloque la turbulence dans les mailles très minces : maillage en C)",
     "relax_T": "sous-relaxation de la température (défaut : 0.9 avec flottabilité, sinon 1 : "
                "la température n'agit pas sur l'écoulement)",

@@ -14,13 +14,16 @@
 - **T3 fait (C65, 26 décembre)** : flottabilité centrifuge, échauffement par compression (`[energy] cp`). Laminaire validé
   (conduite chauffée tournante : ≤ 0.3 % d'un code spectral). **C65** : repère tournant faux sur triangles (vitesse 5 à 50 %).
 - **T4 fait (U23, 26 décembre)** : `[mesh] type = "hole"` (trou + chambre, hexaèdres), exemple `trou_radial_tournant_3d`
-  (18 192 mailles, 322 it depuis C66), formulaires de l'interface (trou, repère tournant, cp, gravité), table « Entrées et
+  (18 192 mailles, 321 it depuis C70), formulaires de l'interface (trou, repère tournant, cp, gravité), table « Entrées et
   sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
   **Turbulent pas validé** (docs § 3.17).
-  Réglages à garder en 3D turbulent : `convection_U = "linearUpwind"`, `relax_p = 0.7`.
+  Depuis C70, plus aucun réglage de convergence à donner en 3D turbulent ; `relax_p = 0.7` est à retirer des fichiers.
 - **T5 fait (26 décembre ; depuis C66 : exemple 193 s, ×2 avec `relax_U = 0.8` ≈ 425 it, docs § 5)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
   ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. L'oscillation de la
   bulle d'entrée, en rotation, a disparu avec C66 (docs § 4 point 9).
+- **C70 fait (29 décembre)** : un calcul stationnaire qui tourne en rond baisse seul `relax_U` et `relax_turb` automatiques (`_watch_cycle`,
+  trois fois au plus, message). Trou à 145 536 mailles, tous réglages par défaut : convergé en 797 it (bloqué à 5e-3 avant) ; canal SST à
+  2Ωh/U 0.9 : 698 it. Exemple du trou au schéma par défaut : chaleur 9.92e-3, Nu 28.4, perte de charge 231.2 (docs § 3.17, § 4 point 9).
 - **C67 fait (29 décembre)** : Prandtl turbulent de Kays-Crawford par défaut (sauf k-ε) : chaleur SST en tuyau et canal +10 → +3 % des DNS ;
   moins bon en conduite carrée (−6 à −7 %) et en canal tournant. Trou tournant : chaleur −5.6 %, Nu 28.7. `docs/chaleur_turbulente.md`.
 - **C69 fait (29 décembre)** : k-ε à −0.1 % de la solution exacte de ses équations sur maillage fin (tuyau, 192 mailles) ; le modèle lui-même est à

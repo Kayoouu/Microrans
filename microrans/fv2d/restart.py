@@ -47,6 +47,9 @@ def save_checkpoint(solver, path, history=None) -> Path:
             "time_scheme": solver.settings.time_scheme,
             "state": list(solver.state), "energy": solver.energy is not None,
             "history": history if history is not None else solver.history,
+            # sous-relaxations baissées par _watch_cycle
+            "relax": ([solver.relax_cuts, solver.settings.relax_U, solver.settings.relax_turb]
+                      if solver.relax_cuts else None),
         }, default=float)),
     }
     for k, v in solver.state.items():
@@ -214,6 +217,12 @@ def load_checkpoint(solver, path, fields_only=False, shift_U=None) -> dict:
         solver.history = list(meta.get("history") or []) if meta.get("steady") else []
         if meta.get("steady") and "force_history" in d:
             solver.force_history = list(d["force_history"])
+        if meta.get("steady") and meta.get("relax"):
+            solver.relax_cuts, a_U, a_turb = meta["relax"]
+            if solver._auto_relax_U:
+                solver.settings.relax_U = a_U
+            if solver._auto_relax_turb:
+                solver.settings.relax_turb = a_turb
         solver.series_restart = [] if meta.get("steady") else list(meta.get("history") or [])
         def empty():
             return {k: [] for k in ("U", "F", "Fb", "state", "dt", "R", "T", "scalars")}

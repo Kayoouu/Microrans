@@ -101,14 +101,11 @@ Frontières : `inlet` (fond de la chambre), `chamber` (sa paroi latérale), `pla
 pressions, la perte de charge et la température de mélange. Cas prêt à lancer : `microrans run2d trou_radial_tournant_3d`
 (interface : Accueil, groupe « 3D »).
 
-En turbulent, garder les réglages de l'exemple :
-- `convection_U = "linearUpwind"` : avec le schéma par défaut (`kappa`), le calcul de l'exemple s'arrête sans avoir convergé
-  (700 itérations avec `relax_p = 0.7`, 1 500 sans). Sur des mailles 1.5 fois plus fines, les deux schémas convergent et
-  donnent la même chaleur à 0.1 % ;
-- **au-delà de 100 000 mailles, ajouter `relax_U = 0.8`** (`[solver]`) : sans lui, 145 536 mailles ne convergent pas (§ 4, point 9) ;
-- `relax_p = 0.7` : avec la valeur par défaut (1), l'algorithme peut tourner en rond quand on raffine. Mesuré sans rotation en
-  axisymétrique, 16 224 mailles : pas de convergence en 1 500 itérations avec 1, 468 itérations avec 0.7, et le même
-  résultat que le solveur couplé. C'est un défaut de l'algorithme, pas une instabilité de l'écoulement.
+En turbulent, un seul réglage de l'exemple est à garder : `convection_turb = "linearUpwindLimited"` (ordre 2 pour k et ω ; avec `upwind`, le
+défaut, la chaleur est 4.7 % plus forte sur ce maillage). `convection_U`, `relax_p` et `relax_U` n'ont plus à être donnés, quel que soit le
+maillage essayé (jusqu'à 145 536 mailles). Si le calcul tourne en rond, le programme baisse seul les sous-relaxations de la vitesse et de la turbulence, et le dit
+(« le calcul tourne en rond… ») ; une valeur donnée dans le fichier n'est jamais changée. **`relax_p = 0.7`, conseillé ici jusqu'au 28 décembre, est à retirer** des
+fichiers de cas : à 145 536 mailles, avec `relax_U` = 0.9, il entretient l'oscillation (§ 4, point 9).
 
 Non prévu par ce mailleur : trou incliné, congé à l'entrée, plusieurs trous, sortie dans un écoulement transversal. Pour ces formes :
 Gmsh ([`maillage_3d_gmsh.md`](maillage_3d_gmsh.md)).
@@ -235,10 +232,14 @@ Vitesse de frottement de chaque paroi, divisée par celle du canal immobile. Ré
 | 0.45 | stable | 0.573 / 0.574 | 0.385 / 0.386 | 1.000 | 1.122 | 0.594 |
 | 0.65 | instable | 0.811 / 0.812 | 0.650 | – | – | 0.851 |
 | 0.65 | stable | 0.499 / 0.499 | 0.355 | – | – | 0.505 |
+| 0.9 | instable | 0.660 / 0.660 | – | – | – | 0.677 |
+| 0.9 | stable | 0.416 / 0.417 | – | – | – | 0.365 |
 
-- **SST corrigé : 1 à 7 % sous la DNS.** Sans correction, il ne voit pas la rotation : + 21 % et + 68 % sur la paroi stable.
+- **SST corrigé : 1 à 7 % sous la DNS jusqu'à 2Ωh/U = 0.65 ; à 0.9, 3 % sous la DNS d'un côté, 14 % au-dessus de l'autre.** Sans correction, il ne voit pas la rotation : + 21 % et + 68 % sur la paroi stable.
 - **SA corrigé : bon sens, mais 14 à 35 % trop bas sur la paroi stable, 10 à 24 % sur l'autre** : préférer SST.
-- **À 2Ωh/U = 0.9, SST ne converge pas** (SA converge).
+- **À 2Ωh/U = 0.9, SST converge depuis C70** (29 décembre 2026). Avant, k oscillait sans fin vers y = 0.43 h (résidu de 5e-4 encore après
+  4 000 itérations, 64 mailles). C'était l'algorithme, pas l'écoulement : une sous-relaxation plus forte de la turbulence suffit, et le
+  programme la choisit maintenant seul (698 itérations à force motrice fixée ; 32 mailles : résidu de 7e-6 à 1 500 itérations, pas fini).
 - Bilan : la somme des frottements égale la force motrice (1.0000).
 - Avant le 27 décembre, ce tableau donnait 0.988 au lieu de 0.964 (valeur prise dans un extrait de moteur de recherche).
 
@@ -390,7 +391,8 @@ Air, Re = 7 700, SST, trou de 10 d. **Aucune mesure sur cette géométrie** (tro
 **Les chaleurs, températures et Nu de ce paragraphe datent de C66, avec un Prandtl turbulent de 0.85 partout.** Avec le défaut actuel (Kays-Crawford, C67,
 [`chaleur_turbulente.md`](chaleur_turbulente.md)), la chaleur baisse de 5.6 à 5.7 % sur les cinq maillages refaits. Sans rotation, en axisymétrique
 (1 001 / 4 056 / 16 224 mailles) : 9.85 / 9.85 / 9.77, sortie à 406.27 / 406.27 / 406.22 K ; en 3D (18 192) : 9.79, 406.30 K ; pertes de charge inchangées.
-**L'exemple tel quel, en rotation : chaleur 10.02, sortie à 409.87 K, Nu moyen 28.7 (côté −x : 37.0 ; côté +x : 16.0), perte de charge 235.0 m²/s².** Les écarts
+**L'exemple tel quel, en rotation (C67 et C70, 29 décembre) : chaleur 9.92, sortie à 409.80 K, Nu moyen 28.4 (côté −x : 36.3 ; côté +x : 16.0), perte de charge 231.2 m²/s², 321 itérations.**
+Avec les anciens réglages de l'exemple (`linearUpwind`, `relax_p = 0.7`, retirés par C70) : 10.02, 409.87 K, 28.7 (37.0 ; 16.0), 235.0. Les écarts
 entre maillages ne changent pas, les conclusions non plus. Aucune mesure ne dit lequel des deux réglages est le plus juste ici ; `Pr_t = 0.85` redonne les tableaux.
 
 **Sans rotation ni flottabilité**, 3D contre axisymétrique :
@@ -408,6 +410,12 @@ entre maillages ne changent pas, les conclusions non plus. Aucune mesure ne dit 
 soit 7 % de moins, et le maillage le plus fin 10.18, encore en hausse). **La perte de charge, elle, est moins bonne qu'avant sur maillage
 léger** : 6 % au-dessus de la limite (≈ 130), 4 % sur le maillage 1.5 fois plus fin (avant C66 : 130.1 et 129.4). L'écart
 s'efface en raffinant, avec l'ancienne version comme avec la nouvelle : les deux tendent vers les mêmes valeurs.
+Avec les réglages d'aujourd'hui (C70), l'exemple sans rotation donne 136.6 (5 %).
+
+**D'où vient l'écart** (axisymétrique, coupe du maillage de l'exemple, 836 mailles : 137.5) : de la chambre, près de l'arête. Deux fois plus de mailles
+dans la chambre selon l'axe : 135.5 ; selon le rayon : 135.1 ; dans le trou, selon l'axe ou le rayon : 137.8, aucun gain. À nombre de mailles 3D presque égal
+(18 504), `n_radial = 9`, `n_chamber = 16`, `nz = 28`, `nz_chamber = 18` donne 133.5 au lieu de 136.0 (schéma par défaut), soit 2 à 3 % au-dessus de la limite.
+**Mesuré en axisymétrique seulement, pas vérifié en 3D : l'exemple n'a pas été changé.**
 
 **L'exemple tel quel, en rotation** (2Ωd/U = 0.31), en raffinant toutes les mailles :
 
@@ -416,9 +424,14 @@ s'efface en raffinant, avec l'ancienne version comme avec la nouvelle : les deux
 | 18 192 (l'exemple) | 236.6 | 410.25 | 10.61 | 30.4 | 39.0 | 17.3 |
 | 57 216 | 233.9 | 410.30 | 10.75 | 30.8 | 39.7 | 17.5 |
 | 145 536 (`relax_U = 0.8`) | 234.1 | 410.33 | 10.84 | 31.0 | 39.9 | 17.6 |
+| réglages d'aujourd'hui (C70) : 18 192 / 57 216 / 145 536 | 232.7 / 232.9 / 233.2 | 410.17 / 410.29 / 410.33 | 10.50 / 10.74 / 10.84 | – | – | – |
 | avant C66 : 18 192 / 57 216 / 145 536 | 228.5 / 227.5 / 228.8 | 409.78 / 409.91 / 409.99 | 9.89 / 10.14 / 10.31 | 28.3 / 29.0 / 29.5 | 37.1 / 37.8 / 38.3 | 15.3 / 16.1 / 16.6 |
 
-De l'exemple au maillage 2 fois plus fin, la chaleur monte de 2.1 % (avant C66 : 4.2 %) et la perte de charge baisse de 1.1 %. **La chaleur monte encore**
+Les trois premières lignes : `convection_U = "linearUpwind"` et `relax_p = 0.7`, réglages de l'exemple jusqu'au 28 décembre. La quatrième : schéma par défaut
+(`kappa`), `relax_p = 1`. Sur le maillage léger, perte de charge plus proche du maillage fin (−0.2 % au lieu de +1.1 %), chaleur un peu moins (−3.2 % au lieu de −2.1 %).
+À 145 536 mailles, calcul arrêté à 700 itérations avec un résidu de 5e-6 (`tol` de l'exemple : 1e-5).
+
+Avec les anciens réglages, de l'exemple au maillage 2 fois plus fin, la chaleur monte de 2.1 % (avant C66 : 4.2 %) et la perte de charge baisse de 1.1 %. **La chaleur monte encore**
 (+0.8 % entre les deux derniers) : sa limite n'est pas connue à mieux que quelques %.
 
 (Nu avec T_paroi − T_entrée = 30 K ; côtés : quarts de tour. Coriolis pousse l'écoulement vers −x.) La rotation, flottabilité comprise, augmente la
@@ -517,8 +530,8 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
 3. **Trou rond court, turbulent, entrée à arête vive** : aucune mesure trouvée (§ 3.17). Erreur de maillage de l'exemple : perte de charge
    +6 % et chaleur +1 % sans rotation ; en rotation, la chaleur monte de 2 % quand on double la finesse. Raffiner d'un facteur 1.5 avant de se servir d'un chiffre.
    En rotation, même en laminaire, la zone d'entrée n'a pas de référence (§ 3.16).
-4. **Rotation très forte** : SST ne converge pas dans un canal à 2Ωh/U ≥ 0.9. SIMPLEC (3D) converge jusqu'à Ω D / U = 20 dans
-   un conduit carré laminaire (364 itérations) ; il ralentit quand Ω augmente (cavité 2D à Ω L / U = 100 : pas
+4. **Rotation très forte** : en turbulent, rien n'a été essayé au-delà de 2Ωh/U = 0.9 (§ 3.6). SIMPLEC (3D) converge dans un conduit carré
+   laminaire (Re = 100, 16 × 16 mailles, 29 décembre) à Ω D / U = 20 (309 itérations) et 35 (575) ; il ralentit quand Ω augmente (cavité 2D à Ω L / U = 100 : pas
    convergée en 1 500 itérations ; le solveur couplé y met 17 à 21). Une aube est vers 0.1 à 0.5. Avec un fluide
    presque immobile, SIMPLEC amortit lentement les vitesses parasites (cavité, Ω L² / ν = 3 000 : pas fini en 400 itérations).
 5. **Canal turbulent périodique en SIMPLEC** : 3 400 (SST) et 4 800 itérations (SA) à 2Ωh/U = 0.45 sur 48 mailles ;
@@ -527,12 +540,16 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
    mailles de paroi avec lois de paroi (non validé avec elles).
 7. **Triangles extrudés** : 1.1 à 2.0 fois moins précis que dans le repère fixe (§ 3.4) ; préférer des hexaèdres.
 8. **Vitesse de rotation constante** ; pas d'interface entre une zone fixe et une zone tournante.
-9. **Convergence du trou tournant : réglée, avec `relax_U = 0.8` au-delà de 100 000 mailles.** Avant, une oscillation lente restait dans la bulle de
-   décollement et le résidu de pression remontait après être descendu à 5e-6. Maintenant il descend sans s'arrêter (1e-7 à 322 itérations, où l'exemple
-   s'arrête ; 3e-9 à 500), avec le schéma d'ordre 2 de k et ω comme avec `upwind` : l'oscillation dépendait du traitement de ω à la paroi.
-   À 145 536 mailles, le réglage automatique (`relax_U` = 0.9) bloque le résidu de pression à 5e-3 ; avec 0.8, il descend à 5e-6 en 425
-   itérations. Avec `upwind` pour k et ω, il bloque aussi, à 7e-3 (`relax_p = 0.7`) et 1.4e-2 (0.4, conseillé avant C66). `relax_U = 0.8` ne coûte
-   rien sur le maillage de l'exemple (≈ 325 itérations, mêmes valeurs).
+9. **Convergence du trou tournant : sans aucun réglage à la main jusqu'à 145 536 mailles (C70).** Une oscillation lente se forme dans la bulle de décollement de
+   l'entrée (période ≈ 30 à 35 itérations) : à 145 536 mailles, le résidu de pression s'arrêtait à 5e-3 avec `relax_U` = 0.9 et `relax_p` = 0.7.
+   Le programme la reconnaît maintenant (en 50 itérations, le plus petit résidu baisse de moins de 20 % et la vitesse revient près de son point de
+   départ) et baisse seul `relax_U` et `relax_turb`. Tous les réglages par défaut (`upwind` pour k et ω compris), 145 536 mailles : résidu
+   bloqué à 5e-3, une baisse à l'itération 201 (0.9 → 0.82 et 0.5 → 0.33), **convergé en 797 itérations** (`tol` = 1e-5). Avec l'ordre 2 pour k et ω :
+   une baisse au même endroit, 5e-6 à 700 itérations, où j'ai arrêté le calcul (efforts encore en variation de plus de 1e-4). 57 216 mailles :
+   444 itérations, sans baisse ; l'exemple : 321, sans baisse. **C'est plus lent qu'un bon réglage à la main** : `relax_U = 0.8` dès le départ
+   descendait à 5e-6 en 425 itérations. Mécanisme pas complètement expliqué : repris de l'oscillation, le calcul en sort aussi avec
+   `relax_p = 1` seul (2e-4 en 70 itérations), mais parti de zéro avec `relax_p = 1`, il stagne quand même à 3.5e-3 entre 150 et 230
+   itérations.
 
 ## 5. Temps et mémoire
 
@@ -542,12 +559,12 @@ varie jusqu'à 1.7 fois.
 
 | f | mailles | s par itération | itérations | durée totale | mémoire (pic) | fichiers écrits |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 (l'exemple) | 18 192 | 0.59 | 322 | **3 min 13** | 0.28 Go | 6 Mo |
-| 1.5 | 57 216 | 2.16 | 456 | ≈ 17 min | 0.55 Go | 17 Mo |
-| 2 | 145 536 | 4.1 à 6.3 | ≈ 425, **avec `relax_U = 0.8`** | ≈ 30 à 45 min | 0.97 Go | 42 Mo |
+| 1 (l'exemple) | 18 192 | 0.59 | 321 | **3 min 13** | 0.28 Go | 6 Mo |
+| 1.5 | 57 216 | 2.16 | 444 | ≈ 17 min | 0.55 Go | 17 Mo |
+| 2 | 145 536 | 4.1 à 6.3 | plus de 700 ; 797 avec `upwind` pour k et ω | ≈ 50 min à 1 h 25 | 0.97 Go | 42 Mo |
 | 3 | 491 184 | 22.7 | non essayé | – | 2.9 Go | 139 Mo |
 
-(f = 1.5, 2 et 3 : temps par itération mesuré sur 20 itérations ; durées de f = 1.5 et 2 : ce temps multiplié par le nombre d'itérations d'un autre calcul mené au bout. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
+(f = 1.5, 2 et 3 : temps par itération mesuré sur 20 itérations ; durées de f = 1.5 et 2 : ce temps multiplié par le nombre d'itérations d'un autre calcul mené au bout ; f = 2 mené au bout le 29 décembre, avec Numba, d'autres calculs tournant : 55 min. Les nombres de mailles ne suivent pas exactement f³ : le mailleur arrondit.)
 
 - **La mémoire n'est pas la limite, le temps l'est** : 3 Go suffisent pour 500 000 mailles, mais une itération y prend 23 s.
 - **Sur votre PC** : pas mesuré. Lancer l'exemple tel quel et diviser sa durée par 193 s donne le rapport de vitesse ; l'appliquer aux

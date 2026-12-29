@@ -51,6 +51,7 @@ et trouvés plus tard (à remplir rétroactivement).
 | 2026-12-28 | C66 ω à la paroi (« Corriger la chaleur ») | non estimé | 28/12 08:28 → ≈ 13:10 (6 suites, 5 bancs ; un tiers du temps à refaire les tableaux publiés) | 7 | 9e92c15 : CI rouge (arrondi de `g ** 3` sans AVX-512), corrigé dans l'heure | voir rétro ci-dessous |
 | 2026-12-29 | C69 k-ε près des parois (agent `keps`) | non estimé | agent : 28/12 19:10 → 20:50, puis 29/12 10:50 → 10:56 ; relecture et intégration : 10:56 → 11:20 | 1 (intégration) | — | cinq agents à la fois ont épuisé la limite de tokens de 5 h en 1 h 40 → deux à la fois, consigne courte |
 | 2026-12-29 | C67 Prandtl turbulent variable (agent `prandtl`) | non estimé | agent : 28/12 19:10 → 20:50, puis 29/12 10:50 → 11:39 ; relecture et intégration : 11:40 → 12:05 | 1 (intégration) | — | deux révisions intégrées dans le désordre (C69 avant C67) : le numéro ne distingue plus les résultats pendant quelques heures → numéroter à l'intégration, pas au lancement |
+| 2026-12-29 | C70 convergence sans réglage caché (agent `robustesse`) | non estimé | agent : 28/12 19:10 → 20:50, puis 29/12 10:50 → 12:20 ; relecture et intégration : 12:20 → 13:00 | 1 (intégration) | — | l'agent a changé l'exemple, donc ses chiffres publiés : la fusion de trois lots les change encore → relancer l'exemple après chaque fusion et corriger la doc avant le commit |
 
 ## Indicateur du jalon A : résultats faux silencieux trouvés par audit
 
