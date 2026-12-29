@@ -15,8 +15,8 @@
   SST + γ sur triangles aplatis (débit +42 %, non convergé) ; `Solver2D(model="ke")` en Python sans `start_solver` (turbulence éteinte dès y⁺ 2.5).
 - Prandtl turbulent en rotation : 0.85 plus près de la DNS du canal, Kays-Crawford meilleur sur la paroi bien refroidie de la NASA : défaut gardé, encadrer.
 - À refaire par l'utilisateur : `docs/calculs_a_refaire.md`. Défauts corrigés, une ligne chacun : `docs/audit_utilisateur.md`.
-- Exécutables de **0988fc5** (C67 à C71 compris) : https://github.com/Kayoouu/Microrans/actions/runs/52534245642 (Windows : artefact 18149074136,
-  Linux : 18150712130 ; expirent le 2027-03-29). **Ceux d'avant (b060bd4) ont la régression de C66 sur triangles.** Jamais essayés sur un vrai PC.
+- Exécutables de **b3d8ef0** (C73, assistant compris) : https://github.com/Kayoouu/Microrans/actions/runs/52586512647 (Windows : artefact 18172079741,
+  Linux : 18172511958 ; expirent le 2027-03-29). **Ceux de b060bd4 ont la régression de C66 sur triangles.** Jamais essayés sur un vrai PC.
   L'utilisateur a demandé « je peux tester l'outil ? » le 23 décembre : traiter ses retours en premier.
 - **Assistant de mise en données dans l'interface** (29 décembre, accord de l'utilisateur) : `microrans/assistant.py` (règles, sans Qt), `microrans/gui/assistant.py`.
   Quand une règle de précision change (y⁺, domaine, schémas), relire `assistant.py` : ses chiffres sont écrits en dur.

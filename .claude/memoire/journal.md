@@ -21,7 +21,7 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
 - Une direction à la fois en axisymétrique : ce qui compte est le rapport entre mailles voisines. Chambre 1.70 selon le rayon +1.6 %, selon l'axe +2.3 % ; trou
   selon le rayon 1.76 : −4.4 % et chaleur −5 %. Avertissement au-delà de 1.4 (`hole_ratios`, `_hole_warning`).
 - 3D : 9 maillages essayés, avec et sans rotation. Retenu : 6 / 10 / 36 / 16 / 20, 23 136 mailles (+27 %). Sans rotation 135.8 → 134.0 (limite ≈ 130).
-- 1.5 fois plus fin : ancien 133.8 / 231.4 (57 216), nouveau, en rotation, 231.2 (71 424). **En rotation l'ancien exemple tombait
+- 1.5 fois plus fin : ancien 133.8 / 231.4 (57 216), nouveau 133.2 / 231.2 (71 424). **En rotation l'ancien exemple tombait
   juste (231.2) par compensation** ; le nouveau est à −0.6 % (229.7). Aucun gain en rotation, gain sans rotation : 4.5 → 3 %. Retenu pour l'erreur la plus grande des deux.
 
 ## 2026-12-29 — C68 : chaleur en rotation (agent `rotation`, relu et intégré)

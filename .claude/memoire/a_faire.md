@@ -9,7 +9,7 @@ Textuel : « Nouvelle priorité : simuler sur mon PC un trou radial tournant (th
 élargir le périmètre du projet pour ça. Dis-moi clairement ce qui n'est pas validé. » T0 à T6 faits. Puis (28 décembre) : « Corrige tout et
 continue, utilise plusieurs agents » ; (29) « reprend les mais fais attention au token » → deux agents à la fois, consignes courtes.
 
-1. [x] **Exécutables** reconstruits avec les cinq lots (29 décembre, liens dans `etat.md`).
+1. [x] **Exécutables** reconstruits avec C67 à C73 et l'assistant (29 décembre, liens dans `etat.md`).
 2. [x] Contrôle d'ensemble des cinq lots : conduit de la NASA et durées de `docs/repere_tournant.md` § 5, faits le 29 décembre.
 3. [ ] Paroi opposée du conduit de la NASA (la plus chaude, la plus importante pour une pièce) : fausse de 17 à 62 %. **Écartés par mesure** : arrêt trop tôt
        (1 500 it = 500 it), `buoyancy_production` (n'aide qu'à 4.7 d), Prandtl turbulent, EARSM en canal. Restent : le coude en aval, le modèle à une viscosité.
@@ -21,7 +21,8 @@ continue, utilise plusieurs agents » ; (29) « reprend les mais fais attention 
 7. [ ] Divers : `docs/schemas_temps.md` et durées du README § 5.1 et 5.5 à remesurer, machine calme ; maillage en O 256 × 64 à 80 : pas convergé en 600 à
        800 it (avant C60, à revoir) ; compressible NACA M 0.7, α = 4° : pas convergé en 1 000 it.
 
-Copies de secours du 28 décembre sur GitHub (`claude/sauvegarde-c67-prandtl` à `-c71-solveur-1d`) : lots intégrés, **à supprimer par l'utilisateur**.
+Copies de secours du 28 décembre sur GitHub (`claude/sauvegarde-c67-prandtl` à `-c71-solveur-1d`) : lots intégrés (vérifié le 29 décembre : aucun
+fichier absent de la branche principale), **suppression proposée à l'utilisateur, attendre son accord**.
 
 Environnement d'un conteneur neuf : `apt-get update && apt-get install -y libegl1 libgl1 libglu1-mesa libxkbcommon0 libdbus-1-3 libfontconfig1` puis
 `uv venv --python /usr/bin/python3.12 <scratchpad>/venv` et `uv pip install --python <venv>/bin/python numpy scipy matplotlib pyamg pytest PySide6 numba`.

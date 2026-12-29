@@ -460,9 +460,9 @@ L'exemple a donc 16 couronnes et 20 couches dans la chambre au lieu de 10 et 16 
 | avant C72 (6, 10, 36, 10, 16) | 18 192 | 135.8 | 231.2 | 9.69 | 9.92 |
 | **l'exemple (6, 10, 36, 16, 20)** | 23 136 | 134.0 | 229.7 | 9.69 | 9.94 |
 | avant C72, 1.5 fois plus fin | 57 216 | 133.8 | 231.4 | 9.78 | 10.16 |
-| l'exemple, 1.5 fois plus fin | 71 424 | – | 231.2 | – | 10.15 |
+| l'exemple, 1.5 fois plus fin | 71 424 | 133.2 | 231.2 | 9.78 | 10.15 |
 
-**Sans rotation, l'exemple gagne** : 134.0 au lieu de 135.8, pour une limite d'environ 130 ; autant que l'ancien maillage raffiné 1.5 fois. **En rotation, il ne gagne rien** : 229.7, soit −0.6 % par rapport aux maillages fins (231.2 et 231.4), alors
+**Sans rotation, l'exemple gagne** : 134.0 au lieu de 135.8, pour une limite d'environ 130 ; presque autant que l'ancien maillage raffiné 1.5 fois (133.8). **En rotation, il ne gagne rien** : 229.7, soit −0.6 % par rapport aux maillages fins (231.2 et 231.4), alors
 que l'ancien tombait dessus. Cet accord venait d'erreurs qui se compensaient : affiner la chambre seule l'abaisse de 1.5, affiner tout le ramène à 231.2. Chaleur :
 2.1 % sous le maillage fin au lieu de 2.4 %. Le nouveau maillage est retenu pour son erreur la plus grande des deux cas (3 % au lieu de 4.5 %), pour 27 % de mailles en plus.
 
