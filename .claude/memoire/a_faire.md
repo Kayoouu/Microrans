@@ -10,9 +10,10 @@ Textuel : « Nouvelle priorité : simuler sur mon PC un trou radial tournant (th
 continue, utilise plusieurs agents » ; (29) « reprend les mais fais attention au token » → deux agents à la fois, consignes courtes.
 
 1. [x] **Exécutables** reconstruits avec les cinq lots (29 décembre, liens dans `etat.md`).
-2. [ ] Contrôle d'ensemble des cinq lots : conduit de la NASA avec le code réuni ; durées de `docs/repere_tournant.md` § 5 à remesurer, machine libre.
-3. [ ] Paroi opposée du conduit de la NASA (la plus chaude, la plus importante pour une pièce) : fausse de 17 à 60 %. Soupçon : flottabilité opposée à
-       l'écoulement ; le coude en aval n'est pas calculé. Calcul avec `buoyancy_production` non convergé. Résultat négatif possible.
+2. [ ] Durées de `docs/repere_tournant.md` § 5 à remesurer, machine libre. (Conduit de la NASA avec les cinq lots réunis : fait le 29 décembre.)
+3. [ ] Paroi opposée du conduit de la NASA (la plus chaude, la plus importante pour une pièce) : fausse de 17 à 62 %. **Écartés par mesure** : arrêt trop tôt
+       (1 500 it = 500 it), `buoyancy_production` (n'aide qu'à 4.7 d), Prandtl turbulent, EARSM en canal. Restent : le coude en aval, le modèle à une viscosité.
+       Résultat négatif possible.
 4. [ ] Perte de charge du maillage léger (+5 % sans rotation) : autre placement des mailles de la chambre (133.5 au lieu de 136.0, limite ≈ 130,
        axisymétrique) : vérifier en 3D avant de changer l'exemple.
 5. [ ] Restes de C71 : SST + γ sur triangles aplatis (débit +42 %, non convergé) ; tétraèdres non mesurés ; k-ε en Python sans départ SST ; NACA

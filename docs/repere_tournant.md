@@ -144,8 +144,8 @@ Refusés, avec un message : axisymétrique (utiliser `swirl`, repère fixe), cha
   `[physics.model_options] buoyancy_production = true`) : G_k = −β g_i u_i'T' ajouté à k, γ ω/k G_k à ω ; g : centrifuge, ou pesanteur ;
   u_i'T' = −0.3 k/ε u_i'u_j' ∂T/∂x_j (Daly et Harlow, constante de mémoire ; forme de G_k et de son terme dans ω lue dans arXiv 2512.01308). Nul dans les mailles
   de paroi avec lois de paroi. Mesuré : convection naturelle entre deux parois verticales (Ra = 2e7, `convection_naturelle.py`), Nu −21 % puis −18 % de la DNS
-  (−16 puis −12 % avec `Pr_t = 0.85`) : mieux, pas juste. En rotation, **rien de
-  conclu** : le conduit de la NASA (§ 3.18 ; 0.24 ; 0.13) n'est pas convergé à 1e-5 en 1 500 itérations (résidu de pression 2.5e-4).
+  (−16 puis −12 % avec `Pr_t = 0.85`) : mieux, pas juste. En rotation (conduit
+  de la NASA, § 3.18), elle ne corrige qu'un point sur trois de la paroi chaude.
 - **Schémas explicites** : 2ΩΔt entre dans la limite de stabilité (`adjust_dt`, choix automatique, message).
 
 ## 3. Validation
@@ -509,7 +509,7 @@ Nu / Nu d'un conduit établi immobile (0.0176 Re^0.8). Chaque case : mesure ; ca
 
 (Le rapport écrit Ωd/V ; ailleurs dans cette page, 2Ωd/U : deux fois plus grand.)
 
-**Ce tableau, la figure et les pourcentages qui suivent datent de C66 (Prandtl turbulent de 0.85 partout).** Trois calculs ont été refaits avec le défaut
+**Ce tableau, la figure et les pourcentages qui suivent datent de C66 (Prandtl turbulent de 0.85 partout).** Quatre calculs ont été refaits avec le défaut
 actuel (Kays-Crawford, C67) ; Nu / Nu établi immobile à 4.7 / 8.5 / 12.4 d, avec C66 entre parenthèses :
 
 | Ωd/V ; Δρ/ρ | paroi | mesure | avec correction | sans correction |
@@ -517,10 +517,20 @@ actuel (Kays-Crawford, C67) ; Nu / Nu établi immobile à 4.7 / 8.5 / 12.4 d, av
 | 0 ; 0.13 | moyenne | 1.33 / 1.06 / 1.06 | 1.21 / 1.14 / 1.09 (1.28 / 1.22 / 1.16) | – |
 | 0.24 ; 0.13 | bien refroidie | 1.92 / 2.10 / 2.38 | 2.10 / 2.33 / 2.48 (2.25 / 2.51 / 2.67) | 1.83 / 1.96 / 2.09 (1.96 / 2.11 / 2.26) |
 | 0.24 ; 0.13 | opposée | 0.74 / 0.43 / 0.77 | 0.33 / 0.34 / 0.42 (0.32 / 0.36 / 0.44) | 0.82 / 0.80 / 0.95 (0.87 / 0.84 / 0.99) |
+| 0.24 ; 0.07 | bien refroidie | 1.76 / 1.74 / 1.84 | 1.90 / 2.00 / 2.12 (2.04 / 2.15 / 2.28) | – |
+| 0.24 ; 0.07 | opposée | 0.72 / 0.40 / 0.52 | 0.83 / 0.15 / 0.23 (0.88 / 0.16 / 0.23) | – |
 
-La paroi bien refroidie passe de +12 à +20 % à **+4 à +11 %** ; la paroi opposée reste fausse, et la mesure reste entre les deux calculs. Immobile : mieux à 8.5 et
-12.4 d, moins bien à 4.7 d. Comme ceux du tableau, les deux calculs avec correction sont arrêtés à 500 itérations sans atteindre 1e-5 (résidu de pression 9e-5
-immobile, 7e-4 à 0.24 ; Nu stables à 0.01 près sur les 50 dernières) ; celui sans correction a convergé. Les autres lignes n'ont pas été refaites.
+La paroi bien refroidie passe de +12 à +20 % à **+4 à +11 %** (0.13), et de +16 à +24 % à **+8 à +15 %** (0.07) ; la paroi opposée reste fausse (−21 à −62 %, sauf
++16 % à 4.7 d pour 0.07), et à 0.13 la mesure reste entre les deux calculs. Immobile : mieux à 8.5 et
+12.4 d, moins bien à 4.7 d. Le calcul immobile est arrêté à 500 itérations sans atteindre 1e-5
+(résidu de pression 9e-5 ; Nu stables à 0.01 près sur les 50 dernières) ; celui sans correction a convergé. Les autres lignes n'ont pas été refaites.
+
+**L'erreur sur la paroi chaude ne vient pas d'un calcul arrêté trop tôt** (29 décembre, code C71, sans sous-relaxation de pression) : à 0.24 ; 0.13, 1 500 itérations
+au lieu de 500 (résidus de U, p, T sous 1e-5, critère d'arrêt complet pas atteint) redonnent les mêmes Nu à 0.02 près ; 0.24 ; 0.07 converge complètement en 1 132 itérations.
+**Ni, pour l'essentiel, de la turbulence produite par la flottabilité**, absente du modèle par défaut : avec `buoyancy_production = true` (0.24 ; 0.13 ;
+1 500 itérations, résidu de pression 4.5e-5, Nu stables à 0.01 près depuis la 800ᵉ), la paroi opposée donne 0.51 / 0.35 / 0.44 : mieux à 4.7 d (−32 % au lieu de −56 %),
+presque rien plus loin (−18 et −43 % au lieu de −21 et −46 %) ; l'autre paroi ne bouge que de 1 %. Reste à chercher : le modèle de turbulence lui-même (les
+contraintes y sont liées à la déformation par une seule viscosité), et le coude en aval, que le calcul ignore. Cause non démontrée.
 
 - **Paroi vers laquelle Coriolis pousse l'air : trop refroidie, de 4 à 24 %**, avec la correction (14 points sur 15 ; −2 % au dernier) ; sans, −23 à +10 %.
   Avant C66, le calcul paraissait meilleur (−7 à +18 %) : l'erreur de maillage à la paroi cachait une partie de l'excès du modèle SST.
@@ -544,7 +554,7 @@ vrai trou, de ce qu'il y a en amont. Conduit de 26 d au lieu de 18 : au plus 1 %
 débit à 0.24, 22 % à 0.35, presque la moitié à 0.475) :
 - à 0.475, **l'écoulement calculé n'est pas stationnaire** : le tableau donne la moyenne d'un calcul en temps (50 d/V, moyenne sur les
   30 derniers ; écart-type 16 à 23 % : ces six valeurs sont moins sûres que les autres) ; les itérations stationnaires, elles, tournent sans fin et la dernière ne vaut rien ;
-- à 0.24, le résidu de pression est encore à 1e-4 (Δρ/ρ = 0.07) et 1e-3 (0.13) à 500 itérations ; à 0.13, le premier point de la paroi opposée varie de 0.30 à 0.37 ; un calcul en temps (Δρ/ρ = 0.13) redonne les mêmes Nu, à 2 % près sur la paroi bien
+- à 0.24 (calculs du premier tableau), le résidu de pression est encore à 1e-4 (Δρ/ρ = 0.07) et 1e-3 (0.13) à 500 itérations ; à 0.13, le premier point de la paroi opposée varie de 0.30 à 0.37 ; un calcul en temps (Δρ/ρ = 0.13) redonne les mêmes Nu, à 2 % près sur la paroi bien
   refroidie et 9 % sur l'autre (avant C66) ;
 - immobile, et à 0.35 sans correction, le résidu de pression est encore à 1e-4 et 8e-4 à 500 itérations, Nu constants à 1 % près ;
 - les autres calculs convergent à 1e-5 en 256 à 452 itérations.
@@ -555,7 +565,7 @@ Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carr
 ## 4. Pas validé, ou limites
 
 1. **Échange de chaleur turbulent en rotation** (§ 3.18) : comparé à des mesures sur un conduit carré. 4 à 24 % trop fort sur la paroi vers laquelle Coriolis
-   pousse l'air, **faux de 17 à 60 % sur la paroi opposée** (trop peu refroidie). En canal plan calculé à une dimension, 21 à 60 % trop faible ; avec les
+   pousse l'air, **faux de 17 à 62 % sur la paroi opposée** (trop peu refroidie). En canal plan calculé à une dimension, 21 à 60 % trop faible ; avec les
    rouleaux longitudinaux, 4 à 10 % à 2Ωh/U = 0.15, 14 à 26 % à 0.45, 16 à 55 % à 0.65 (§ 3.6). **Ne pas
    dimensionner une pièce sur un seul calcul** : faire les deux (avec et sans correction de rotation) et garder l'intervalle.
    Domaine essayé : Re = 25 000, Ωd/V ≤ 0.475, Δρ/ρ ≤ 0.13, écoulement qui s'éloigne de l'axe. **Pas essayé** : autres Re, écoulement vers l'axe,

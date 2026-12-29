@@ -13,6 +13,9 @@ commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a 
 - EARSM (Wallin-Johansson) : écarté, frottement +10 à +14 % à 0.45 (SST +2 à +5 %). Correction de Hellsten : écartée.
 - Option `buoyancy_production` (G_k, SST) : convection naturelle Ra 2e7, Nu −21 → −18 % ; NASA non convergé, aucune conclusion. Éteinte par défaut.
 - Paroi opposée NASA : toujours fausse ; la mesure monte avec Δρ/ρ au premier point, le calcul descend.
+- Contrôle d'ensemble, code réuni (0988fc5), conduit NASA, Ωd/V 0.24, `relax_p = 1`, ≈ 30 min chacun à trois en parallèle : 0.13, 1 500 it, mêmes Nu qu'à 500
+  (opposée 0.33 / 0.34 / 0.42) ; 0.07, convergé en 1 132 it (opposée 0.83 / 0.15 / 0.23, bien refroidie +8 à +15 %) ; 0.13 avec G_k, opposée 0.51 / 0.35 / 0.44.
+  L'erreur vient du modèle ou du coude ignoré, pas de la convergence. **Remplace « aucune conclusion » ci-dessus pour G_k** : effet utile sur un point sur trois.
 
 ## 2026-12-29 — C71 : canal 1D, seuils y⁺, triangles aplatis (agent `un_d`, relu et intégré)
 

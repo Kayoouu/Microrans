@@ -127,7 +127,7 @@ alors l'excès de 0.85. Le gain de Kays-Crawford à Pr ≈ 1 est ainsi en partie
   bien refroidi 37.0 au lieu de 39.0, côté opposé 16.0 au lieu de 17.3), sortie à 409.9 K au lieu de 410.3 ; mêmes 322 itérations
   (mesuré avant C70, avec `linearUpwind` ; l'exemple d'aujourd'hui donne 9.92 et 28.4). Aucune mesure sur cette géométrie : on ne peut pas dire lequel est le plus juste.
 - **Conduit carré chauffé, contre des mesures** (NASA CR-4396, `repere_tournant.md`, § 3.18) : tournant (Ωd/V = 0.24), la paroi bien refroidie passe de +12 à
-  +20 % à +4 à +11 % ; la paroi opposée reste fausse (−21 à −55 %). Immobile, à 4.7 / 8.5 / 12.4 diamètres de l'entrée : −9 / +8 / +3 % au lieu de
+  +20 % à +4 à +11 % (+8 à +15 % avec une densité plus uniforme, Δρ/ρ = 0.07) ; la paroi opposée reste fausse (−21 à −62 %, sauf un point à +16 %). Immobile, à 4.7 / 8.5 / 12.4 diamètres de l'entrée : −9 / +8 / +3 % au lieu de
   −4 / +15 / +9 %.
 - Jets, sillages, recirculations : pas testés. Loin des parois, Pr_t tend vers 0.85 (0.7 est souvent cité pour les jets ; de mémoire).
 - Paroi rugueuse, propriétés variables, convection naturelle turbulente : pas testés.

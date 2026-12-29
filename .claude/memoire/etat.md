@@ -11,7 +11,7 @@
     sous-relaxations (trou à 145 536 mailles : convergé en 797 it, réglages par défaut) ;
   - C71 **régression de C66 corrigée** (k-ω, SST sur triangles ou prismes aplatis à la paroi : débit −18 à −26 %), canal 1D, un seuil y⁺ par modèle ;
   - C68 canal tournant : la chaleur trop faible venait surtout du calcul à une dimension, sans rouleaux longitudinaux ; option `buoyancy_production`.
-- **Pas corrigé** : paroi opposée du conduit tournant de la NASA (refroidissement 17 à 60 % trop faible, cause non démontrée) ; canal à 2Ωh/U = 0.65 (−38 à −55 %) ;
+- **Pas corrigé** : paroi opposée du conduit tournant de la NASA (refroidissement 17 à 62 % trop faible : ni la convergence ni, pour l'essentiel, la flottabilité) ; canal à 2Ωh/U = 0.65 (−38 à −55 %) ;
   SST + γ sur triangles aplatis (débit +42 %, non convergé) ; `Solver2D(model="ke")` en Python sans `start_solver` (turbulence éteinte dès y⁺ 2.5).
 - Prandtl turbulent en rotation : 0.85 plus près de la DNS du canal, Kays-Crawford meilleur sur la paroi bien refroidie de la NASA : défaut gardé, encadrer.
 - À refaire par l'utilisateur : `docs/calculs_a_refaire.md`. Défauts corrigés, une ligne chacun : `docs/audit_utilisateur.md`.

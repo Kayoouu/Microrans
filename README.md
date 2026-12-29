@@ -1426,7 +1426,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      cellules : 7 s par résolution contre 0.04 s en AMG).
 18. **Repère tournant** (`[rotation]`) : laminaire validé, thermique comprise. **Chaleur
    turbulente en rotation** : comparée à des mesures de la NASA (conduit carré, Re = 25 000), trop forte sur la paroi vers laquelle Coriolis
-   pousse l'air (4 à 24 % avant C67 ; 4 à 11 % depuis, sur le seul cas refait), **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 60 % trop faible avec le réglage par défaut,
+   pousse l'air (4 à 24 % avant C67 ; 4 à 15 % depuis, sur les deux cas refaits), **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 62 % trop faible avec le réglage par défaut,
    jusqu'à 96 % trop fort sans la correction de rotation ; la mesure y est presque toujours entre les deux). Ne pas dimensionner
    une pièce sur un seul calcul. En canal plan, un calcul à une dimension exclut les rouleaux longitudinaux et donne 21 à 60 % de chaleur en moins ; le calculer dans la
    section (§ 3.6). Frottement turbulent : SST (corrigé) est à 1 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
