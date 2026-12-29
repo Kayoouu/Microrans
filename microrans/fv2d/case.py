@@ -109,10 +109,26 @@ def wind_axes(cfg: dict, dim: int = 2):
     return np.array([np.cos(a), np.sin(a), *z]), np.array([-np.sin(a), np.cos(a), *z])
 
 
+def start_velocity(cfg: dict, dim: int = 2):
+    """Vitesse de départ, avant incidence : [initial] U ; sans cette clé, en stationnaire, la vitesse du champ lointain
+    (0 sinon). Parti du repos, un profil à Re = 2e6 en maillage hybride diverge à la 6e itération : loin du corps, la
+    première est presque indéterminée (ni convection ni viscosité), |U| y atteint 100 fois l'amont ; parti de l'amont,
+    97 itérations (C73)."""
+    init = cfg.get("initial") or {}
+    if "U" in init:
+        return init["U"]
+    far = [b.get("U") for b in (cfg.get("boundary") or {}).values() if isinstance(b, dict) and b.get("type") == "farfield"]
+    same = (far and all(u == far[0] for u in far) and isinstance(far[0], (list, tuple)) and len(far[0]) == dim
+            and all(isinstance(c, (int, float)) for c in far[0]))
+    if same and not cfg.get("rotation") and (cfg.get("solver") or {}).get("mode", "steady") == "steady":
+        return [float(c) for c in far[0]]
+    return (0.0,) * dim
+
+
 def _apply_incidence(cfg: dict, dim: int = 2) -> tuple[dict, list]:
     """(conditions aux limites, vitesse initiale) tournées de l'incidence du cas."""
     bcs = cfg["boundary"]
-    U0 = cfg.get("initial", {}).get("U", (0.0,) * dim)
+    U0 = start_velocity(cfg, dim)
     alpha = float(cfg.get("physics", {}).get("angle_of_attack", 0.0))
     if alpha == 0.0:
         return bcs, U0

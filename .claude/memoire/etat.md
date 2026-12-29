@@ -4,8 +4,8 @@
 
 - microrans : RANS / URANS 1D, 2D, 3D (périmètre réduit), mailleur, interface PySide6, exécutables PyInstaller Windows / Linux (CI).
 - **Priorité depuis le 26 décembre : trou radial tournant** sur le PC de l'utilisateur (texte exact dans `a_faire.md`). Les 5 étapes T1 à T5 sont
-  faites, et T6 (comparaison à des mesures). Exemple `trou_radial_tournant_3d` : 18 192 mailles, 321 it, 3 min 13 à 4 min 19, 0.31 Go (145 536 mailles : 822 it, 1 h 27, 1.29 Go) ; chaleur 9.92e-3, Nu 28.4,
-  perte de charge 231.2. **Laminaire validé (≤ 0.9 %) ; turbulent PAS validé** (aucune mesure trouvée pour cette géométrie). `docs/repere_tournant.md`.
+  faites, et T6 (comparaison à des mesures). Exemple `trou_radial_tournant_3d` : 23 136 mailles (C72), 322 it, 4 min 46, 0.32 Go (145 536 mailles : 822 it, 1 h 27, 1.29 Go) ; chaleur 9.94e-3, Nu 28.5,
+  perte de charge 229.7 (maillage fin : 231.2 ; sans rotation 134.0, limite ≈ 130). **Laminaire validé (≤ 0.9 %) ; turbulent PAS validé** (aucune mesure trouvée pour cette géométrie). `docs/repere_tournant.md`.
 - **« Corrige tout », cinq lots d'agents, tous intégrés le 29 décembre** (détail : `journal.md`) :
   - C69 k-ε près des parois ; C67 Prandtl turbulent de Kays-Crawford par défaut (sauf k-ε) ; C70 un calcul qui tourne en rond baisse seul ses
     sous-relaxations (trou à 145 536 mailles : converge, réglages par défaut) ;
@@ -18,11 +18,12 @@
 - Exécutables de **0988fc5** (C67 à C71 compris) : https://github.com/Kayoouu/Microrans/actions/runs/52534245642 (Windows : artefact 18149074136,
   Linux : 18150712130 ; expirent le 2027-03-29). **Ceux d'avant (b060bd4) ont la régression de C66 sur triangles.** Jamais essayés sur un vrai PC.
   L'utilisateur a demandé « je peux tester l'outil ? » le 23 décembre : traiter ses retours en premier.
-- `en_cours/prototype_interface.patch` : assistant de mise en données, non intégré : **attend la décision de l'utilisateur** (question du 22 décembre).
+- **Assistant de mise en données dans l'interface** (29 décembre, accord de l'utilisateur) : `microrans/assistant.py` (règles, sans Qt), `microrans/gui/assistant.py`.
+  Quand une règle de précision change (y⁺, domaine, schémas), relire `assistant.py` : ses chiffres sont écrits en dur.
 - **Relances programmées désactivées, ne pas les réactiver sans demande** : horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, fin
   `trig_01JSBfoaWDtZZ1uT2L5GFTGo`, quotidienne `trig_01RCTjquBZw82GuKW83rPuSG`.
 - Réseau : ntrs.nasa.gov et arxiv.org autorisés ; refusés : cambridge.org, kth.se, ansyshelp, altair, openfoam.com, turbmodels.larc.nasa.gov, export.arxiv.org.
-- Suite de tests : 920 passés, 3 ignorés, 7.9 min en deux parties (29 décembre, C68).
+- Suite de tests : 962 passés, 3 ignorés, 9 min en deux parties (29 décembre, C73).
 - Aucune release publiée depuis cet environnement (tag refusé) : c'est à l'utilisateur.
 
 ## Chiffres mesurés de référence (machine virtuelle 4 cœurs, jusqu'à ×1.7 selon le jour)

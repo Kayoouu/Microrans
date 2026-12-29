@@ -76,13 +76,26 @@ SmartScreen (« Informations complémentaires → Exécuter quand même »). Le 
 
 ### Parcours dans l'interface
 
-`Accueil` (exemples) → `1. Canal 1D` ou `2. Maillage` → `3. Physique` → `4. Conditions limites`
-→ `5. Numérique` → `6. Calcul` (résidus / efforts en direct, boutons Arrêter et **Continuer
-le calcul précédent**) → `7. Résultats`
-(champs, vecteurs, Cp / Cf / y⁺ / flux de chaleur pariétaux, profils le long d'une ligne). L'onglet **Fichier de cas (TOML)**
+À gauche, l'**assistant** : l'arbre des étapes du cas, avec l'état de chacune (complet, à compléter, à vérifier, erreur,
+périmé) et la « Prochaine étape ». `Accueil` (exemples) → `Géométrie`, `Maillage` → `Physique` → `Conditions limites`
+→ `Étude` (régime, schémas) → `Calcul` (résidus / efforts en direct, boutons Arrêter et **Continuer
+le calcul précédent**) → `Résultats` : `Diagnostic`, puis `Champs et efforts` (champs, vecteurs, Cp / Cf / y⁺ / flux de chaleur pariétaux, profils le long d'une ligne). L'onglet **Fichier de cas (TOML)**
 montre le cas complet, modifiable : tout ce que les formulaires ne proposent pas (maillage
 multi-blocs, zones de raffinement, expressions de vitesse) s'y écrit.
 
+L'assistant fait trois choses, avec des règles écrites et sourcées (pas d'intelligence artificielle, aucune connexion) :
+- **ce qui manque** : frontière sans condition, valeur absente ou refusée, y⁺ attendu trop grand, avant de lancer ;
+- **`Maillage › Proposition`** : première maille, couches, nombre de mailles et domaine calculés à partir de Re et du modèle,
+  chacun avec sa raison et sa source ; rien ne change avant « Appliquer ». Couvre : corps isolé (O, C, hybride),
+  canal ou tuyau en rectangle, trou et sa chambre (3D). Pas : compressible, multi-blocs, pavé, maillage importé, convection
+  naturelle, corps de révolution ;
+- **`Résultats › Diagnostic`** : ce que le calcul terminé ne dit pas de lui-même (convergé mais instationnaire en réalité,
+  y⁺, domaine trop petit, maillage jamais vérifié, chaleur en rotation à encadrer), avec un bouton pour corriger. Il ne
+  remplace pas une comparaison à une mesure.
+
+L'ancienne liste numérotée des pages reste disponible : menu Affichage, décocher « Assistant (arbre du cas) ».
+
+![Interface : assistant et maillage proposé](docs/interface_assistant.png)
 ![Interface : maillage](docs/interface_maillage.png)
 ![Interface : résultats (convection naturelle)](docs/interface_resultats.png)
 
@@ -198,7 +211,7 @@ type = "symmetry"
 microrans run2d conduite_carree_3d     # conduite carrée laminaire, solution exacte (8 s)
 microrans run2d canal_turbulent_3d     # canal Re_τ = 395 extrudé, SA (12 s)
 microrans run2d cavite_cubique_re100_3d   # cavité cubique (démonstration, 25 s)
-microrans run2d trou_radial_tournant_3d   # trou radial tournant, chauffé, k-ω SST (3 min)
+microrans run2d trou_radial_tournant_3d   # trou radial tournant, chauffé, k-ω SST (5 min)
 microrans mesh mon_cas_3d.toml         # maillage seul : .vtk (ParaView)
 ```
 
@@ -1276,9 +1289,10 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      Au plus fin, O et C donnent C_l 0.4305 et 0.4309, C_d 0.01145 et 0.01144. Depuis C66, ces suites ne sont plus monotones
      (sauf C_d en C) : pas d'extrapolation à maillage infini. Par rapport au plus fin, à 128 mailles sur le profil
      (exemples), C_d est à 0.0 % en O et 0.4 % en C, C_l à 0.3 et 0.1 % ; à 64, C_d à 0.0 et 1.5 %, C_l à 0.2 et 0.9 %. Les points sont resserrés selon la courbure et vers le bord
-     de fuite (C60 ; `[mesh] surface_points`). Même contrôle en hybride, avant C55 (NACA 2412, α = 3°,
-     Re = 2·10⁶, SA) : C_l 0.5423 et 0.5414, C_d 0.01039 et 0.01044 (21 171 et 36 445 cellules, carré de
-     200 cordes), contre 0.5402 et 0.01050 pour un maillage en O de 44 032 cellules (R = 300).
+     de fuite (C60 ; `[mesh] surface_points`). En hybride (29 décembre 2026, SA, carré de 60 cordes, tailles proposées par
+     l'assistant, réglages par défaut) : NACA 2412, α = 3°, Re = 2·10⁶ : C_l 0.5431 et 0.5446, C_d 0.01021 et 0.01035
+     (8 046 et 19 152 cellules), contre 0.5413 et 0.01035 en O ; NACA 0012, α = 4°, Re = 10⁶ : 0.4310 et 0.01143,
+     contre 0.4305 et 0.01145 en O.
    - **Comparaison à la NASA** (NACA 0012 pointu, α = 10°, Re = 6·10⁶, SA, champ lointain à 200 cordes ;
      première maille 4·10⁻⁶ c, y⁺ ≤ 1.5 ; `tools/validation/naca_nasa.py`, 28 décembre 2026) :
 
@@ -1524,7 +1538,8 @@ microrans/
     kernels.py           noyaux Numba facultatifs (opérateurs fusionnés, multi-fil)
     animation.py         animations GIF des calculs instationnaires
     sweep.py             polaires et balayages de paramètres
-  gui/                   interface PySide6 (app.py, widgets.py)
+  assistant.py           règles de l'assistant (état du cas, maillage proposé, diagnostic), sans Qt
+  gui/                   interface PySide6 (app.py, widgets.py, assistant.py)
   examples/              cas fournis (microrans examples)
 packaging/               PyInstaller (microrans.spec) : exécutables GUI + CLI
 tests/                   pytest (442 tests : vérification, validation, 3D, GUI hors écran, faux GPU)

@@ -129,7 +129,7 @@ l'une entre par l'autre. Pour un écoulement établi (conduite, canal : `periodi
 `blocks`, `box` et faces z d'une extrusion seulement.
 
 **Plan de coupe** — en 3D, les figures montrent les champs dans un plan x, y ou
-z = constante : interface, page « 7. Résultats », « Plan de coupe (3D) » ; ligne de
+z = constante : interface, page « Champs et efforts », « Plan de coupe (3D) » ; ligne de
 commande, `[output] slice_axis` et `slice_value` (défaut : plan z médian). Le champ complet
 est dans `fields.vtk` (ParaView).
 

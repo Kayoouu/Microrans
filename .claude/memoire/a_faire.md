@@ -14,10 +14,9 @@ continue, utilise plusieurs agents » ; (29) « reprend les mais fais attention 
 3. [ ] Paroi opposée du conduit de la NASA (la plus chaude, la plus importante pour une pièce) : fausse de 17 à 62 %. **Écartés par mesure** : arrêt trop tôt
        (1 500 it = 500 it), `buoyancy_production` (n'aide qu'à 4.7 d), Prandtl turbulent, EARSM en canal. Restent : le coude en aval, le modèle à une viscosité.
        Résultat négatif possible.
-4. [ ] Perte de charge du maillage léger (+5 % sans rotation) : autre placement des mailles de la chambre (133.5 au lieu de 136.0, limite ≈ 130,
-       axisymétrique) : vérifier en 3D avant de changer l'exemple.
-5. [ ] Restes de C71 : SST + γ sur triangles aplatis (débit +42 %, non convergé) ; tétraèdres non mesurés ; k-ε en Python sans départ SST ; NACA
-       hybrides et cylindre multi-blocs encore d'avant C55 dans le README.
+4. [x] C72 (perte de charge du trou), C73 (départ au repos), assistant de l'interface (U24) : faits le 29 décembre.
+5. [ ] Restes de C71 : SST + γ sur triangles aplatis (débit +42 %, non convergé) ; tétraèdres non mesurés ; k-ε en Python sans départ SST ;
+       cylindre multi-blocs encore d'avant C55 dans le README.
 6. [ ] S10 (e) cylindre Re = 100 : convergence en maillage et en taille de domaine (README § 8, point 7).
 7. [ ] Divers : `docs/schemas_temps.md` et durées du README § 5.1 et 5.5 à remesurer, machine calme ; maillage en O 256 × 64 à 80 : pas convergé en 600 à
        800 it (avant C60, à revoir) ; compressible NACA M 0.7, α = 4° : pas convergé en 1 000 it.
@@ -111,7 +110,6 @@ turbulence, viscoélasticité.
 
 ## Décisions qui appartiennent à l'utilisateur (ne pas trancher seul)
 
-- Prototype d'interface (assistant de mise en données) : l'intégrer ou non (question du 22 décembre).
 - Rust ou C / C++ : mesuré, pas de réécriture utile (interpréteur 3 à 10 %) ; un noyau compilé d'essai en 3D reste possible, sur demande.
 - Publier une release (tag refusé depuis l'environnement).
 - Changer de langage / d'architecture (dont MPI ou cœur compilé, jalon C), supprimer une

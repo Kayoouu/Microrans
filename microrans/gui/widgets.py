@@ -364,6 +364,7 @@ def apply_plot_style():
 
     from ..postprocess import GRID, SURFACE, TEXT, TEXT_2
     mpl.rcParams.update({
+        "figure.dpi": 100,                           # un matplotlibrc à 200 rend les textes illisibles
         "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
         "axes.edgecolor": GRID, "axes.labelcolor": TEXT, "text.color": TEXT,
         "xtick.color": TEXT_2, "ytick.color": TEXT_2, "grid.color": GRID,

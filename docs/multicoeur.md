@@ -13,7 +13,7 @@ microrans sweep cavite_re100 --param physics.nu --values 0.005 0.01 0.02 0.04 -j
 microrans polar naca0012_polaire --alpha -4 14 2 -j 0         # 0 = tous les cœurs
 ```
 
-Dans le fichier de cas : `[sweep] jobs = 4`. Interface : page « 6. Calcul », cadre
+Dans le fichier de cas : `[sweep] jobs = 4`. Interface : page « Calcul », cadre
 « Polaire / balayage », champ **« Calculs en parallèle »**. Défaut : 1 (calcul séquentiel,
 comportement inchangé).
 

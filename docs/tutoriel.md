@@ -27,43 +27,50 @@ le long de l'axe vertical : c'est la référence classique pour vérifier un cod
 
 Lancer `microrans gui`, ou l'exécutable `microrans-gui` (`microrans-gui.exe` sous Windows).
 
+À gauche, **l'assistant** : l'arbre des étapes du cas (coche verte : complet ; triangle : à vérifier ; croix : erreur), et en
+haut la « Prochaine étape ». Un clic sur une étape ouvre sa page. L'ancienne liste numérotée reste disponible : menu
+Affichage, décocher « Assistant (arbre du cas) ».
+
 1. **Accueil.** Choisir, dans le groupe « Commencer ici », « Cavité entraînée, Re = 100 »
    (colonne « Durée » : 6 s). Sa description s'affiche sous la liste. Cliquer « Ouvrir
    l'exemple ».
-2. **2. Maillage.** L'interface y passe d'elle-même. Cliquer « Générer le maillage » :
+2. **Maillage.** L'interface y passe d'elle-même. Cliquer « Générer le maillage » :
    ```
    4096 cellules (4096 quadrilatères)
    non-orthogonalité max 0.0°, moyenne 0.0°
    asymétrie max 0.00, allongement max 1
    ```
    C'est un maillage régulier de 64 × 64 carrés, donc de qualité parfaite.
-3. **3. Physique** et **4. Conditions limites** : rien à changer.
-   - Page 3 : ν = 0.01 et modèle laminaire.
-   - Page 4 : le couvercle « lid » est une paroi qui se déplace à U = (1, 0) ; les trois
+3. **Physique** et **Conditions limites** : rien à changer.
+   - Physique : ν = 0.01 et modèle laminaire.
+   - Conditions limites : le couvercle « lid » est une paroi qui se déplace à U = (1, 0) ; les trois
      autres côtés (« walls ») sont des parois fixes.
-4. **6. Calcul.** Cliquer « Lancer le calcul ». Les résidus s'affichent pendant le calcul
+4. **Calcul.** Cliquer « Lancer le calcul ». Les résidus s'affichent pendant le calcul
    et doivent baisser.
-5. **7. Résultats.** L'interface y passe à la fin. Le résumé commence par :
+5. **Résultats.** À la fin s'ouvre **Résultats › Diagnostic** : « Convergé », et « Indépendance au maillage non
+   vérifiée », car un seul maillage a été calculé (« Calculer les 3 finesses » le ferait). Cliquer ensuite
+   **Résultats › Champs et efforts**. Le résumé commence par :
    ```
    Calcul stationnaire, laminaire — 4 096 cellules.
-   Convergé en 351 itérations.
+   Convergé en 17 itérations.
    ν = 0.01 m²/s, U = 1, L = 1 → Re = U L / ν = 100.
    ```
    Choisir un champ dans la liste (|U|, U_x, pression, vorticité…) et cliquer « Tracer
    le champ ». « Ouvrir le dossier de résultats » montre les fichiers écrits.
 6. **Changer le Reynolds.**
-   - Page 3 : ν = 0.0025 (soit Re = 400).
-   - Page 6 : « Lancer le calcul ».
-   - Le résumé affiche `Re = U L / ν = 400` et « Convergé en 312 itérations ».
+   - Physique : ν = 0.0025 (soit Re = 400).
+   - Calcul : « Lancer le calcul ».
+   - Le résumé affiche `Re = U L / ν = 400` et « Convergé en 29 itérations ».
 7. **Garder son cas** : menu Fichier, « Enregistrer sous… ». Le fichier `.toml` enregistré
    est le même que celui de la ligne de commande (§ 3). Dans un autre dossier, les fichiers
    qu'il cite en relatif (contour `.dat`, maillage importé) sont copiés à côté ; un fichier
    de reprise est cité par son chemin complet.
 
 Les sections 4 et 5 se font aussi dans l'interface :
-- **Profil sur une ligne** : page « 7. Résultats », « Tracer le profil ».
+- **Profil sur une ligne** : page « Champs et efforts », « Tracer le profil ».
 - **Cylindre** : Accueil, « Cylindre, Re = 20 ».
-- **Raffiner le maillage** : page « 2. Maillage », nombres de mailles.
+- **Raffiner le maillage** : page « Maillage », nombres de mailles, ou **Maillage › Proposition** : tailles calculées à partir du
+  nombre de Reynolds, chacune avec sa raison ; rien ne change avant « Appliquer ».
 
 ## 3. En ligne de commande
 
@@ -88,21 +95,21 @@ Le fichier de cas est un texte en sections :
 microrans run2d cavite_re100.toml
 ```
 ```
-Cas 2D : 4096 cellules, modèle Laminaire (ν_t = 0), ν = 0.01, stationnaire
+Cas 2D : 4096 cellules, modèle Laminaire (ν_t = 0), ν = 0.01, …, stationnaire
+Algorithme : couplé pression-vitesse (automatique)
 Maillage : non-orthogonalité max 0.0° (moy. 0.0°), asymétrie max 0.00
-  it     1  Ux=1.00e+00  Uy=0.00e+00  p=1.00e+00  continuity=1.94e-05
-  it   100  Ux=4.76e-04  Uy=7.49e-04  p=5.58e-04  continuity=5.05e-09
+  it     1  Ux=1.00e+00  Uy=0.00e+00  p=0.00e+00  continuity=1.12e-17
   …
-  convergé en 351 itérations (3.5 s)
+  convergé en 17 itérations (1.0 s)
 
 Calcul stationnaire, laminaire — 4 096 cellules.
-Convergé en 351 itérations (3.5 s).
+Convergé en 17 itérations (1.0 s).
 ν = 0.01 m²/s, U = 1, L = 1 → Re = U L / ν = 100.
 
 Efforts (coefficients : force / (½ U² L), par unité de profondeur) :
   frontière        Cd        Cl        Cm   y⁺ max
-  walls        0.3799  -0.06326    0.4984    0.497
-  lid         -0.3835   0.06281   -0.5389   0.7646
+  walls        0.4371  -0.06653    0.5762   0.6457
+  lid         -0.4387   0.06637   -0.6159    0.921
 …
 Résultats dans …/results/cavite_re100
 ```
@@ -143,12 +150,12 @@ tableau de Ghia et al. :
 
 | y | u de Ghia et al. (1982) | u de microrans (64 × 64) |
 |---|---|---|
-| 0.8516 | +0.2315 | +0.2357 |
+| 0.8516 | +0.2315 | +0.2361 |
 | 0.5000 | −0.2058 | −0.2086 |
-| 0.4531 | −0.2109 | −0.2132 |
-| 0.1719 | −0.1015 | −0.1016 |
+| 0.4531 | −0.2109 | −0.2133 |
+| 0.1719 | −0.1015 | −0.1018 |
 
-Sur les 17 points du tableau, l'écart maximal est de 0.004. Le tableau complet est dans
+Sur les 17 points du tableau, l'écart maximal est de 0.005. Le tableau complet est dans
 `microrans/fv2d/benchmarks.py`.
 
 ## 5. Changer un réglage sans modifier le fichier
@@ -157,7 +164,7 @@ Sur les 17 points du tableau, l'écart maximal est de 0.004. Le tableau complet 
 microrans run2d cavite_re100.toml --set physics.nu=0.0025 -o results/cavite_re400
 ```
 ```
-Convergé en 312 itérations (2.6 s).
+Convergé en 29 itérations (1.9 s).
 ν = 0.0025 m²/s, U = 1, L = 1 → Re = U L / ν = 400.
 ```
 
@@ -223,9 +230,9 @@ valeur extrapolée et une bande d'incertitude (README § 6, « Incertitude de ma
 volumique. Solution exacte (série de White) : vitesse débitante 3.5144.
 
 **Dans l'interface** : Accueil, groupe « 3D », « Conduite carrée laminaire (solution
-exacte) », « Ouvrir l'exemple » ; page « 2. Maillage », « Générer le maillage » (vue en
-perspective des frontières et coupe) ; page « 6. Calcul », « Lancer le calcul » ; page
-« 7. Résultats », « Plan de coupe (3D) » : `x =` et une cote vide (plan médian), puis
+exacte) », « Ouvrir l'exemple » ; page « Maillage », « Générer le maillage » (vue en
+perspective des frontières et coupe) ; page « Calcul », « Lancer le calcul » ; page
+« Champs et efforts », « Plan de coupe (3D) » : `x =` et une cote vide (plan médian), puis
 « Tracer le champ » : la section de la conduite.
 
 **En ligne de commande** :
@@ -248,15 +255,15 @@ Ce qui change par rapport à la 2D, dans le fichier :
 ```
 Cas 3D : 2048 cellules, modèle Laminaire (ν_t = 0), ν = 0.01, …, stationnaire
   …
-  convergé en 406 itérations (7.3 s)
+  convergé en 395 itérations (10.0 s)
 …
-Sonde (0.25, 0, 0) : Ux = 7.386, Uy = 1.633e-16, Uz = 1.762e-16, p = -6.703e-15.
-Vitesse moyenne dans le domaine : (3.528, 0, 0).
+Sonde (0.25, 0, 0) : Ux = 7.37, Uy = 2.517e-17, Uz = -1.562e-17, p = 1.188e-16.
+Vitesse moyenne dans le domaine : (3.512, 0, 0).
 ```
 
-Vitesse débitante 3.528 contre 3.5144 : +0.38 % avec 32 × 32 mailles dans la section
-(`--set mesh.ny=16 mesh.nz=16` : 3.567, +1.50 %). L'écart est divisé par 4 quand la maille
-l'est par 2 : la méthode est d'ordre 2, comme attendu.
+Vitesse débitante 3.512 contre 3.5144 : −0.06 % avec 32 × 32 mailles dans la section
+(`--set mesh.ny=16 mesh.nz=16` : 3.508, −0.17 %). L'écart est divisé par 2.7 quand la maille
+l'est par 2.
 
 Résultats : `U.png`, `p.png` (section x = 0.25), `line_diagonale.png` (profil sur la
 diagonale de la section), `wall_*.csv` (une par paroi), et **`fields.vtk`**, le champ 3D
@@ -265,14 +272,14 @@ filtre « Slice » (normale x, y ou z) pour une coupe quelconque, « Clip » pou
 l'intérieur.
 
 **Extruder un cas 2D.** Tout maillage 2D devient 3D avec `[mesh.extrude]` (dans
-l'interface : page « 2. Maillage », case « Extruder le maillage 2D en 3D », puis « Faces z
+l'interface : page « Maillage », case « Extruder le maillage 2D en 3D », puis « Faces z
 min / z max »). Le cylindre de la section 6 sur une couche entre deux plans de symétrie :
 ```
 microrans run2d cylindre_re20.toml --set mesh.extrude.nz=1 boundary.back.type=symmetry boundary.front.type=symmetry "boundary.farfield.U=[1,0,0]" "initial.U=[1,0,0]" -o results/cyl3d
 ```
 ```
 Calcul stationnaire, laminaire, 3D — 6 144 cellules.
-Convergé en 248 itérations (23.6 s).
+Convergé en 248 itérations (15.2 s).
   cylinder      2.011         0         0         0  0.06331
 ```
 Même C_d qu'en 2D (2.011). Les faces d'extrusion s'appellent `back` (z = z0) et `front`

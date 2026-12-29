@@ -3,6 +3,27 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-29 — C73 : départ au repos ; U24 : assistant intégré à l'interface
+
+- Accord de l'utilisateur (« jsp c'est quoi un assistant de mise en données mais vas y »). Prototype du 22 décembre relu règle par règle : sept règles
+  périmées (y⁺ visé, champ lointain, seuils, « repasser en linearUpwind », numéros de pages…). Ajoutés : trou et chambre, repère tournant, études 3D avec
+  perte de charge et chaleur. Durées et y⁺ prévus : exemple du trou 3.80 / 1.66 (calculés), prévus à 5 % près.
+- **Constat faux écrit puis retiré avant publication** : « l'hybride diverge autour d'un profil ». Mon cas d'essai n'avait pas `[initial] U`, que tous les exemples
+  ont. Fausses pistes, dans l'ordre : bord de fuite (matrice de correction du gradient amplifiée 20 fois, vrai mais sans effet), limitation de la correction (sept
+  variantes, toutes divergent), termes de bord. **Trouvé en imprimant, par itération, la maille où |U| est maximal** : un coin du domaine, |U| = 100 dès la 1re.
+- C73 : parti du repos, la 1re itération est presque indéterminée loin du corps. Départ par défaut en stationnaire : vitesse du champ lointain
+  (`case.start_velocity`). NACA 2412 hybride 19 152 : 97 it, C_d 0.01035 (O : 0.01035), C_l 0.5446 (0.5413) ; 0012 : 0.01143 / 0.4310 (0.01145 / 0.4305).
+  Maillage en O depuis le repos : converge quand même, mêmes valeurs.
+- Tutoriel : neuf chiffres d'avant C55 remesurés (cavité 17 it et pas 351…). Figures de l'interface : `figure.dpi` fixé à 100 (un matplotlibrc à 200 rendait les textes énormes).
+
+## 2026-12-29 — C72 : perte de charge du trou, mailles de la chambre
+
+- Une direction à la fois en axisymétrique : ce qui compte est le rapport entre mailles voisines. Chambre 1.70 selon le rayon +1.6 %, selon l'axe +2.3 % ; trou
+  selon le rayon 1.76 : −4.4 % et chaleur −5 %. Avertissement au-delà de 1.4 (`hole_ratios`, `_hole_warning`).
+- 3D : 9 maillages essayés, avec et sans rotation. Retenu : 6 / 10 / 36 / 16 / 20, 23 136 mailles (+27 %). Sans rotation 135.8 → 134.0 (limite ≈ 130).
+- 1.5 fois plus fin : ancien 133.8 / 231.4 (57 216), nouveau, en rotation, 231.2 (71 424). **En rotation l'ancien exemple tombait
+  juste (231.2) par compensation** ; le nouveau est à −0.6 % (229.7). Aucun gain en rotation, gain sans rotation : 4.5 → 3 %. Retenu pour l'erreur la plus grande des deux.
+
 ## 2026-12-29 — C68 : chaleur en rotation (agent `rotation`, relu et intégré)
 
 - La chaleur trop faible du canal tournant (−19 à −60 % côté instable) vient surtout du calcul en y seul, qui exclut les rouleaux longitudinaux de la DNS.

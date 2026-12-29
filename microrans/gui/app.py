@@ -207,7 +207,10 @@ class MainWindow(QMainWindow):
         self.quiet = False                      # pas de boîtes de dialogue (auto-test)
         self._build_ui()
         self._build_menu()
+        self.assistant = None
         self.load_cfg(self.cfg)
+        from .assistant import Assistant                  # arbre du cas, maillage proposé, diagnostic
+        self.assistant = Assistant(self)
         self.nav.setCurrentRow(0)
 
     # ================================================================== interface
@@ -324,8 +327,8 @@ class MainWindow(QMainWindow):
         title.setWordWrap(True)
         lay.addWidget(title)
         lay.addWidget(_note("Pour débuter : ouvrez un exemple de « Commencer ici », puis "
-                            "suivez les étapes de la colonne de gauche : « 2. Maillage » "
-                            "(Générer le maillage), « 6. Calcul » (Lancer), « 7. Résultats »."))
+                            "suivez les étapes de la colonne de gauche : « Maillage » "
+                            "(Générer le maillage), « Calcul » (Lancer), « Résultats »."))
         # exemples classés, durée indiquée (avant : 22 noms de fichiers en vrac, maillages
         # seuls mélangés aux calculs)
         self.examples = QTreeWidget()
@@ -792,6 +795,7 @@ class MainWindow(QMainWindow):
         box, f = _form("Conditions initiales et forces")
         f.addRow("Vitesse initiale (Ux, Uy[, Uz])", B.vec(("initial", "U"), (0.0, 0.0),
                                                           follow_dim=True))
+        f.addRow(_note("(0, 0) en stationnaire avec un champ lointain : départ à la vitesse du champ lointain."))
         f.addRow("Perturbation du sillage", B.sci(("initial", "perturbation"), None, True, "0"))
         f.addRow("Force volumique (fx, fy[, fz])", B.vec(("physics", "body_force"), (0.0, 0.0),
                                                           follow_dim=True))
@@ -1299,6 +1303,7 @@ class MainWindow(QMainWindow):
 
     def new_case(self):
         self.case_path = None
+        self.assistant.reset()
         self._mesh_only_file = False
         self.mesh = None
         self._mesh_of = None                  # réglages du maillage affiché (U14)
@@ -1319,6 +1324,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Lecture impossible", str(exc))
             return
         self.case_path = path
+        self.assistant.reset()
         self.mesh = None
         self._mesh_of = None                  # réglages du maillage affiché (U14)
         self.solver = None
@@ -2493,6 +2499,7 @@ class MainWindow(QMainWindow):
         for n in names:
             if n not in bnd:
                 bnd[n] = self._guess_bc(n, types.get(n, "patch"))
+                self.assistant.guessed.add(n)
                 self.log(f"Condition par défaut pour '{n}' : {bnd[n]['type']} (à vérifier)")
         for n in list(bnd):
             if n not in names:
@@ -2758,6 +2765,7 @@ class MainWindow(QMainWindow):
         self.errors.append(msg)
         self._cleanup()
         self.log(msg)
+        self.assistant.run_failed(msg)
         self.statusBar().showMessage("Échec", 5000)
         if not self.quiet:
             QMessageBox.warning(self, f"{self._what} n'a pas pu aboutir", user_message(msg))
@@ -2882,7 +2890,7 @@ class MainWindow(QMainWindow):
             if not mesh_only and getattr(self, "_mesh_only_file", False):
                 # avant U11, ν = 0.01 inventé par l'interface : calcul lancé sans physique
                 msg += ("\n\nLe fichier ouvert ne décrivait qu'un maillage (exemple mesh_*) : "
-                        "renseigner la physique (page « 3. Physique » : ν ou Re) et les "
+                        "renseigner la physique (page « Physique » : ν ou Re) et les "
                         "conditions limites (page « 4 ») avant de lancer, ou ouvrir un "
                         "exemple de calcul (page « Accueil »).")
             self.errors.append(msg)
@@ -2908,6 +2916,7 @@ class MainWindow(QMainWindow):
             cfg.setdefault("initial", {})["restart"] = str(restart)
         if not self._case_ok(cfg):
             return
+        self.assistant.run_started(copy.deepcopy(self.cfg))
         self._it0 = None
         self._plot_t = self._plot_cost = 0.0
         mesh = self._valid_mesh()
@@ -3040,6 +3049,7 @@ class MainWindow(QMainWindow):
         self.log(f"Résultats écrits dans {self.out_dir()}")
         self.nav.setCurrentRow(7)
         self.plot_field()
+        self.assistant.run_done(summary, solver)
 
     def plot_field(self):
         from ..fv2d.post import _body_size

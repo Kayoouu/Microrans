@@ -89,7 +89,7 @@ Maillage 'tube_gmsh_3d' : 1599 cellules (1599 tétraèdres), 457 sommets
   « Optimize 3D », ou une taille de maille plus régulière. En ligne de commande, ajouter
   `-optimize_netgen` (tube ci-dessus : de 58° à 43°).
 
-Dans l'interface : page « 2. Maillage », type « Importer un fichier », « Parcourir… ». La
+Dans l'interface : page « Maillage », type « Importer un fichier », « Parcourir… ». La
 ligne sous le chemin indique « Maillage 3D, 1599 cellules. » ; « Générer le maillage »
 affiche la même liste. Les vitesses passent à 3 composantes (colonne « Uz »).
 
