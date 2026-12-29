@@ -257,7 +257,7 @@ Exemples complets : `microrans examples` ; tutoriel : `docs/tutoriel.md`.
 | `axisymmetric` | true : axisymétrique (x = axe, y = rayon) |  |
 | `swirl` | true : rotation propre (axisymétrique) | incompressible seulement |
 
-### `[physics.model_options]` — options du modèle (sa : ft2, rotation_correction ; sst : rotation_correction (true d'office avec [rotation]) ; sst_gamma : kato_launder ; ke : compact_terms = false, termes D et E d'avant C69) (incompressible seulement)
+### `[physics.model_options]` — options du modèle (sa : ft2, rotation_correction ; sst : rotation_correction (true d'office avec [rotation]), buoyancy_production (turbulence produite ou amortie par la flottabilité, défaut false) ; sst_gamma : kato_launder ; ke : compact_terms = false, termes D et E d'avant C69) (incompressible seulement)
 
 Contenu libre, sous la forme `nom = valeur`.
 

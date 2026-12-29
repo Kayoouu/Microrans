@@ -1,6 +1,6 @@
 """Écoulements turbulents en rotation, 2D : docs/repere_tournant.md § 3.
 
-    PYTHONPATH=. python tools/validation/canal_tournant.py [canal] [chaleur] [reperes]
+    PYTHONPATH=. python tools/validation/canal_tournant.py [canal] [chaleur] [reperes] [rouleaux]
 
 canal   : canal plan tournant autour de z, Re_b = U_b h/ν = 20 000 (h : demi-hauteur), Ro = 2Ωh/U_b ; vitesse de
           frottement de chaque paroi rapportée au canal fixe. Référence : simulation directe de Brethouwer
@@ -9,7 +9,10 @@ chaleur : le même canal, parois à deux températures différentes, Pr = 0.71 (
           article, figure 17a (valeurs tirées du tracé vectoriel) ; Nu = 2h q / (α ΔT) d'une paroi à l'autre, Nu* de
           chaque côté du point de cisaillement nul (équations 8 et 9 ; 1 en laminaire). ≈ 10 min.
 reperes : couette circulaire turbulente calculée dans le repère fixe puis dans le repère du cylindre intérieur ;
-          les couples doivent être égaux. ≈ 5 min."""
+          les couples doivent être égaux. ≈ 5 min.
+rouleaux : le canal de `chaleur`, calculé dans son plan transversal (une maille dans le sens de l'écoulement) : les rouleaux
+          longitudinaux que Coriolis crée près de la paroi instable apparaissent, un calcul à une dimension les exclut.
+          ≈ 10 min."""
 import sys
 import time
 import warnings
@@ -18,6 +21,7 @@ import numpy as np
 
 from microrans.fv2d.solver import Settings, Solver2D
 from microrans.mesh2d.blocks import block_mesh, channel_mesh
+from microrans.mesh3d import extrude
 
 DNS = {0.15: (1.107, 0.825), 0.45: (0.964, 0.594), 0.65: (0.851, 0.505), 0.9: (0.677, 0.365)}   # instable, stable
 HEAT = {0.0: (28.21, 23.07, 23.07), 0.15: (28.60, 40.70, 11.82), 0.45: (15.63, 44.62, 4.42),
@@ -67,13 +71,13 @@ def canal():
                       f"{time.perf_counter() - t0:.0f} s)", flush=True)
 
 
-def nusselt(s, lo, hi, al):
+def nusselt(s, lo, hi, al, flow=0):
     """Nu, Nu* instable, Nu* stable : équations 7 à 9 de l'article (h = 1, ΔT = 1)."""
     q = [abs(s.wall_heat_flux(k)[1]).mean() for k in ("bottom", "top")]
     y, V, y0 = s.mesh.cell_centers[:, 1] - 1.0, s.mesh.cell_volumes, -1.0 + 2.0 * lo ** 2 / (lo ** 2 + hi ** 2)
     out = [2.0 * np.mean(q) / al]
     for i, w, Tw, qw in ((y < y0, -1.0, 0.0, q[0]), (y > y0, 1.0, 1.0, q[1])):
-        Tm = V[i] @ (s.U[i, 0] * s.T[i]) / (V[i] @ s.U[i, 0])
+        Tm = V[i] @ (s.U[i, flow] * s.T[i]) / (V[i] @ s.U[i, flow])
         out.append(0.625 * qw * abs(y0 - w) / (al * abs(Tw - Tm)))
     return out, abs(q[0] / q[1] - 1.0)
 
@@ -91,6 +95,56 @@ def chaleur():
                   + " / ".join(f"{a:.2f} ({100 * (a / b - 1):+.0f} %)" for a, b in zip(nu, HEAT[Ro]))
                   + f" ; u_τ {lo * 20000:.0f} / {hi * 20000:.0f}, flux des deux parois à {gap:.0e} près, {it} it, "
                   f"{'convergé' if ok else 'NON convergé'}, {time.perf_counter() - t0:.0f} s", flush=True)
+
+
+def rolls(Ro, width, nz, ny=64, correction=True, max_iter=3000, amplitude=0.05):
+    """Canal tournant, x en travers (périodique, `width`), y d'une paroi à l'autre, z le long de l'écoulement ; départ : solution à une
+    dimension + un tourbillon d'amplitude 0.05 U_b. Paroi instable : y = 0. Renvoie (u_τ instable, stable, Nu, Nu*, Nu*, v') toutes
+    les 50 itérations sur le dernier tiers : les rouleaux ne se fixent pas toujours."""
+    nu, b = 1.0 / 20000.0, None
+    for R in sorted({0.0, min(Ro, 0.15), Ro}):
+        b = channel("sst", R, ny, b, correction, {"Pr": 0.71})
+    s1, f, _, _, _ = b
+    m = extrude(channel_mesh(width, 2.0, nz, ny, first_height=0.5 * nu / 0.05), 0.0, 0.1, 1, periodic=[("back", "front")])
+    s = Solver2D(m, nu, {"bottom": {"type": "wall", "T": 0.0}, "top": {"type": "wall", "T": 1.0}}, model="sst",
+                 energy={"Pr": 0.71}, model_options={"rotation_correction": correction}, body_force=(0.0, 0.0, f),
+                 initial_U=(0.0, 0.0, 1.0), rotation={"omega": [-Ro / 2.0, 0.0, 0.0]}, reference_velocity=1.0,
+                 settings=Settings(algorithm="SIMPLEC", tol=1e-9, max_iter=max_iter, relax_U=0.8))
+    x, y, V = m.cell_centers[:, 0], m.cell_centers[:, 1], m.cell_volumes / m.cell_volumes.sum()
+    y1 = s1.mesh.cell_centers[:, 1]
+    o = np.argsort(y1)
+
+    def start(v):
+        return np.interp(y, y1[o], np.asarray(v)[o])
+    k, a = 2.0 * np.pi / width, amplitude
+    s.U[:, 2], s.T, s.nut = start(s1.U[:, 0]), start(s1.T), start(s1.nut)
+    s.state = {n: start(v) for n, v in s1.state.items()}
+    s.U[:, 0] = a * np.cos(k * x) * np.sin(np.pi * y)
+    s.U[:, 1] = a * np.sin(k * x) * np.sin(np.pi * y / 2.0) ** 2
+    out, last = [], [1.0]
+
+    def follow(s, it):
+        Ub = V @ s.U[:, 2]                                      # force ajustée pour garder le débit
+        s.body_force = (0.0, 0.0, s.body_force[2] * (1.0 + 0.02 * (1.0 - Ub) - 0.2 * (Ub - last[0])))
+        last[0] = Ub
+        if it % 50 == 0 and it > 2 * max_iter // 3:
+            F = s.forces()
+            lo, hi = (np.sqrt(abs(F[w]["viscous"][2]) / (0.1 * width)) for w in ("bottom", "top"))
+            out.append([lo, hi, *nusselt(s, lo, hi, nu / 0.71, 2)[0], np.sqrt(V @ (s.U[:, :2] ** 2).sum(axis=1))])
+    s.run_steady(callback=follow)
+    return np.array(out)
+
+
+def rouleaux():
+    print("Canal tournant avec rouleaux longitudinaux, SST : écarts à la DNS, minimum et maximum sur le dernier tiers des itérations")
+    for Ro, width, nz, correction in ((0.15, 3.0 * np.pi, 144, True), (0.15, np.pi, 48, False), (0.45, 3.0 * np.pi / 8.0, 24, True),
+                                      (0.65, 3.0 * np.pi / 8.0, 24, True)):
+        t0, r = time.perf_counter(), rolls(Ro, width, nz, correction=correction)
+        e = 100.0 * (r[:, :5] / np.array([DNS[Ro][0] / 20.0, DNS[Ro][1] / 20.0, *HEAT[Ro]]) - 1.0)
+        print(f"  Ro {Ro}, largeur {width:.2f} h, {nz} x 64 mailles{'' if correction else ', sans correction'} : "
+              + ", ".join(f"{n} {a:+.0f} à {b:+.0f} %" for n, a, b in zip(
+                  ("u_τ instable", "u_τ stable", "Nu", "Nu* instable", "Nu* stable"), e.min(axis=0), e.max(axis=0)))
+              + f" ; vitesse des rouleaux {r[:, 5].mean():.3f} U_b, {time.perf_counter() - t0:.0f} s", flush=True)
 
 
 def ring(n, layers=28, r1=0.5, r2=1.0):
@@ -134,5 +188,5 @@ def reperes():
 
 if __name__ == "__main__":
     warnings.simplefilter("ignore")
-    for name in sys.argv[1:] or ("canal", "chaleur", "reperes"):
-        {"canal": canal, "chaleur": chaleur, "reperes": reperes}[name]()
+    for name in sys.argv[1:] or ("canal", "chaleur", "reperes", "rouleaux"):
+        {"canal": canal, "chaleur": chaleur, "reperes": reperes, "rouleaux": rouleaux}[name]()

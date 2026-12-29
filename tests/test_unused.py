@@ -41,6 +41,8 @@ CASES = [
     (_ex("sang_carreau_artere", physics={"viscosity": {**_ex("sang_carreau_artere")["physics"][
         "viscosity"], "tau_y": 0.1}}), "tau_y : sans effet pour la loi carreau"),
     (_ex("cylindre_re20", physics={"reference_area": 2.0}), "reference_area : sans effet en 2D"),
+    (_ex("cavite_re100", physics={"model": "sst", "model_options": {"buoyancy_production": True}}),
+     "buoyancy_production : sans effet sans flottabilité"),
     (_ex("cavite_re100", output={"average_from": 1.0}), "average_from : sans effet en stationnaire"),
     (_ex("cavite_re100", initial={"restart_mode": "fields"}), "sans fichier de reprise"),
     # compressible

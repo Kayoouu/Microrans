@@ -1428,7 +1428,8 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    turbulente en rotation** : comparée à des mesures de la NASA (conduit carré, Re = 25 000), trop forte sur la paroi vers laquelle Coriolis
    pousse l'air (4 à 24 % avant C67 ; 4 à 11 % depuis, sur le seul cas refait), **fausse sur la paroi opposée, la plus chaude** (refroidissement jusqu'à 60 % trop faible avec le réglage par défaut,
    jusqu'à 96 % trop fort sans la correction de rotation ; la mesure y est presque toujours entre les deux). Ne pas dimensionner
-   une pièce sur un seul calcul. Frottement turbulent : SST (corrigé) est à 1 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
+   une pièce sur un seul calcul. En canal plan, un calcul à une dimension exclut les rouleaux longitudinaux et donne 21 à 60 % de chaleur en moins ; le calculer dans la
+   section (§ 3.6). Frottement turbulent : SST (corrigé) est à 1 à 7 % de la DNS d'un canal, SA jusqu'à 35 % ; les autres
    modèles ignorent la rotation (avertissement). Trou rond court avec son entrée
    (`trou_radial_tournant_3d`) : vérifié en laminaire, aucune mesure trouvée en turbulent ; temps et mémoire : § 5 du même document ;
    `docs/repere_tournant.md` § 3.18 et 4.

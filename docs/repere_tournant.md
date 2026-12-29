@@ -12,6 +12,7 @@ mémoire, § 5) faites.
 |---|---|
 | Laminaire : frottement, débit, température | **oui**, à moins de 0.5 % de références exactes ou indépendantes |
 | Turbulent, frottement (SST) | à 1 à 7 % d'une simulation directe (§ 3.6) |
+| Turbulent, chaleur, canal plan (SST) | −10 à +3 % à 2Ωh/U = 0.15, jusqu'à −26 % à 0.45 et −55 % à 0.65, rouleaux longitudinaux résolus ; −21 à −60 % à une dimension (§ 3.6) |
 | Turbulent, chaleur, paroi vers laquelle Coriolis pousse l'air | trop forte de 4 à 24 % par rapport aux mesures de la NASA, conduit carré (§ 3.18) |
 | Turbulent, chaleur, paroi opposée (la plus chaude) | **non** : refroidissement jusqu'à 60 % trop faible ; à encadrer par deux calculs (§ 3.18) |
 | Trou rond court, entrée à arête vive, turbulent | **non** : aucune mesure trouvée (§ 3.17) |
@@ -139,6 +140,12 @@ Refusés, avec un message : axisymétrique (utiliser `swirl`, repère fixe), cha
   dépend pas (écart ≤ 5e-7).
 - **Turbulence** : production calculée avec la vorticité absolue (rot U + 2Ω) dans Spalart-Allmaras, et multipliée par la
   fonction f_r1 de Spalart et Shur, bornée à [0 ; 1.25] pour SST (Smirnov et Menter 2009).
+- **Turbulence produite ou amortie par la flottabilité** (C68, SST, **désactivée par défaut** :
+  `[physics.model_options] buoyancy_production = true`) : G_k = −β g_i u_i'T' ajouté à k, γ ω/k G_k à ω ; g : centrifuge, ou pesanteur ;
+  u_i'T' = −0.3 k/ε u_i'u_j' ∂T/∂x_j (Daly et Harlow, constante de mémoire ; forme de G_k et de son terme dans ω lue dans arXiv 2512.01308). Nul dans les mailles
+  de paroi avec lois de paroi. Mesuré : convection naturelle entre deux parois verticales (Ra = 2e7, `convection_naturelle.py`), Nu −21 % puis −18 % de la DNS
+  (−16 puis −12 % avec `Pr_t = 0.85`) : mieux, pas juste. En rotation, **rien de
+  conclu** : le conduit de la NASA (§ 3.18 ; 0.24 ; 0.13) n'est pas convergé à 1e-5 en 1 500 itérations (résidu de pression 2.5e-4).
 - **Schémas explicites** : 2ΩΔt entre dans la limite de stabilité (`adjust_dt`, choix automatique, message).
 
 ## 3. Validation
@@ -243,8 +250,8 @@ Vitesse de frottement de chaque paroi, divisée par celle du canal immobile. Ré
 - Bilan : la somme des frottements égale la force motrice (1.0000).
 - Avant le 27 décembre, ce tableau donnait 0.988 au lieu de 0.964 (valeur prise dans un extrait de moteur de recherche).
 
-**Chaleur : mauvais.** Même canal, parois à deux températures fixes, Pr = 0.71, sans flottabilité. Nombre de Nusselt de l'article
-(figure 17a) : Nu d'une paroi à l'autre, Nu* de chaque côté ; écart à la DNS entre parenthèses.
+**Chaleur, calcul à une dimension (y seul) : mauvais.** Même canal, parois à deux températures fixes, Pr = 0.71, sans flottabilité. Nombre de
+Nusselt de l'article (figure 17a) : Nu d'une paroi à l'autre, Nu* de chaque côté ; écart à la DNS entre parenthèses.
 
 | 2Ωh/U | | DNS | SST corrigé | SST sans correction | SA corrigé |
 |---:|---|---:|---:|---:|---:|
@@ -256,13 +263,42 @@ Vitesse de frottement de chaque paroi, divisée par celle du canal immobile. Ré
 | 0.65 | Nu* instable | 41.2 | 16.4 (−60 %) | – | 10.0 (−76 %) |
 | 0.65 | Nu* stable | 2.89 | 1.99 (−31 %) | – | 0.98 (−66 %) |
 
-(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change d'au plus 1.2 %.) Mesuré avec le Prandtl turbulent
-variable (C67, [`chaleur_turbulente.md`](chaleur_turbulente.md)). **Il corrige le canal immobile** (+4 % au lieu de +11 % avec 0.85 partout ; d'une paroi
-à l'autre, +15 % au lieu de +21 %) **et aggrave les cas tournants**, déjà trop bas : SST corrigé donnait −19, −15, −43, −22, −58 et −20 % dans l'ordre du
-tableau. Le frottement est bon, la chaleur non. **Cause** : la DNS montre que la turbulence côté instable transporte beaucoup mieux la chaleur que la
-quantité de mouvement (nombre de Prandtl turbulent sous 0.2 à forte rotation) ; ici il n'est jamais inférieur à 0.85. C'est une limite du modèle,
-pas une erreur de calcul. Dans un conduit fermé, l'écoulement secondaire transporte aussi la chaleur, et lui est calculé : l'écart y est
-plus petit (§ 3.18).
+(64 mailles ; sur 128 mailles et une première maille deux fois plus fine, SST change d'au plus 1.2 %. Prandtl turbulent par défaut, C67.)
+
+**Cause principale (C68, 29 décembre 2026) : ce calcul exclut les rouleaux longitudinaux.** La DNS montre, côté instable, de grands tourbillons
+allongés dans le sens de l'écoulement ; ils transportent la chaleur vers la paroi. Un calcul en y seul ne peut pas les contenir. Refait dans la
+section (x, y), périodique en travers, départ perturbé, SST corrigé, le même modèle les entretient seul. Écart à la DNS, minimum et maximum sur le
+dernier tiers de 3 000 itérations (les rouleaux ne se fixent pas toujours) :
+
+| 2Ωh/U (largeur, mailles) | | y seul, défaut (0.85) | rouleaux, défaut (Kays-Crawford) | rouleaux, `Pr_t = 0.85` |
+|---|---|---:|---:|---:|
+| 0.15 (3πh, celle de la DNS ; 144 × 64) | Nu* instable | −23 (−19) % | −10 % | **−5 à −4 %** |
+| | Nu* stable | −21 (−15) % | −6 à −4 % | **+1 à +3 %** |
+| | Nu d'une paroi à l'autre | (−24) % | −7 à −5 % | **−1 à +1 %** |
+| 0.45 (3πh/8, une paire ; 24 × 64) | Nu* instable | −46 (−43) % | −14 % | **−9 %** |
+| | Nu* stable | −31 (−22) % | −26 à −25 % | **−17 à −16 %** |
+| | Nu d'une paroi à l'autre | (−44) % | −32 à −31 % | **−25 à −24 %** |
+| 0.65 (3πh/8, une paire ; 24 × 64) | Nu* instable | −60 (−58) % | −55 à −38 % | **−53 à −34 %** |
+| | Nu* stable | −31 (−20) % | −30 à −16 % | **−18 à −2 %** |
+| | Nu d'une paroi à l'autre | (−50) % | −48 à −43 % | **−41 à −35 %** |
+
+Frottement (u_τ, paroi instable ; stable), le même pour les deux réglages : −3 à −2 % ; 0 à +1 % (0.15), +5 % ; +2 à +3 % (0.45), +1 à +8 % ; +4 à
++7 % (0.65).
+
+- **Rouleaux résolus, `Pr_t = 0.85` est plus près de la DNS que le défaut**, dans les neuf lignes : le défaut transporte 5 à 9 points de moins à
+  0.15 et 0.45. À 0.65 les deux restent mauvais. Contre la NASA (§ 3.18), c'est l'inverse sur la paroi bien refroidie, à la seule condition refaite,
+  et rien ne les départage sur l'autre.
+- **Sans correction de rotation**, à 0.15 (largeur πh) : Nu* stable +84 à +92 % (0.85 : +96 à +104 %), u_τ stable +23 %. Les rouleaux ne remplacent pas la correction.
+- **La largeur compte** (0.85) : à 0.15 sur πh, une seule paire oscille : Nu* −5 à +15 % côté instable, −10 à +6 % de l'autre ; à 0.45 sur πh, Nu* instable −31 à
+  −12 % au lieu de −9 %. La largeur 3πh/8 est l'espacement vu dans la DNS à 0.45, repris à 0.65 ; le domaine entier de la DNS (3πh) n'a été calculé qu'à 0.15. Maillage : 96 × 96 à
+  0.15 (πh), Nu* de −2 à +18 % et −9 à +1 % ; 48 mailles au lieu de 24 à 0.45, rien ne change.
+- **Ce qui reste** : à 0.45 et 0.65, la DNS donne un nombre de Prandtl turbulent sous 0.2 côté instable, jamais inférieur à 0.85 ici. Une part de
+  cette valeur vient des rouleaux, que la DNS compte dans la turbulence ; l'autre part manque au modèle.
+- **Dans un conduit fermé ou un trou, le calcul 3D contient déjà l'écoulement secondaire** : cette erreur-là est celle du calcul à une dimension, pas celle
+  d'un vrai trou (§ 3.18).
+- **Essayé, pas gardé** : modèle algébrique explicite des contraintes (EARSM, Wallin et Johansson, avec k-ω de Hellsten). Avec rouleaux et
+  `Pr_t = 0.85`, Nu d'une paroi à l'autre plus près de la DNS à 0.45 (−9 à −8 %) et 0.65 (−33 à −30 %), mais Nu* instable +18 à +20 %, et frottement moins bon que
+  SST corrigé : +10 à +14 % à 0.45 au lieu de +2 à +5 %, +7 à +8 % côté stable à 0.15 au lieu de 0 à +1 %.
 
 ### 3.7 Conduite ronde tournante, turbulente (Re = 20 000, y⁺ ≈ 0.7, 832 mailles)
 
@@ -356,8 +392,8 @@ Avec une flottabilité double (2Ωd/U = 0.48, β ΔT ≈ 0.13), **aucune solutio
 près de la paroi est poussé contre l'écoulement, et l'écoulement établi bascule. Un trou réel, court, est à calculer avec
 son entrée et son débit imposé.
 
-Le sens est le bon (la paroi vers laquelle Coriolis pousse le fluide est mieux refroidie). L'effet de la flottabilité sur la
-production de turbulence n'est pas modélisé.
+Le sens est le bon (la paroi vers laquelle Coriolis pousse le fluide est mieux refroidie). La flottabilité n'agit pas sur la
+production de turbulence, sauf option (§ 2, `buoyancy_production`).
 
 ### 3.15 Trou avec son entrée, laminaire, sans rotation
 
@@ -514,12 +550,13 @@ débit à 0.24, 22 % à 0.35, presque la moitié à 0.475) :
 - les autres calculs convergent à 1e-5 en 256 à 452 itérations.
 
 Reproduire : `PYTHONPATH=.:tools/validation python tools/validation/conduit_carre_nasa.py tout` (≈ 1 h 30 sur un cœur) et
-`canal_tournant.py chaleur` (§ 3.6, 1 min).
+`canal_tournant.py chaleur` (§ 3.6, 1 min) ; rouleaux : `canal_tournant.py rouleaux` (≈ 12 min).
 
 ## 4. Pas validé, ou limites
 
 1. **Échange de chaleur turbulent en rotation** (§ 3.18) : comparé à des mesures sur un conduit carré. 4 à 24 % trop fort sur la paroi vers laquelle Coriolis
-   pousse l'air, **faux de 17 à 60 % sur la paroi opposée** (trop peu refroidie), en canal plan de 15 à 58 % (§ 3.6). **Ne pas
+   pousse l'air, **faux de 17 à 60 % sur la paroi opposée** (trop peu refroidie). En canal plan calculé à une dimension, 21 à 60 % trop faible ; avec les
+   rouleaux longitudinaux, 4 à 10 % à 2Ωh/U = 0.15, 14 à 26 % à 0.45, 16 à 55 % à 0.65 (§ 3.6). **Ne pas
    dimensionner une pièce sur un seul calcul** : faire les deux (avec et sans correction de rotation) et garder l'intervalle.
    Domaine essayé : Re = 25 000, Ωd/V ≤ 0.475, Δρ/ρ ≤ 0.13, écoulement qui s'éloigne de l'axe. **Pas essayé** : autres Re, écoulement vers l'axe,
    trou incliné, Δρ/ρ plus grand. La thermique suppose β|T − T_ref| petit et la masse volumique indépendante de la pression

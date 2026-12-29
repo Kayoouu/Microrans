@@ -1,93 +1,28 @@
-# État du projet (mis à jour le 2026-12-29)
+# État du projet (mis à jour le 2026-12-29 ; allégé ce jour-là, texte complet d'avant : `git show e3ebcaa:.claude/memoire/etat.md`)
 
 ## Où on en est
 
-- **Priorité depuis le 2026-12-26 : trou radial tournant** (thermique, fluide, centrifuge, Coriolis) sur
-  le PC de l'utilisateur ; 5 étapes, texte exact en tête de `a_faire.md`. Périmètre élargi autorisé pour ça.
-- **T1 fait (C63, 26 décembre)** : repère tournant `[rotation]` en 2D et 3D, laminaire, validé sur la rotation solide,
-  Ekman, Taylor-Couette, cavité, oscillation d'inertie (`docs/repere_tournant.md`, `tools/validation/repere_tournant.py`).
-  **C63** : schémas explicites faux sans message dès
-  qu'une force est normale à une paroi (convection naturelle RK3 : vitesse fausse de 31 %, flux +5.6 %), corrigé.
-- **T2 fait (C64, U22, 26 décembre)** : canal et conduite tournants. Laminaire : 0.04 à 0.33 % d'un code spectral ;
-  turbulent : SST corrigé (Spalart-Shur) à 0 à 7 % de la DNS du canal, 2 à 3 % de la loi d'Ito et Nanbu ; SA jusqu'à 35 %
-  trop bas. SST pas convergé à 2Ωh/U ≥ 0.9.
-- **T3 fait (C65, 26 décembre)** : flottabilité centrifuge, échauffement par compression (`[energy] cp`). Laminaire validé
-  (conduite chauffée tournante : ≤ 0.3 % d'un code spectral). **C65** : repère tournant faux sur triangles (vitesse 5 à 50 %).
-- **T4 fait (U23, 26 décembre)** : `[mesh] type = "hole"` (trou + chambre, hexaèdres), exemple `trou_radial_tournant_3d`
-  (18 192 mailles, 321 it depuis C70), formulaires de l'interface (trou, repère tournant, cp, gravité), table « Entrées et
-  sorties » et perte de charge dans le résumé, `T.png`. Laminaire : ≤ 0.2 % (sans rotation), ≤ 0.9 % (établi, tournant).
-  **Turbulent pas validé** (docs § 3.17).
-  Depuis C70, plus aucun réglage de convergence à donner en 3D turbulent ; `relax_p = 0.7` est à retirer des fichiers.
-- **T5 fait (26 décembre ; depuis C66 : exemple 193 s, ×2 avec `relax_U = 0.8` ≈ 425 it, docs § 5)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
-  ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. L'oscillation de la
-  bulle d'entrée, en rotation, a disparu avec C66 (docs § 4 point 9).
-- **C71 fait (29 décembre)** : **régression de C66 corrigée** (k-ω, SST sur triangles ou prismes aplatis à la paroi : débit −26 / −23 %, « convergé ») ;
-  canal 1D k-ω et SST à 0.1 % (y₁⁺ 0.2) ; avertissement y⁺ : un seuil par modèle (SA 3.5, k-ω et SST 2.5, SST + γ 3, k-ε 1). Pas corrigé : SST + γ
-  sur triangles aplatis (débit +42 %, non convergé). k-ε construit à la main en Python sans `start_solver` : turbulence éteinte dès y⁺ 2.5 (README § 8, point 5).
-- **C70 fait (29 décembre)** : un calcul stationnaire qui tourne en rond baisse seul `relax_U` et `relax_turb` automatiques (`_watch_cycle`,
-  trois fois au plus, message). Trou à 145 536 mailles, tous réglages par défaut : convergé en 797 it (bloqué à 5e-3 avant) ; canal SST à
-  2Ωh/U 0.9 : 698 it. Exemple du trou au schéma par défaut : chaleur 9.92e-3, Nu 28.4, perte de charge 231.2 (docs § 3.17, § 4 point 9).
-- **C67 fait (29 décembre)** : Prandtl turbulent de Kays-Crawford par défaut (sauf k-ε) : chaleur SST en tuyau et canal +10 → +3 % des DNS ;
-  moins bon en conduite carrée (−6 à −7 %) et en canal tournant. Trou tournant : chaleur −5.6 %, Nu 28.7. `docs/chaleur_turbulente.md`.
-- **C69 fait (29 décembre)** : k-ε à −0.1 % de la solution exacte de ses équations sur maillage fin (tuyau, 192 mailles) ; le modèle lui-même est à
-  −7.5 % de Prandtl en tuyau, et a plusieurs solutions sur un profil : à ne pas utiliser pour ça.
-- **C66 fait (28 décembre, « Corriger la chaleur »)** : ω résolu sous la forme g = 1/√ω (2D, 3D), ν_t aux faces en puissance de y. Tuyau : λ à
-  0.7 % et Nu à 0.4 % de la limite des maillages fins jusqu'à y⁺ = 1.4 (avant : −11 et −5.4 %). Exemple du trou : chaleur 9.89 → 10.61e-3,
-  mais perte de charge +6 % sur maillage léger (avant +0.5 %, limite 130). **Montre que SST surestime la chaleur** (canal +11 % sur la DNS, paroi
-  bien refroidie du conduit NASA jusqu'à +24 %) : l'erreur de maillage le cachait. **Paroi chaude en rotation : pas corrigée** (modèle).
-- **T6 fait (27 décembre)** : ntrs.nasa.gov et arxiv.org autorisés par l'utilisateur ; DNS de Brethouwer (1710.10931) et NASA CR-4396
-  (NTRS 19910021175) lues. Chaleur turbulente en rotation, conduit carré, contre 30 mesures : paroi où pousse Coriolis −7 à +18 % (avant C66 ; depuis, voir docs),
-  **paroi opposée refroidie jusqu'à 62 % trop peu** (sans correction de rotation : jusqu'à 86 % trop) ; mesure entre
-  les deux calculs 25 fois sur 30. En canal plan, chaleur −20 à −60 % (Prandtl turbulent réel < 0.2, ici 0.85).
-  `docs/repere_tournant.md` § 3.6 et 3.18, `tools/validation/conduit_carre_nasa.py`. Trou rond court à arête vive : aucune mesure trouvée.
-- Toujours refusés par le réseau : cambridge.org, kth.se, ansyshelp, altair, openfoam.com, turbmodels.larc.nasa.gov, export.arxiv.org.
-- Pause du 24 au 26 décembre, levée par l'utilisateur (« Go »). Les relances programmées restent
-  désactivées (horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, fin `trig_01JSBfoaWDtZZ1uT2L5GFTGo`, quotidienne
-  `trig_01RCTjquBZw82GuKW83rPuSG`) : ne pas les réactiver sans demande.
-- **C62** (26 décembre) : **compressible faux à faible Mach sans message** (profil Re = 1 000, M = 0.05 :
-  C_l +24 à 26 %), sillage freiné par le champ lointain, corps épais à M ≥ 2 incalculables ; tous corrigés
-  (`low_mach`, `shock_fix`, pression imposée en sortie du champ lointain). `docs/compressible.md` § 3.7 à 3.9.
-- `en_cours/prototype_interface.patch` : assistant de mise en données (`microrans/assistant.py`,
-  `gui/assistant.py`, tests ; base 83054a7), écrit par un agent, non intégré : **attend la décision de
-  l'utilisateur** (question posée le 22 décembre).
-- microrans : outil RANS / URANS 1D, 2D, 3D (périmètre réduit) avec mailleur, interface
-  PySide6 et exécutables PyInstaller Windows / Linux (CI GitHub Actions).
-- **C61** (23 décembre) : **instationnaire implicite faux ou divergent depuis C55, souvent sans
-  message** (cylindre Re = 20 : C_d 29.9 au lieu de 2.01) ; projection incrémentale rotationnelle, θ de
-  Crank-Nicolson automatique (`cn_theta = "auto"`), message si la vitesse change de sens à chaque pas ; banc
-  `tools/dev/banc_instationnaire.py` (20 cas depuis C63). **Les exécutables d'avant C61 sont concernés.**
-- **C60** (23 décembre) : **profil lu dans un fichier, C_d jusqu'à 2.4 fois trop grand à 10°**
-  (une maille au bord d'attaque) ; courbe lisse entre les points du fichier (`[[bodies]] smooth`), points
-  resserrés selon la courbure et vers le bord de fuite pour tous les corps (`[mesh] surface_points`),
-  avertissements : couches normales trop espacées, corps plus grand que le domaine, longueur de référence.
-  O et C extrapolés : C_l 0.4310 / 0.4309, C_d 0.01145 / 0.01144 (NACA 0012 à 4°).
-- **C59** (23 décembre) : champ lointain d'un corps isolé (2D, extrudé, compressible) corrigé de
-  la vitesse induite ; `[boundary.<nom>] vortex = "auto"` (défaut), `"none"`, `[x, y]` ; efforts des profils :
-  C_d −4 % à 4°, −13 % à 10 et 14° (R = 30). Cylindre Re = 20 : 2.011 (référence 2.000).
-- **C55 à C58** (23 décembre) : schémas plus précis par défaut (`convection_U`,
-  `convection_T = "kappa"`, κ `"auto"` : 0 sur triangles / tétraèdres, `rhie_chow = "auto"`, `wall_order = 2`,
-  ν non newtonienne aux faces) ; diffusion de k, ω, ε d'ordre 2 sur maillage non orthogonal ; révision du
-  code écrite dans chaque résultat ; k, ω, ε résolus avec une tolérance par maille, k-ε démarré depuis
-  SST. Chiffres : README § 5.4, § 6, § 8 point 5. À refaire : `docs/calculs_a_refaire.md`.
-- **Audit 4 en cours** : campagnes sans référence extérieure, c18 (invariances), c19 (clés sans
-  effet), c20 (bilans), c21 et c24 (solutions manufacturées : 2D, turbulence, 3D), c22
-  (compressible), c23 (ordre en temps). Défauts corrigés : C42 à C61 (une ligne chacun dans
-  `docs/audit_utilisateur.md`).
-- Avant, dans le sprint : C26 à C41, S1 à S7 ; avant le sprint : audits 1 à 3, G1, G2, F1 à F4 :
-  `journal.md`.
-- Exécutables de **b060bd4** (C66 compris) : run
-  https://github.com/Kayoouu/Microrans/actions/runs/52292930395 (Windows : artefact 18047704877,
-  Linux : 18050020179 ; expirent le 2027-03-28). L'utilisateur a demandé « je peux
-  tester l'outil ? » le 23 : traiter ses retours en premier.
-- Suite de tests : 890 passés, 3 ignorés, 17.6 min en deux parties (29 décembre, C67), deux agents calculant en même temps (seule : ≈ 10 min).
-- Objectif accepté le 2026-10-05 : jalon A (2D académique crédible), puis B (3D
-  académique, petite géométrie) ; C (pré-industriel) non visé. Détail : `a_faire.md`.
-- Méthode outillée (2026-10-05) : skill `lot`, `tools/dev/`, hooks avant poussée et fin de
-  tour, CI au démarrage, `bilan_lots.md` (estimé / réel, rétrospectives). Commit b81d766, CI
-  verte : https://github.com/Kayoouu/Microrans/actions/runs/37388788153
+- microrans : RANS / URANS 1D, 2D, 3D (périmètre réduit), mailleur, interface PySide6, exécutables PyInstaller Windows / Linux (CI).
+- **Priorité depuis le 26 décembre : trou radial tournant** sur le PC de l'utilisateur (texte exact dans `a_faire.md`). Les 5 étapes T1 à T5 sont
+  faites, et T6 (comparaison à des mesures). Exemple `trou_radial_tournant_3d` : 18 192 mailles, 321 it, ≈ 3 à 4 min, 0.28 Go ; chaleur 9.92e-3, Nu 28.4,
+  perte de charge 231.2. **Laminaire validé (≤ 0.9 %) ; turbulent PAS validé** (aucune mesure trouvée pour cette géométrie). `docs/repere_tournant.md`.
+- **« Corrige tout », cinq lots d'agents, tous intégrés le 29 décembre** (détail : `journal.md`) :
+  - C69 k-ε près des parois ; C67 Prandtl turbulent de Kays-Crawford par défaut (sauf k-ε) ; C70 un calcul qui tourne en rond baisse seul ses
+    sous-relaxations (trou à 145 536 mailles : convergé en 797 it, réglages par défaut) ;
+  - C71 **régression de C66 corrigée** (k-ω, SST sur triangles ou prismes aplatis à la paroi : débit −18 à −26 %), canal 1D, un seuil y⁺ par modèle ;
+  - C68 canal tournant : la chaleur trop faible venait surtout du calcul à une dimension, sans rouleaux longitudinaux ; option `buoyancy_production`.
+- **Pas corrigé** : paroi opposée du conduit tournant de la NASA (refroidissement 17 à 60 % trop faible, cause non démontrée) ; canal à 2Ωh/U = 0.65 (−38 à −55 %) ;
+  SST + γ sur triangles aplatis (débit +42 %, non convergé) ; `Solver2D(model="ke")` en Python sans `start_solver` (turbulence éteinte dès y⁺ 2.5).
+- Prandtl turbulent en rotation : 0.85 plus près de la DNS du canal, Kays-Crawford meilleur sur la paroi bien refroidie de la NASA : défaut gardé, encadrer.
+- À refaire par l'utilisateur : `docs/calculs_a_refaire.md`. Défauts corrigés, une ligne chacun : `docs/audit_utilisateur.md`.
+- Exécutables de **b060bd4** (C66, **avec la régression sur triangles**) : https://github.com/Kayoouu/Microrans/actions/runs/52292930395 ; à reconstruire
+  après C68. L'utilisateur a demandé « je peux tester l'outil ? » le 23 décembre : traiter ses retours en premier.
+- `en_cours/prototype_interface.patch` : assistant de mise en données, non intégré : **attend la décision de l'utilisateur** (question du 22 décembre).
+- **Relances programmées désactivées, ne pas les réactiver sans demande** : horaire `trig_01TrXXmeT4ZjrjHyvbAdMRkA`, fin
+  `trig_01JSBfoaWDtZZ1uT2L5GFTGo`, quotidienne `trig_01RCTjquBZw82GuKW83rPuSG`.
+- Réseau : ntrs.nasa.gov et arxiv.org autorisés ; refusés : cambridge.org, kth.se, ansyshelp, altair, openfoam.com, turbmodels.larc.nasa.gov, export.arxiv.org.
+- Suite de tests : 920 passés, 3 ignorés, 7.9 min en deux parties (29 décembre, C68).
 - Aucune release publiée depuis cet environnement (tag refusé) : c'est à l'utilisateur.
-- Autonomie : routine quotidienne `trig_01RCTjquBZw82GuKW83rPuSG` (cron `53 3 * * *` UTC,
-  dans cette session), 1 lot par jour sauf exception ; première relance 2026-10-03.
 
 ## Chiffres mesurés de référence (machine virtuelle 4 cœurs, jusqu'à ×1.7 selon le jour)
 
@@ -152,18 +87,9 @@ calcul stationnaire 10⁶ cellules = quelques centaines d'itérations ≈ 1 à 1
 
 ## Limites ouvertes importantes (détail : README § 8)
 
-- **Défauts connus non encore corrigés (audit 3)** : figures L8 à L11 (lot G2). C24 corrigé
-  le 2026-10-14 (chiffres publiés à remesurer, G1 partie 2).
-
-- Un calcul = un cœur (BLAS limité à 1 fil depuis F1) ; SIMPLE lent sur maillages fins étirés.
-- NACA 0012 transsonique : l'« explication » du lot 30 était fausse ; l'écart venait du maillage
-  en O (C36). Références lues seulement dans des extraits (articles bloqués par le proxy).
-- Profil : 256 mailles autour ; à 128 (exemples), C_d +0.8 % en O (4°).
-- Transition γ validée seulement sur plaques sans gradient de pression.
-- 3D : pas de mailleur général ; import Gmsh (tétraèdres : ×2 par cellule, turbulence non validée).
-- k-ε autour d'un profil : pas convergé avec SIMPLEC (800 it) ni en maillage en C ; plusieurs
-  solutions voisines (C_d 0.0126 à 0.0135) : déconseillé (README § 8, limite 5).
-- À refaire par l'utilisateur : `docs/calculs_a_refaire.md` (C36, C37, C39, C55 à C63).
+- Un calcul = un cœur (BLAS limité à 1 fil) ; SIMPLE lent sur maillages fins étirés ; 3D : pas de mailleur général (trou, pavé, extrusion, import Gmsh).
+- k-ε : à ne pas utiliser sur un profil (autant de solutions que de départs). Transition γ validée seulement sans gradient de pression.
+- Profil : 256 mailles autour ; à 128 (exemples), C_d +0.8 % en O (4°). Turbulence sur tétraèdres : non validée.
 
 ## Fichiers clés
 

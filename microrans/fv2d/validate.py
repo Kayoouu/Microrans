@@ -191,8 +191,10 @@ SCHEMA = Table({
         "reference_area": K("axisymétrique : aire de référence de Cd (défaut π L²/4)", INC),
         "model": K("laminar | sa | ke | kw | sst | sst_gamma (défaut laminar)", INC),
         "model_options": Table({}, "options du modèle (sa : ft2, rotation_correction ; sst : "
-                               "rotation_correction (true d'office avec [rotation]) ; sst_gamma : "
-                               "kato_launder ; ke : compact_terms = false, termes D et E d'avant C69)",
+                               "rotation_correction (true d'office avec [rotation]), "
+                               "buoyancy_production (turbulence produite ou amortie par la "
+                               "flottabilité, défaut false) ; sst_gamma : kato_launder ; "
+                               "ke : compact_terms = false, termes D et E d'avant C69)",
                                INC, free=True),
         "body_force": K("force volumique [fx, fy] (3D : [fx, fy, fz] ; conduite périodique)", INC),
         "angle_of_attack": K("incidence (°) : tourne la vitesse amont (inlet, farfield, [flow]) "

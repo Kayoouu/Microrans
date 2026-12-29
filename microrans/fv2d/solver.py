@@ -509,6 +509,26 @@ class FlowField2D:
             f = xp.where(s._wall_cell_shear()[0], 1.0, f)
         return f
 
+    def buoyancy_production(self, k, w, nut, beta_star, c_theta):
+        """G_k = −β g_i u_i'T', travail de la flottabilité turbulente ; g : pesanteur, ou centrifuge et pesanteur
+        dans un repère tournant. Flux de chaleur turbulent : gradient généralisé (Daly et Harlow),
+        u_i'T' = −C_θ k/ε u_i'u_j' ∂T/∂x_j, u_i'u_j' = ⅔ k δ_ij − 2 ν_t S_ij, ε = β* k ω. Le gradient simple
+        (ν_t/Pr_t ∇T) donnerait 0 le long d'une paroi parallèle à g. None sans flottabilité."""
+        s, xp = self.solver, self.solver.xp
+        e = s.energy
+        if e is None or not e.get("beta"):
+            return None
+        g = (s._potential_gradient()[1] if s.rot is not None
+             else xp.asarray(np.asarray(e["gravity"], dtype=float))[None, :])
+        dT = s.fvm.grad(s.T, s.boundary_T(s.T))
+        G = self.gradU
+        shear = xp.sum(g * (xp.einsum("nij,nj->ni", G, dT) + xp.einsum("nji,nj->ni", G, dT)), axis=1)
+        out = float(e["beta"]) * c_theta / beta_star / w * (
+            (2.0 / 3.0) * k * xp.sum(g * dT, axis=1) - nut * shear)
+        if s.wall_function:                       # ∇T des mailles de paroi : faux avec les lois de paroi
+            out = xp.where(s._wall_cell_shear()[0], 0.0, out)
+        return out
+
     @property
     def second_derivative_sq(self):
         """Σ (∂²uᵢ/∂xⱼ∂xₖ)² (terme E du k-ε). Le gradient des gradients de maille H enjambe la maille elle-même :
@@ -1688,12 +1708,16 @@ class Solver2D:
     def _centrifugal_buoyancy(self, face=False):
         """−β(T − T_ref)∇φ : entre deux mailles, −β(T_f − T_ref)(φ_N − φ_P), φ exact ; dans une maille,
         gradient discret de φ. À température uniforme, la pression l'équilibre exactement."""
-        e, (dphi, dphi_b), fvm = self.energy, self._buoyancy, self.fvm
+        e, dphi, fvm = self.energy, self._buoyancy[0], self.fvm
         b, T0 = float(e["beta"]), float(e["T_ref"])
-        if self._grad_phi is None:
-            self._grad_phi = self._from_steps(dphi, dphi_b)
-        f = -b * (self.T - T0)[:, None] * self._grad_phi[0 if face else 1]
+        f = -b * (self.T - T0)[:, None] * self._potential_gradient()[0 if face else 1]
         return self._face_force(f, -b * (fvm.interp(self.T) - T0) * dphi) if face else f
+
+    def _potential_gradient(self):
+        """∇φ (centrifuge et pesanteur) aux faces internes et dans les mailles."""
+        if self._grad_phi is None:
+            self._grad_phi = self._from_steps(*self._buoyancy)
+        return self._grad_phi
 
     def _force_without_coriolis(self):
         """Forces du second membre de l'équation de U, où −2Ω×U est implicite : le reste de Coriolis

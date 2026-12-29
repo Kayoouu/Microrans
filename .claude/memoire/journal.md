@@ -3,6 +3,17 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-29 — C68 : chaleur en rotation (agent `rotation`, relu et intégré)
+
+- La chaleur trop faible du canal tournant (−19 à −60 % côté instable) vient surtout du calcul en y seul, qui exclut les rouleaux longitudinaux de la DNS.
+  Section (x, y), SST corrigé : −10 % (défaut) ou −5 % (0.85) à 2Ωh/U = 0.15, −14 ou −9 % à 0.45, encore −38 à −55 % ou −34 à −53 % à 0.65.
+- Pr_t = 0.85 plus près de la DNS dans les neuf comparaisons. **Défaut gardé (décision de l'agent principal)** : sans rotation Kays-Crawford est meilleur, et en
+  rotation la NASA (conduit fermé, plus proche du trou) dit l'inverse sur la paroi bien refroidie ; changer de formule avec `[rotation]` serait un réglage
+  sur un seul cas. À dire à l'utilisateur : encadrer avec `Pr_t = 0.85`.
+- EARSM (Wallin-Johansson) : écarté, frottement +10 à +14 % à 0.45 (SST +2 à +5 %). Correction de Hellsten : écartée.
+- Option `buoyancy_production` (G_k, SST) : convection naturelle Ra 2e7, Nu −21 → −18 % ; NASA non convergé, aucune conclusion. Éteinte par défaut.
+- Paroi opposée NASA : toujours fausse ; la mesure monte avec Δρ/ρ au premier point, le calcul descend.
+
 ## 2026-12-29 — C71 : canal 1D, seuils y⁺, triangles aplatis (agent `un_d`, relu et intégré)
 
 - **Régression de C66 (poussée le 28)** : la borne de |∇g| (plus forte pente vers une voisine) effaçait 3Γ|∇g|²/g sur les triangles aplatis, dont aucune

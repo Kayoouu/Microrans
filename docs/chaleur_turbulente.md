@@ -121,7 +121,8 @@ alors l'excès de 0.85. Le gain de Kays-Crawford à Pr ≈ 1 est ainsi en partie
 ## 6. Limites
 
 - **Repère tournant : le défaut aggrave le canal tournant**, déjà trop bas (paroi instable −23 à −60 % au lieu de −19 à −58 % ; paroi stable −21 à −31 % au lieu
-  de −15 à −22 % ; SST) : `repere_tournant.md`, § 3.6. Le Prandtl turbulent y tombe sous 0.2, ce qu'aucune formule en ν_t/α ne peut donner.
+  de −15 à −22 % ; SST, calcul à une dimension). La cause principale est ailleurs (C68) : ce calcul exclut les rouleaux longitudinaux. Rouleaux résolus, 0.85 reste
+  plus près de la DNS : Nu* −5 à +3 % contre −10 à −4 % à 2Ωh/U = 0.15, −17 à −9 % contre −26 à −14 % à 0.45 (`repere_tournant.md`, § 3.6).
 - **Trou tournant** (`trou_radial_tournant_3d`) : chaleur 10.02 au lieu de 10.61·10⁻³ K·m³/s (−5.6 %), Nu moyen 28.7 au lieu de 30.4 (côté
   bien refroidi 37.0 au lieu de 39.0, côté opposé 16.0 au lieu de 17.3), sortie à 409.9 K au lieu de 410.3 ; mêmes 322 itérations
   (mesuré avant C70, avec `linearUpwind` ; l'exemple d'aujourd'hui donne 9.92 et 28.4). Aucune mesure sur cette géométrie : on ne peut pas dire lequel est le plus juste.

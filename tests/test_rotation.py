@@ -622,3 +622,41 @@ def test_a_slow_but_steady_convergence_keeps_its_relaxation():
                  model="sst", body_force=(1.0, 0.0), settings=Settings(algorithm="SIMPLEC", tol=1e-7, max_iter=600))
     s.run_steady()
     assert s.iterations > 300 and s.relax_cuts == 0
+
+
+# ---------------------------------------------------------------- turbulence produite par la flottabilité (G_k, C68)
+@pytest.mark.parametrize("rotating", [False, True])
+def test_buoyant_production_matches_its_formula(rotating):
+    """Champs linéaires : u_i'T' = −C_θ k/ε (⅔ k δ_ij − 2 ν_t S_ij) ∂_jT, G_k = −β g_i u_i'T' ; g = ω² r en rotation.
+    Fluide chaud au-dessus : G_k < 0 (la stratification stable amortit la turbulence)."""
+    G, dT, nut, k, w = np.array([[0.3, 0.8], [-0.5, -0.3]]), np.array([0.2, 0.7]), 0.05, 0.4, 3.0
+    mesh = _rect(8)
+    s = Solver2D(mesh, 0.01, {p.name: {"type": "wall", "T": 0.0} for p in mesh.patches}, model="sst",
+                 model_options={"buoyancy_production": True}, reference_velocity=1.0,
+                 energy={"Pr": 0.71, "beta": 0.6, "gravity": [0.0, 0.0] if rotating else [0.0, -5.0]},
+                 rotation={"omega": 2.0, "center": [0.3, -1.0]} if rotating else None)
+    X = mesh.cell_centers
+    s.U, s.T = X @ G.T, X @ dT
+    one = np.ones(mesh.n_cells)
+    got = s.flow().buoyancy_production(k * one, w * one, nut * one, 0.09, 0.3)
+    flux = -0.3 / (0.09 * w) * (2.0 / 3.0 * k * np.eye(2) - nut * (G + G.T)) @ dT
+    g = 4.0 * (X - [0.3, -1.0]) if rotating else np.array([[0.0, -5.0]])
+    inside = np.abs(X - 0.5).max(axis=1) < 0.35
+    assert got[inside] == pytest.approx((-0.6 * (g @ flux) * one)[inside], rel=1e-10)
+    assert rotating or got[inside].max() < 0.0
+
+
+def test_buoyant_production_is_optional_and_independent_of_the_units():
+    def run(f, **options):
+        mesh = _rect(12)
+        s = Solver2D(mesh, 1e-4 * f, {"left": {"type": "wall", "T": 1.0}, "right": {"type": "wall", "T": 0.0},
+                                      "top": {"type": "wall", "U": [f, 0.0]}, "bottom": {"type": "wall"}},
+                     model="sst", model_options=options, reference_velocity=f,
+                     rotation={"omega": f, "center": [0.5, 3.0]}, energy={"Pr": 0.71, "beta": 0.5, "gravity": [0.0, 0.0]},
+                     settings=Settings(max_iter=25))
+        s.run_steady()
+        return s
+    a, b, off, default = (run(1.0, buoyancy_production=True), run(4.0, buoyancy_production=True),
+                          run(1.0, buoyancy_production=False), run(1.0))
+    assert np.array_equal(a.T, b.T) and np.array_equal(16.0 * a.state["k"], b.state["k"])
+    assert np.array_equal(off.T, default.T) and np.abs(a.state["k"] - off.state["k"]).max() > 1e-3 * off.state["k"].max()
