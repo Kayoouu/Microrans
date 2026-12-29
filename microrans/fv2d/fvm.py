@@ -293,15 +293,18 @@ class FVM:
         return A(idx), A(Rk)
 
     def _slope_weights(self):
-        """(voisines, 1/|d| au même rang, aire/|d| des faces internes, des faces frontières) ; en cache."""
+        """(voisines, 1/|d| et directions d/|d| au même rang, aire/|d| des faces internes, des faces frontières) ; en cache."""
         if getattr(self, "_down", None) is None:
             m, ni = self.mesh, self.ni
-            d = np.linalg.norm(m.cell_centers[m.neighbour] - m.shift - m.cell_centers[m.owner[:ni]], axis=1)
+            dv = m.cell_centers[m.neighbour] - m.shift - m.cell_centers[m.owner[:ni]]
+            d = np.linalg.norm(dv, axis=1)
+            nb = m.Sf[ni:] / m.magSf[ni:, None]
             idx, cs, pos, order = self._neighbour_table()
-            inv = np.zeros(idx.shape)
+            inv, to = np.zeros(idx.shape), np.zeros(idx.shape + (self.dim,))
             inv[cs, pos] = 1.0 / np.concatenate([d, d, m.d_perp_b])[order]
+            to[cs, pos] = np.concatenate([dv / d[:, None], -dv / d[:, None], nb])[order]
             self._down = tuple(self.backend.asarray(a) for a in (
-                idx, inv, m.magSf[:ni] / d, m.magSf[ni:] / m.d_perp_b))
+                idx, inv, to, m.magSf[:ni] / d, m.magSf[ni:] / m.d_perp_b))
         return self._down
 
     def slope_shares(self):
@@ -320,18 +323,26 @@ class FVM:
                             ab * keep[self.ni:])
         return self._shares
 
-    def descent(self, phi, phi_b):
-        """Plus forte pente descendante de chaque maille vers une voisine ou une face frontière :
-        max (φ_P − φ_N)/|d|, 0 à un minimum local."""
-        idx, inv = self._slope_weights()[:2]
-        return self.xp.max((phi[:, None] - self.xp.concatenate([phi, phi_b])[idx]) * inv, axis=1)
+    def descent(self, phi, phi_b, grad):
+        """Plus forte pente descendante de chaque maille vers une voisine ou une face frontière : max (φ_P − φ_N)/|d|,
+        0 à un minimum local. Divisée par α, cosinus de l'angle entre −`grad` et la voisine la mieux placée, si
+        α < 0.5 (raccord jusqu'à 0.7 ; 3D : 0.4 et 0.57) : sur des triangles aplatis, dont aucune voisine n'est dans la direction du
+        gradient, la pente était trop faible d'un facteur proche de l'allongement (C71). Rectangles (α ≥ 1/√2) et
+        hexaèdres droits (≥ 1/√3) : inchangé."""
+        xp = self.xp
+        idx, inv, to = self._slope_weights()[:3]
+        slope = xp.max((phi[:, None] - xp.concatenate([phi, phi_b])[idx]) * inv, axis=1)
+        mag = xp.maximum(xp.sqrt(xp.sum(grad ** 2, axis=1)), 1e-300)
+        cos = xp.max(-xp.sum(grad[:, None, :] * to, axis=2), axis=1) / mag
+        a, b = (2.5, 0.75) if self.dim == 2 else (3.5, 1.0)
+        return slope / xp.clip(xp.maximum(cos, a * cos - b), 1e-6, 1.0)
 
     def downhill(self, total, phi, phi_b):
         """Répartit un puits (`total`, intégré sur chaque maille) sur les faces par lesquelles φ descend :
         Σ c (φ_P − φ_N) = total, c ≥ 0. Renvoie ce qu'il ajoute à la matrice et au second membre
         (diag, up, lo, rhs) : le puits est implicite et φ ne peut pas passer sous ses voisines."""
         xp, P, N, Pb = self.xp, self.P, self.N, self.Pb
-        ci, cb = self._slope_weights()[2:]
+        ci, cb = self._slope_weights()[3:]
         jump, jump_b = phi[P] - phi[N], xp.maximum(phi[Pb] - phi_b, 0.0)
         up, lo, b = ci * xp.maximum(jump, 0.0), ci * xp.maximum(-jump, 0.0), cb * jump_b
         D = self._sum(P, up * jump) - self._sum(N, lo * jump) + self._sum(Pb, b * jump_b)

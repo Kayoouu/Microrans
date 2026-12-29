@@ -74,6 +74,38 @@ def test_mesh_quality_shown_at_run_start():
                         "précision et convergence dégradées)")
 
 
+def test_yplus_warning_threshold_per_model(tmp_path):
+    # C71 : λ +2 à +6 % à y⁺ = 3 en SST, sans message avant (seuil unique : 5)
+    from pathlib import Path
+
+    from microrans.fv2d.case import run_case
+    from microrans.tomlio import loads as toml_loads
+    ex = Path(__file__).parents[1] / "microrans" / "examples"
+    cfg = toml_loads((ex / "tuyau_turbulent_sst.toml").read_text(encoding="utf-8"))
+    cfg["mesh"].update(ny=24, grading=[1.0, 0.15])
+    cfg["solver"].update(tol=1e-4)
+    s = run_case(cfg, base_dir=ex, out_dir=tmp_path, verbose=False, plot=False)
+    assert 2.6 < s["wall"]["yplus_max"] < 4.5
+    assert len(s["warnings"]) == 1 and "y⁺ = 3 : +2 à +6 %" in s["warnings"][0]
+
+
+def test_yplus_warning_weighs_the_friction():
+    import numpy as np
+
+    from microrans.fv2d.report import yplus_warning
+    one = np.ones(1000)
+    assert yplus_warning("sst", "p", 2.4 * one, one, one) is None
+    yp = one.copy()
+    yp[:20] = 4.0                                  # 2 % de la paroi, 25 % du frottement à +3 à +8 % : < 3 %
+    assert yplus_warning("sst", "p", yp, one, one) is None
+    yp = one.copy()
+    yp[0] = 6.0                                    # un seul point : dit comme tel
+    assert "0 % de la paroi" not in (w := yplus_warning("sst", "p", yp, one, one))
+    assert "moins de 1 % de la paroi seulement" in w
+    yp[:] = 50.0
+    assert "100 % du frottement" in yplus_warning("sst", "p", yp, one, one)
+
+
 def test_yplus_too_high_for_resolved_wall_flagged(tmp_path):
     # audit D2 : plaque plane SST, 1re maille à y⁺ ≈ 50 en traitement résolu : Cd 0.00181 au
     # lieu de 0.0058, affiché « convergé » sans autre signe

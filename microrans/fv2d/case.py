@@ -63,7 +63,7 @@ from .. import VERSION
 from ..mesh2d.builder import PRESETS, build_mesh, extrude_from
 from ..mesh2d.io import write_vtk
 from .farfield import FAR_TEXT, reference_length_note
-from .report import ALGORITHMS, MODES, quality_text
+from .report import ALGORITHMS, MODES, quality_text, yplus_warning
 from .restart import load_checkpoint, save_checkpoint
 from .rotation import relative_boundaries
 from .sampling import Sampler, TimeAverage, parse_points, write_lines
@@ -507,15 +507,12 @@ def run_case(cfg: dict, base_dir=".", out_dir=None, verbose=True, plot=True, cal
             summary[name]["Cs"] = float(f["total"] @ es * kF)
         xf, tau, yp = solver.wall_shear(name)
         summary[name].update(yplus_max=float(yp.max()), yplus_mean=float(yp.mean()))
-        if solver.model.variables and not solver.wall_function and yp.max() > 5.0:
-            # mesuré (C66), « convergé » sans autre signe : plaque plane SST, y⁺ ≈ 50, Cd 0.00181 au lieu de
-            # 0.0058 ; tuyau à y⁺ = 5 et 8 : λ +7 à +20 % (SA, k-ω, SST)
-            fix = ("affiner la 1re maille ou passer en wall_treatment = \"wall_function\""
-                   if solver.model_name in ("sa", "kw", "sst") else "affiner la 1re maille")
-            summary.setdefault("warnings", []).append(
-                f"y⁺ max = {yp.max():.3g} sur « {name} » avec le traitement résolu (il faut "
-                "y⁺ ≲ 1 à la 1re maille) : frottement faux, trop fort à y⁺ = 5 à 8 (jusqu'à +20 % dans un tuyau), "
-                f"3 fois trop faible à y⁺ = 50 (plaque plane SST). Correction : {fix}.")
+        if solver.model.variables and not solver.wall_function:
+            sl, host = solver.patch_slices[name], solver.backend.to_host
+            note = yplus_warning(solver.model_name, name, host(yp), host(solver.fvm.dperp[sl]),
+                                 host(solver.fvm.magSb[sl]))
+            if note:
+                summary.setdefault("warnings", []).append(note)
         if solver.swirl:
             summary[name]["torque"] = solver.torque(name)
         # distribution pariétale (comme les « XY plots » de Fluent) : Cf, Cp, y+ (, T, q)

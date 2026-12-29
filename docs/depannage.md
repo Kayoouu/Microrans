@@ -249,8 +249,8 @@ converger (efforts dans `history.csv`) ; c'est un cycle limite, pas une solution
 ### y⁺ trop grand pour le traitement de paroi
 
 Avec un modèle de turbulence et `wall_treatment = "resolved"` (défaut), la première maille
-doit être à y⁺ ≤ 1.5 (à son centre). Entre 2 et 10, le frottement devient trop fort (jusqu'à +20 %) et l'échange de chaleur
-aussi (jusqu'à +8 %) ; README, § 8, point 19. Mesuré sur la plaque plane SST (exemple `plaque_plane_loi_de_paroi`,
+doit être à y⁺ ≤ 1.5 (à son centre). Entre 3 et 10, le frottement devient trop fort (jusqu'à +20 %) et l'échange de chaleur
+aussi (jusqu'à +9 %) ; au-delà de 15, trop faible (−40 à −57 % à y⁺ = 30) ; README, § 8, point 19. Mesuré sur la plaque plane SST (exemple `plaque_plane_loi_de_paroi`,
 première maille à y⁺ ≈ 50) :
 
 | Traitement de paroi | Cd (frottement) |
@@ -262,9 +262,15 @@ première maille à y⁺ ≈ 50) :
 Le résumé de fin de calcul le signale désormais :
 
 ```
-ATTENTION : y⁺ max = 50 sur « plate » avec le traitement résolu (il faut y⁺ ≲ 1 à la 1re
-maille) : frottement faux, trop fort à y⁺ = 5 à 8 …
+ATTENTION : y⁺ max = 50 sur « plate » avec le traitement résolu ; 100 % du frottement vient de
+mailles à y⁺ > 2.5, seuil du modèle k-ω SST (y⁺ moyen …). Frottement faux ; erreur mesurée dans un tuyau, …
 ```
+
+Seuils (centre de la première maille) : 3.5 en SA, 2.5 en k-ω et SST, 3 en SST + γ, 1 en k-ε. Au-dessous, l'erreur
+mesurée sur λ est d'au plus 3 % (3.5 % en SST + γ ; en k-ε, elle est déjà de +4 à +8 % à y⁺ ≤ 1 avec des couches de
+taux 1.2). L'avertissement vient quand l'erreur estimée sur le frottement de toute la paroi (part du frottement au-dessus
+du seuil × erreur mesurée à ce y⁺) dépasse 3 %. Un dépassement limité à quelques mailles (point d'impact, bord d'attaque)
+est signalé comme local, au-delà de deux fois le seuil ; plus bas, seule la colonne `y⁺ max` le montre.
 
 À faire : affiner la première maille (`first_height`, `[mesh.layers]`, ou `grading` des
 blocs), ou passer en lois de paroi (SA, k-ω, SST seulement).
@@ -273,8 +279,9 @@ Où lire y⁺ :
 - colonne `y⁺ max` du tableau des efforts ;
 - colonne `yplus` de `wall_<paroi>.csv`.
 
-Dans les exemples fournis, y⁺ max vaut au plus 1.8 en traitement résolu (3.7 pour `trou_radial_tournant_3d`,
-maillage léger), et 143 avec lois de paroi.
+Dans les exemples fournis, y⁺ max vaut au plus 1.8 en traitement résolu (4.9 sur la plaque et 3.7 dans le
+trou pour `trou_radial_tournant_3d`, maillage léger : 31 % du frottement de la plaque vient de mailles à y⁺ > 2.5, erreur estimée
+sous 3 %, pas d'avertissement), et 143 avec lois de paroi.
 
 ### « Turbulence éteinte »
 

@@ -51,7 +51,9 @@ rapport dans `<scratchpad>/ag/<nom>/RAPPORT.md` ; consignes communes : `<scratch
 - [x] C70 `robustesse` : réglages automatiques en 3D turbulent (T4 b, c), non-convergences en rotation : **intégré le 29 décembre**. Restes :
       `convection_turb` d'ordre 2 par défaut : non (k-ε diverge sur un profil) ; perte de charge du maillage léger : autre placement des mailles
       de la chambre, 133.5 au lieu de 136.0 (limite ≈ 130) en axisymétrique, à vérifier en 3D avant de changer l'exemple.
-- [ ] C71 `un_d` : solveur 1D (C66 d), avertissement y⁺ (C66 e), gradient de bord (S10 b), lignes « avant C55 / C66 » (S10 d).
+- [x] C71 `un_d` : solveur 1D (C66 d), avertissement y⁺ (C66 e), gradient de bord (S10 b : mesuré, laissé), lignes « avant C55 / C66 » (S10 d) :
+      **intégré le 29 décembre**. Restes : SST + γ sur triangles aplatis (débit +42 %, non convergé) ; k-ω et SST y gardent −2 à −6 % ; tétraèdres pas
+      mesurés ; `Solver2D(model="ke")` en Python sans départ SST : turbulence éteinte dès y⁺ 2.5 ; NACA hybrides et cylindre multi-blocs d'avant C55.
 **Point d'étape du 28 décembre, 20:35 UTC** (chiffres des agents, pas encore revérifiés ; l'utilisateur prévient que les tokens peuvent
 manquer, mais veut que les agents fassent leur travail jusqu'au bout : missions complètes, commits locaux fréquents, sorties courtes) :
 - C67 : Kays-Crawford (Pr_t 1.7 à la paroi, 0.85 au loin) par défaut sauf k-ε : SST +9.9 → +2.7 % en moyenne (Pr 0.3 à 1.5, tuyau et canal,
@@ -60,10 +62,9 @@ manquer, mais veut que les agents fassent leur travail jusqu'au bout : missions 
   SST corrigé : Ro 0.15 : −5 à −1 % (3πh), Ro 0.45 : −9 %, Ro 0.65 : −37 % (1D : −18, −44, −59 %). EARSM : négatif (ne converge pas à
   Ro ≥ 0.45, frottement +15 à +46 %). Flottabilité dans k et ω : petit gain, calcul NASA pas convergé.
 - C69 : termes D et E d'ordre 2 ; limite exacte du modèle en tuyau λ −7.48 % (le modèle est faible, plus le code). NACA k-ε : C_d −4.3 %.
-- C71 : ω 1D en g = 1/√ω : débit à 0.1 % de la limite à y₁⁺ 0.2 (avant +0.6 %), 0.3 % à 0.8 (avant +2.1 %).
 - **29 décembre, 10:50 UTC : reprise.** Les cinq agents ont atteint la limite de tokens (5 h) le 28 vers 20:50 UTC, machine redémarrée ;
   copies intactes. L'utilisateur : « reprend les mais fais attention au token » → deux agents à la fois, consigne courte (finir, pas de
-  nouvelle piste) : C69, C67 et C70 intégrés ; C71 rendu, à intégrer ; C68 relancé. Relance par SendMessage avec l'identifiant de l'agent.
+  nouvelle piste) : C69, C67, C70 et C71 intégrés ; C68 relancé, en cours. Relance par SendMessage avec l'identifiant de l'agent.
 - **Copies de secours** envoyées le 28 décembre à 20:50 UTC (accord de l'utilisateur) : `claude/sauvegarde-c67-prandtl`, `-c68-rotation`,
   `-c69-keps`, `-c70-convergence`, `-c71-solveur-1d` ; [skip ci], provisoires. Conteneur perdu : repartir de là. Les remettre à jour sans
   envoi forcé : `git commit-tree <arbre> -p <tête de l'agent> -p <copie précédente>`. À supprimer par l'utilisateur une fois les lots intégrés.

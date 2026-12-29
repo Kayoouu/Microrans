@@ -3,7 +3,8 @@
 Réf. : Wilcox, AIAA J. 46(11), 2823-2838 (2008) ; « Turbulence Modeling for CFD », 3e éd. (2006) ;
        https://turbmodels.larc.nasa.gov/wilcox.html
 Inclut le limiteur de contrainte (C_lim = 7/8) et la diffusion croisée (σ_do = 1/8).
-Condition pariétale : ω_w = 10 · 6ν / (β Δy₁²) (Menter 1994), Δy₁ = distance du 1er point.
+Condition pariétale : 1/√ω = 0 (les solveurs résolvent g = 1/√ω) ; sorties : ω_w = 10 · 6ν / (β Δy₁²)
+(Menter 1994), Δy₁ = distance du 1er point.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ class WilcoxKOmega2006(TurbulenceModel):
     def wall_value(self, name, d1):
         d1 = float_array(d1)
         if name == "omega":
-            return 60.0 * self.nu / (self.beta * d1 ** 2)      # Menter ; 2D et 3D : sorties (1/√ω = 0)
+            return 60.0 * self.nu / (self.beta * d1 ** 2)      # Menter ; sorties seulement (1/√ω = 0)
         return d1 * 0.0
 
     def initial_state(self, flow, nut0):

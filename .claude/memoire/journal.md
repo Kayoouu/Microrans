@@ -3,6 +3,20 @@
 Détail des chiffres : README (§ 6 validation, § 7 performances, § 8 limites) et messages de
 commit. Ce journal sert à retrouver ce qui a été fait, pourquoi, et ce qui a été constaté.
 
+## 2026-12-29 — C71 : canal 1D, seuils y⁺, triangles aplatis (agent `un_d`, relu et intégré)
+
+- **Régression de C66 (poussée le 28)** : la borne de |∇g| (plus forte pente vers une voisine) effaçait 3Γ|∇g|²/g sur les triangles aplatis, dont aucune
+  voisine n'est dans la direction du gradient : débit −26 % (k-ω), −23 % (SST), « convergé », et raffiner n'y changeait rien. `FVM.descent` divise la
+  pente par le cosinus de l'angle ; rectangles et hexaèdres inchangés. Reste −3.7 / −1.6 % au plus fin.
+- 1D : g = 1/√ω pour les dix schémas en temps, ν_t aux faces en puissance de y : débit −0.1 / −0.3 % à y₁⁺ 0.2 / 0.8 (avant +0.6 / +2.1 %).
+- Avertissement de première maille : un seuil par modèle, pesé par le frottement (`report.yplus_warning`, table `YPLUS`).
+- Gradient d'ordre 1 au bord et sur triangles : une production d'ordre 2 éloigne le débit de la limite dans 24 cas sur 27 : laissé.
+- **Contrôles ajoutés à la relecture** : (1) colonne k-ε de la table refaite après C69 : y⁺ 3, λ +13 à +19 % (avant C69 : +22 à +35 %) ; (2) le script
+  de mesure construisait `Solver2D` sans `start_solver` : k-ε depuis un champ uniforme, turbulence éteinte dès y⁺ 2.5 (λ −46 à −94 %), depuis C69 (terme E compact ;
+  le borner à 1.5 fois l'ancien ne suffit pas). Une solution turbulente existe et le départ SST des fichiers de cas la trouve toujours (18 cas, y⁺ 0.2 à 15) :
+  documenté, pas corrigé en Python direct ; (3) prismes aplatis 3D : débit −18 % (SST) et −23 % (k-ω) → −1 et −5.5 % ; (4) SST + γ sur triangles aplatis : débit
+  +42 %, non convergé, avant comme après.
+
 ## 2026-12-29 — C70 : convergence sans réglage caché (agent `robustesse`, relu et intégré)
 
 - Trou tournant à 145 536 mailles : résidu bloqué à 5e-3 avec les défauts, il fallait savoir donner `relax_U = 0.8`. `_watch_cycle`

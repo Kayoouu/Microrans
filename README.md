@@ -348,7 +348,7 @@ API Python : `from microrans.fv2d import Solver2D, Settings`, `from microrans.me
 | Couplage p-U | SIMPLE / SIMPLEC ou **couplé** (u, v, p dans un seul système) en stationnaire, flux de Rhie-Chow sur la diagonale non relaxée et sans pseudo-temps (Majumdar 1988 ; solution indépendante de `relax_U` / `pseudo_cfl`), PIMPLE à projection incrémentale rotationnelle (instationnaire ; Guermond & Shen 2004), Rhie-Chow forme HbyA, `ddtCorr` cohérent (Tuković et al. 2018) | OpenFOAM ; « Coupled » de Fluent, pUCoupledFoam (foam-extend) |
 | Temps | Euler, BDF2 à pas variable, Crank-Nicolson (θ automatique), RK1–RK4 et AB2 à projection, pas adaptatif sur le Courant, choix automatique, message si le calcul oscille d'un pas à l'autre | OpenFOAM, SU2, codes DNS |
 | Solveurs linéaires | multigrille algébrique par agrégation (hiérarchie réutilisée), CG flexible, BiCGStab, LU creuse | GAMG d'OpenFOAM, PETSc |
-| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; en 2D et 3D, ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66) ; k du k-ε diffuse sous une forme exacte pour √k linéaire, partout (C69) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
+| Turbulence | SA, k-ε LS, k-ω 2006, SST 2003 (formes NASA TMR), sources linéarisées par Newton ; ω est résolu sous la forme g = 1/√ω, linéaire près d'une paroi (C66, 1D : C71) ; k du k-ε diffuse sous une forme exacte pour √k linéaire, partout (C69) ; en repère tournant, SA et SST reçoivent la correction de rotation de Spalart et Shur | NASA TMR ; Kalitzin, Gould et Benton (1996, de mémoire) ; Smirnov et Menter (2009) |
 | Transition | γ à une équation (Menter et al. 2015) couplé au SST : corrélation locale Re_θc(Tu_L, λ_θL), P_k × γ, D_k × max(γ, 0.1), P_k^lim ; γ à gradient nul en paroi ; détails `docs/transition.md` | Menter, Smirnov, Liu & Avancha (2015) ; implémentation SU2 « SLM » (équations vérifiées contre elle, article non consulté) |
 | Parois | résolues (y⁺ ≈ 1) ou **lois de paroi** : loi de Spalding (viscosité pariétale), ω imposé dans les cellules pariétales, k à gradient nul, cisaillement de la loi de paroi pour la production | nutUSpaldingWallFunction, omegaWallFunction, kqRWallFunction d'OpenFOAM |
 | Thermique | température, Boussinesq, flux / température imposés, Nusselt ; force aux faces + `fixedFluxPressure` ; Prandtl turbulent variable (Kays-Crawford) ou constant : `docs/chaleur_turbulente.md` | buoyantBoussinesq d'OpenFOAM |
@@ -386,6 +386,9 @@ automatiques, écoulement de Womersley où la pression est uniforme) :
 | `rk3` (SSP) | explicite | 3 | 3.01 | 3.07 | Courant ≲ 1.2, Dn ≲ 1.25 |
 | `rk4` | explicite | 4 | 4.1 | 4.10 | Courant ≲ 1.4, Dn ≲ 1.39 |
 | `ab2` | explicite multipas | 2 | 2.0 | 2.01 | Courant ≲ 0.5, Dn ≲ 0.5 |
+
+Avec un modèle de turbulence (canal pulsé 1D, k-ω et SST, Re_τ = 395, 96 mailles, contre SDIRK3 à 2 048 pas, 28 décembre 2026) :
+euler 1.0, bdf2 2.0, cn 2.0, sdirk2 2.0, sdirk3 2.9 à 3.0 en moyenne ; k-ω, 48 mailles : rk2 2.0, rk3 3.1, ab2 2.0. Comme avant C71.
 
 (limites de Courant. Théorie 1D, rk2 / rk3 / rk4 / ab2 : 0.87 / 1.62 / 1.74 / 0.58 avec `kappa`,
 1.00 / 1.17 / 1.38 / 0.49 avec `linearUpwind`. Mesure, tourbillon advecté 24² : stable jusqu'à
@@ -815,7 +818,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Tuyau chauffé, SST / k-ω / SA, Re_b = 44 000, Pr = 0.025 ; 1 ; 4 (96 mailles, y⁺ = 0.1) | Nusselt / DNS | +14 ; +1.6 ; +5.6 % / +11 ; −1.0 ; +1.8 % / +15 ; +0.5 ; −5.8 % ; avec `Pr_t = "kays"`, Pr = 0.025 : +5 / +2 / +6 % | DNS (Pirozzoli et Modesti, arXiv 2403.17689) ; avant C67, Pr = 1 : +8.3 / +5.4 / +6.4 % ; autres cas : `docs/chaleur_turbulente.md` |
 | NACA 0012, α = 4°, Re = 1e6, SA, champ lointain à R = 30 cordes (8 192 cellules) | C_l ; C_d | 0.4293 ; 0.01145 (à 64 et 256 mailles sur le profil : 0.4298 et 0.4305 ; 0.01145 et 0.01145) | 2πα = 0.439 (démonstration, voir limites) ; effet du domaine : § 8, point 6b |
 | idem, maillage en C (49 152 cellules) contre O-grid (32 768), 256 mailles sur le profil | C_d (dont pression) ; C_l | C : 0.01144 (0.00269) ; 0.4309 — O : 0.01145 (0.00270) ; 0.4305 (résidus à 1e-9) | les deux familles s'accordent à 0.1 % (§ 8, point 6) ; pas de référence embarquée |
-| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; à 14° : C_l 1.353, C_d 0.0255 ; à 192 mailles sur le profil, avant C66 : 1.364 et 0.0253 en O, 1.368 et 0.0250 en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1074 /° ; \|C_m\| < 0.012 jusqu'à 10°, 0.020 à 14° ; C_l(−α) = −C_l(α) à 5 chiffres ; C_l(0) = 5e-9 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
+| NACA 0012, polaire −4° à 14°, Re = 1e6, SA (8 192 cellules ; à 14° : C_l 1.353, C_d 0.0255 ; à 192 mailles sur le profil : 1.366 et 0.0250 en O, 1.370 et 0.0247 en C) | pente dC_l/dα (moindres carrés, −4° à 4°) ; C_m quart de corde (cabré positif) ; symétrie | 0.1074 /° ; \|C_m\| < 0.012 jusqu'à 10°, 0.020 à 14° ; C_l(−α) = −C_l(α) à 5 chiffres ; C_l(0) = 5e-9 | 2π = 0.1097 /° (profil mince) ; 0 (profil symétrique) ; exacte |
 | Cylindre Re = 20, écoulement incliné de 30° | C_d (axes écoulement) | écart 0.01 % avec 0° | invariance exacte |
 | Canal, débit imposé (plan / axisymétrique 360°) | débit en sortie | exact à 1e-9 | conservation |
 | Canal entraîné par une pression totale Δp (L = 5h, Re ≈ 0.7 ; et cas du test, Re ≈ 7) | p + ½U² en entrée ; débit | = p0 à 1e-12 ; −0.84 % et −1.32 %, les mêmes en doublant le maillage | Poiseuille Δp h³/(12 ν L), sans la pression dynamique ni la perte d'entrée |
@@ -874,7 +877,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | Convection centrifuge dans un anneau (384 × 64) | Ra critique | +0.47 % | stabilité linéaire (spectral) : 1 777 |
 | Canal radial adiabatique tournant | échauffement par compression | 5e-5 sur 3 | exact |
 | Tuyau tournant (rotation solide) | u_θ ; p(R) − p(0) | Ω r (2e-5, itératif) ; Ω²R²/2 à 1 % | exact |
-| Éolienne en disque actuateur, C_T = 0.5 | vitesse au disque et puissance : 120×60 / 240×120 (Re = 100) ; 240×120 (Re = 500) | +0.08 % / +0.94 % (avant C55 : −0.76 / +0.81 %) ; +0.09 % (non remesuré) | théorie de Froude (a = 0.146, C_P = 0.427) |
+| Éolienne en disque actuateur, C_T = 0.5 | vitesse au disque et puissance : 120×60 / 240×120 (Re = 100) ; 240×120 (Re = 500) | +0.08 % / +0.94 % (avant C55 : −0.76 / +0.81 %) ; +0.30 % (avant C55 : +0.09 %) | théorie de Froude (a = 0.146, C_P = 0.427) |
 | Disque avec couple Q | flux de moment cinétique en sortie | Q à 2 % | conservation |
 
 ### 2D, transition laminaire-turbulent (SST + γ, plaques ERCOFTAC)
@@ -890,7 +893,7 @@ cités ; quand l'ancienne valeur est utile à la comparaison, elle suit entre pa
 | idem, maillage fin (27 720 cellules) | minimum / mi-transition / C_f max | 1.42e5 / 1.94e5 / 0.00467 | écart de maillage : 3 % |
 | T3A-, U = 19.8 m/s, Tu = 0.85 % | minimum de C_f ; 90 % de la transition | 1.28e6 ; 1.38e6 ; **maillage fin : 1.42e6 ; 1.51e6** | ≈ 1.45e6 ; > 2.0e6 (lecture graphique ±5 %) |
 | T3B, U = 9.4 m/s, Tu = 6.1 % | minimum / maximum de C_f ; C_f min | 7.0e4 / 1.4e5 ; 0.0048 | ≈ 6e4 / 1.25e5 ; ≈ 0.0034 (lecture graphique) |
-| Canal 1D Re_τ = 395 (entièrement turbulent) | U_b⁺ | 17.18 (SST seul 17.38) | 17.20 (Dean) |
+| Canal 1D Re_τ = 395 (entièrement turbulent) | U_b⁺ | 17.06 (SST seul 17.25) | 17.20 (Dean) |
 
 Avant C66 : T3A, minimum à 1.43e5 et maximum de 0.00449 (fin : 1.49e5 et 0.00452) ; T3A-, 1.36e6 (fin : 1.42e6). Les deux schémas
 tendent vers les mêmes valeurs ; le nouveau demande un bord d'attaque plus fin, l'ancien une première maille plus fine.
@@ -973,6 +976,17 @@ du modèle dans l'ordre du nom) :
 - Sur **triangles**, les variables turbulentes ne sont que d'ordre 1 : le taux de déformation, donc la
   production, y est calculé par un gradient d'ordre 1. À 64², l'erreur relative sur k est de 1.5 à
   2.0e-4 (9e-5 sur rectangles).
+- **Gradient de vitesse seul** (`tools/audit/c26_gradient_triangles.py`, champ exact, 16² à 128²) : ordre 2 à l'intérieur
+  et 1 dans les mailles de bord sur rectangles et maillage courbé ; ordre 1 partout sur triangles et mailles déplacées au
+  hasard. Effet sur un demi-canal établi (Re_τ = 395, y₁⁺ de 1 à 0.45, trois maillages) : calculer la production avec un
+  gradient d'ordre 2 partout baisse le débit de 0.2 à 4.7 %, et l'éloigne de la limite des maillages fins dans 24 cas sur 27
+  (les trois autres : SA sur triangles, +1.5, +0.9, +0.4 % → −0.9, −0.5, −0.2 %). Non corrigé pour cette raison.
+- **Triangles aplatis près d'une paroi, k-ω, SST et SST + γ** : même canal, triangles allongés de 20 fois à la paroi, écart du
+  débit à la limite des maillages fins (128, 288, 720 triangles) : k-ω −5.7, −4.8, −3.7 % ; SST −0.5, −1.5, −1.6 % ;
+  rectangles sous y⁺ = 30 et triangles au-dessus : k-ω −4.8 à −3.5 %, SST −3.2 à −2.5 %. **Entre C66 et C71 : −26 % en k-ω et
+  −23 % en SST, sans amélioration en raffinant** (hybride : −7 à −8 % et −6 à −7 %). SA : +1.5, +0.9, +0.4 %. Préférer des
+  rectangles à la paroi. Prismes 3D (128 triangles, 3 couches), écart au même canal en hexaèdres : −5.5 % en k-ω, −1 % en SST (avant C71 :
+  −23 et −18 %). **SST + γ y reste faux : débit +42 % en 2D comme en 3D, « NON convergé »**, avant comme après C71. Tétraèdres : pas mesuré.
 - Avant C56 : k-ω et SST ne convergeaient pas sur le maillage courbé à 32² et 64² (ordre 0.2 à 0.3
   entre les deux) ; ν̃ y était d'ordre 0.9.
 - **3D laminaire** avec scalaire, 12³ → 24³ (vitesse / pression / scalaire) : hexaèdres
@@ -1020,8 +1034,12 @@ Remesuré le 23 décembre 2026 avec les schémas de C55 et, pour le cylindre, le
 |--------|-----------:|-----------:|------------:|-----------:|
 | SA     | 17.63 | +2.5 % | 23.80 | −4.3 % |
 | k-ε LS | 18.71 | +8.8 % | 24.59 | −1.1 % |
-| k-ω 06 | 17.52 | +1.9 % | 24.34 | −2.1 % |
-| SST    | 17.38 | +1.0 % | 23.89 | −3.9 % |
+| k-ω 06 | 17.40 | +1.1 % | 24.19 | −2.7 % |
+| SST    | 17.25 | +0.3 % | 23.75 | −4.5 % |
+
+Remesuré le 28 décembre 2026 (C71 : ω à la paroi, comme en 2D depuis C66 ; avant : k-ω 17.52 et 24.34, SST 17.38 et
+23.89). Écart à un maillage 4 fois plus fin (768 mailles, y₁⁺ = 0.05), aux deux Re_τ : 0.1 % en k-ω et SST (avant 0.3 à 0.6 %),
+0.1 à 0.2 % en SA, 0.5 à 0.9 % en k-ε (remesuré le 29, avec C69). Même débit que le solveur 2D, à 0.1 % près jusqu'à y₁⁺ = 0.8 (SA : 0.2 %).
 
 Dean (1978) est une corrélation empirique à quelques % près : ces écarts ne valident ni
 n'invalident un modèle. URANS pulsé (ω⁺ = 0.01, A = 10) : ⟨τ_w⟩ = 1.0000(4) pour tous les
@@ -1227,10 +1245,14 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      turbulente de l'intrados recule d'une maille à la fois (x = 0.19 à 0.23), et la limite de 1 500 itérations arrivait avant la fin.
      Turbulence éteinte jusqu'à x = 0.6 : pas de convergence en 1 500 itérations, à 96 comme à 128 mailles.
      Seule la turbulence éteinte partout (ν_t < ν) est signalée.
+   - **k-ε en Python** : un `Solver2D(model="ke")` construit à la main part d'un champ uniforme, pas de SST. Sur maillage grossier à
+     la paroi la turbulence s'éteint alors en partie ou partout : tuyau, couches de taux 1.2, λ à −46 % « convergé » à y⁺ = 3 et −94 %
+     à 2.5 (Re_τ = 265), contre +19 et +14 % par un fichier de cas ou l'interface. Donner `solver.start_solver`, une fonction qui
+     construit le même solveur en SST (`fv2d/case.py` le fait), ou garder y⁺ ≤ 1.
 6. **Maillages** :
-   - **Triangles et hybride** : cylindre, Re = 20, même domaine (40 × 20 diamètres, valeurs d'avant
-     C55) : C_d 2.177 en triangles (20 506), 2.168 en hybride (21 389), 2.172 / 2.170 / 2.170 en
-     quadrilatères multi-blocs (5 984 / 13 464 / 23 936) ; C_l parasite 1e-4 et 2e-4 au lieu de 0.
+   - **Triangles et hybride** : cylindre, Re = 20, même domaine (40 × 20 diamètres) : C_d 2.177 en triangles
+     (20 506), 2.168 en hybride (21 389), remesurés le 29 décembre 2026 ; 2.172 / 2.170 / 2.170 en quadrilatères
+     multi-blocs (5 984 / 13 464 / 23 936, valeurs d'avant C55) ; C_l parasite 2e-5 et 2e-4 au lieu de 0.
      Le gradient n'y est que d'ordre 1 (vitesse d'ordre 2). DistMesh lent : 12 à 50 s pour 20 000
      cellules.
    - **Profil** : l'erreur de maillage se concentre au bord de fuite (éventail de lignes qui couvre le
@@ -1251,9 +1273,9 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      | C, avant C55 | idem C | 0.4153 / 0.4254 / 0.4249 | 0.01587 / 0.01222 / 0.01191 | 0.00717 / 0.00337 / 0.00313 |
      | Hybride, avant C55 | 24 664 | 0.4248 | 0.01183 | 0.00308 |
 
-     Extrapolés à maillage infini (GCI, Celik et al. 2008 ; avant C66), O et C donnent la même valeur : C_l 0.4310 et
-     0.4309, C_d 0.01145 et 0.01144. À 128 mailles sur le profil (exemples), C_d est à 0.5 % de cette
-     valeur et C_l aussi ; à 64, 0.1 % (en O) et 1.5 % (en C), C_l 0.3 et 0.9 %. Les points sont resserrés selon la courbure et vers le bord
+     Au plus fin, O et C donnent C_l 0.4305 et 0.4309, C_d 0.01145 et 0.01144. Depuis C66, ces suites ne sont plus monotones
+     (sauf C_d en C) : pas d'extrapolation à maillage infini. Par rapport au plus fin, à 128 mailles sur le profil
+     (exemples), C_d est à 0.0 % en O et 0.4 % en C, C_l à 0.3 et 0.1 % ; à 64, C_d à 0.0 et 1.5 %, C_l à 0.2 et 0.9 %. Les points sont resserrés selon la courbure et vers le bord
      de fuite (C60 ; `[mesh] surface_points`). Même contrôle en hybride, avant C55 (NACA 2412, α = 3°,
      Re = 2·10⁶, SA) : C_l 0.5423 et 0.5414, C_d 0.01039 et 0.01044 (21 171 et 36 445 cellules, carré de
      200 cordes), contre 0.5402 et 0.01050 pour un maillage en O de 44 032 cellules (R = 300).
@@ -1277,7 +1299,7 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
      2 à 3 % sous la NASA, qui annonce elle-même 4 % d'écart entre codes. **Compter aussi les couches dans
      la direction normale** : en C à 128 mailles sur le profil, C_d est 13 % trop bas parce que ses 64 couches
      grandissent de 29 % de l'une à l'autre ; à champ lointain égal (100 cordes), passer de 64 à 128 couches
-     fait gagner 10 % (0.0108 → 0.0119, avant C66). Le programme avertit au-delà de 25 % ; avec la correction du champ
+     fait gagner 11 % (0.0107 → 0.0118). Le programme avertit au-delà de 25 % ; avec la correction du champ
      lointain, 15 à 30 cordes suffisent et demandent moins de couches.
    - **Maillage en C** (`type = "cgrid"`, expérimental) : profils à bord de fuite fermé ou pointu
      seulement ; **prendre `algorithm = "coupled"`** (choisi par défaut ; avertissement avec SIMPLEC,
@@ -1289,17 +1311,17 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    **6b. Taille du domaine autour d'un corps isolé** : au premier ordre, réglé en 2D par la correction
    du champ lointain (C59, automatique ; `[boundary.<nom>] vortex = "none"` : sans). NACA 0012, α = 4°,
    Re = 1e6, SA, maillage de l'exemple, résidus à 1e-9 (`tools/validation/naca_domaine.py`,
-   23 décembre 2026, avant C66 : C_d vaut maintenant 0.01145 en O à R = 30) :
+   29 décembre 2026) :
 
      | Maillage | Champ lointain | R = 15 | R = 30 (exemples) | R = 100 | R = 300 cordes |
      |---|---|---|---|---|---|
-     | O | corrigé : C_l ; C_d | 0.4294 ; 0.01149 | 0.4291 ; 0.01149 | 0.4290 ; 0.01149 | 0.4290 ; 0.01149 |
-     | O | non corrigé | 0.4164 ; 0.01232 | 0.4225 ; 0.01192 | 0.4270 ; 0.01163 | 0.4283 ; 0.01154 |
-     | C | corrigé | 0.4303 ; 0.01145 | 0.4304 ; 0.01142 | 0.4307 ; 0.01139 | 0.4310 ; 0.01137 |
-     | C | non corrigé | 0.4175 ; 0.01228 | 0.4239 ; 0.01186 | 0.4287 ; 0.01153 | 0.4303 ; 0.01141 |
+     | O | corrigé : C_l ; C_d | 0.4296 ; 0.01145 | 0.4293 ; 0.01145 | 0.4291 ; 0.01146 | 0.4291 ; 0.01146 |
+     | O | non corrigé | 0.4165 ; 0.01229 | 0.4227 ; 0.01189 | 0.4271 ; 0.01159 | 0.4284 ; 0.01150 |
+     | C | corrigé | 0.4304 ; 0.01142 | 0.4306 ; 0.01139 | 0.4309 ; 0.01136 | 0.4311 ; 0.01133 |
+     | C | non corrigé | 0.4177 ; 0.01225 | 0.4240 ; 0.01183 | 0.4289 ; 0.01149 | 0.4305 ; 0.01138 |
 
-   L'erreur sur C_d croît comme C_l² (mesures d'avant C60) : à 10° (R = 30, en O), 0.01914 sans correction, 0.01665 avec
-   (R = 300 : 0.01667) ; à 14° (en C), 0.02818 et 0.02457 (R = 300 : 0.02415). La correction suppose un
+   L'erreur sur C_d croît comme C_l² : à 10° (R = 30, en O), 0.01843 sans correction, 0.01598 avec
+   (R = 300 : 0.01601) ; à 14° (en C), 0.02749 et 0.02468 (R = 300 : 0.02439). La correction suppose un
    corps isolé (parois fermées, `farfield` et `outlet` seuls autour), en 2D plan ou extrudé entre deux
    plans de symétrie. Elle ne s'applique pas en 3D véritable (erreur en 1/R², plus petite), ni en
    axisymétrique, ni avec flottabilité, zone poreuse ou force de volume. Compressible :
@@ -1423,9 +1445,27 @@ dit lesquels sont faux, et de combien (`summary.json` contient la révision du c
    | 5 | −4.1, +8.7, +3.4 % | **−8.3, +19, +7.6 %** | −5.8, +13, +5.3 % | −5.2, +3.5 % |
    | 8 | −3.4, +7.2, +2.8 % | −8.6, +20, +8.2 % | −8.3, +19, +7.8 % | −6.0, +4.9 % |
 
+   Avec des couches de taux 1.2, λ et Nusselt, du plus petit au plus grand écart en % (C71, 28 décembre 2026 ; limite : 86 à 146
+   mailles, y⁺ = 0.1, taux 1.05 ; Re_τ = 265 et 1 500, plus 5 000 de y⁺ = 2.5 à 5, sauf k-ε ; y⁺ = 30 : 1 500 et 5 000, SST + γ
+   à 1 500 seulement) :
+
+   | y⁺ | SST | k-ω | SA | SST + γ | k-ε |
+   |---:|---|---|---|---|---|
+   | 1 | −0.1 à +0.4, 0 à +0.2 | 0 à +0.5, 0 à +0.2 | +0.3 à +0.6, +0.2 à +0.3 | −1.4 à −0.1, −0.6 à −0.1 | +6 à +8, +2 à +3 |
+   | 2 | −1.3 à 0, −0.6 à +0.1 | −0.4 à +0.4, −0.2 à +0.3 | +0.3 à +0.8, +0.4 à +0.5 | −3.5 à −0.8, −1.6 à −0.5 | +12 à +17, +5 à +7 |
+   | 2.5 | +0.8 à +3.0, +0.3 à +1.5 | +0.2 à +1.5, 0 à +0.7 | 0 à +0.8, +0.3 à +0.6 | −1.8 à −0.5, −1.0 à −0.5 | +9 à +14, +3 à +6 |
+   | 3 | **+2.1 à +6.4**, +0.7 à +2.9 | **+2.8 à +5.1**, +1.0 à +2.2 | +0.3 à +1.0, +0.4 à +0.8 | +1.2 à +2.1, +0.2 à +0.5 | +13 à +19, +4 à +7 |
+   | 4 | +3.0 à +7.7, +0.9 à +3.2 | +8 à +14, +3 à +5 | **+5.1 à +6.2**, +2.3 à +2.7 | −1.7 à +0.4, −1.4 à −0.3 | +40 à +53, +14 à +19 |
+   | 5 | +3.4 à +8.4, +0.9 à +3.3 | +11 à +19, +4 à +7 | +9 à +12, +3 à +5 | **+10 à +26**, +4 à +11 | +45 à +65, +16 à +24 |
+   | 15 | −14, −5 à −3 | −13 à −12, −5 à −3 | +14 à +17, +10 à +13 | −26 à −25, −11 | −11 à +1, −6 à +2 |
+   | 30 | −57 à −54, −30 à −28 | −51 à −47, −25 à −23 | −42 à −38, −18 à −16 | −58, −31 | non mesuré |
+
+   Le programme avertit quand l'erreur estimée sur le frottement de la paroi dépasse 3 % (seuils : SA 3.5, k-ω et SST 2.5, SST + γ 3,
+   k-ε 1 ; avant C71 : 5 pour tous). Colonne k-ε remesurée le 29 décembre (C69), départ depuis SST. Entre 6 et 15 l'erreur change de signe : un bon accord à y⁺ ≈ 10 est une compensation.
+
    Jusqu'à C65, k-ω et SST gardaient une erreur d'ordre 1 même à y⁺ < 1 : ω varie comme 1/y² près de la paroi, et le schéma ne le
-   suivait pas. C'est maintenant g = 1/√ω, linéaire en y, qui est résolu. **Le solveur 1D (canal) n'est pas corrigé** : débit trop grand
-   de 0.7 % à y₁⁺ = 0.2 (défaut) et de 2.1 % à 0.8, en k-ω et SST (Re_τ = 395).
+   suivait pas. C'est maintenant g = 1/√ω, linéaire en y, qui est résolu, en 2D, en 3D et, depuis C71, dans le solveur 1D (canal,
+   Re_τ = 395, k-ω et SST : débit à 0.1 % de la limite à y₁⁺ = 0.2, à 0.3 % à 0.8 ; avant : +0.6 et +2.1 %).
    Corriger cette erreur ne corrige pas les modèles : SST surestimait le transfert de chaleur en canal et en conduit droits (+11 % sur
    une DNS à Re_b = 20 000), ce que l'ancienne erreur cachait en partie. Une moitié environ venait du Prandtl turbulent constant : point 20.
 20. **Chaleur turbulente** (`docs/chaleur_turbulente.md`, 28 décembre 2026) : le Prandtl turbulent n'est plus 0.85 partout mais

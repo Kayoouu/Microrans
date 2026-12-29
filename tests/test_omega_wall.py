@@ -91,3 +91,34 @@ def test_omega_decay_is_second_order_in_time():
         err.append(abs(float(s.state["omega"][0]) / exact - 1.0))
     assert err[1] < 1e-3
     assert err[0] / err[1] > 3.0 and err[1] / err[2] > 3.0
+
+
+def half_channel(model, triangles):
+    """Demi-canal périodique, Re_τ = 395, 16 couches de y₁⁺ = 1, 4 mailles de 40 unités de paroi en x ; vitesse débitante.
+    triangles : chaque rectangle coupé en deux (allongés de 20 fois à la paroi)."""
+    from microrans.mesh2d import Mesh2D
+    from microrans.mesh2d.blocks import grading_distribution
+    nx, ny = 4, 16
+    y = grading_distribution(ny, grading_for_first_cell(ny, 2.0 / 395.0))
+    X, Y = np.meshgrid(np.linspace(0, 0.4, nx + 1), y, indexing="ij")
+    k = np.arange(X.size).reshape(X.shape)
+    cells = []
+    for i in range(nx):
+        for j in range(ny):
+            a, b, c, d = k[i, j], k[i + 1, j], k[i + 1, j + 1], k[i, j + 1]
+            cells += ([[a, b, c, d]] if not triangles else [[a, b, c], [a, c, d]] if (i + j) % 2 == 0
+                      else [[a, b, d], [b, c, d]])
+    m = Mesh2D(np.column_stack([X.ravel(), Y.ravel()]), cells,
+               {"wall": np.column_stack([k[:-1, 0], k[1:, 0]]), "sym": np.column_stack([k[:-1, -1], k[1:, -1]]),
+                "in": np.column_stack([k[0, :-1], k[0, 1:]]), "out": np.column_stack([k[-1, :-1], k[-1, 1:]])},
+               {"wall": "wall", "sym": "symmetry"}, periodic=[("in", "out")])
+    s = Solver2D(m, 1 / 395.0, {"wall": {"type": "wall"}, "sym": {"type": "symmetry"}}, model=model, body_force=(1.0, 0.0),
+                 reference_velocity=17.0, initial_U=(17.0, 0.0), settings=Settings(max_iter=1000, tol=1e-5))
+    assert s.run_steady()
+    return np.asarray(s.fvm.V) @ s.U[:, 0] / np.asarray(s.fvm.V).sum()
+
+
+@pytest.mark.parametrize("model", ["sst", "kw"])
+def test_flat_triangles_keep_the_flow_rate(model):
+    """C71 : la borne de |∇g| (C66) effaçait 3Γ|∇g|²/g sur des triangles aplatis : débit −23 % (SST), −26 % (k-ω)."""
+    assert half_channel(model, True) == pytest.approx(half_channel(model, False), rel=0.08)

@@ -92,8 +92,8 @@ fichier de données accessible** : valeurs lues sur les figures de vérification
 Langtry-Menter de SU2 (`vandv_files/LM_model/T3Am/All_Cf.png`, `.../T3B/All_Cf.png`, points
 « Exp » ERCOFTAC), précision de lecture ≈ ±5 %.
 
-Canal 1D Re_τ = 395 (écoulement entièrement turbulent) : U_b⁺ = 17.18 avec SST + γ contre
-17.38 avec le SST seul (−1.1 %) et 17.20 (corrélation de Dean) ; γ ≈ 0.03 dans la
+Canal 1D Re_τ = 395 (écoulement entièrement turbulent) : U_b⁺ = 17.06 avec SST + γ contre
+17.25 avec le SST seul (−1.1 %) et 17.20 (corrélation de Dean) ; γ ≈ 0.03 dans la
 sous-couche visqueuse, 1 ailleurs.
 
 Avant C66, l'exemple donnait : T3A 1.43e5 / 1.93e5 / 0.00449 (fin : 1.49e5 / 1.98e5 / 0.00452), T3A- 1.36e6 (fin : 1.42e6). Les deux

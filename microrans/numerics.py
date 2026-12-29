@@ -41,13 +41,43 @@ def integrate(grid: Grid, f: np.ndarray) -> float:
     return float(np.sum(0.5 * (f[1:] + f[:-1]) * grid.dy))
 
 
+def at_faces(grid: Grid, gamma) -> np.ndarray:
+    """Γ aux faces : donné aux faces (n − 1 valeurs), ou moyenne des deux noeuds (n valeurs)."""
+    return gamma if gamma.size == grid.n - 1 else 0.5 * (gamma[:-1] + gamma[1:])
+
+
+def nut_faces(grid: Grid, nut: np.ndarray) -> np.ndarray:
+    """ν_t aux faces. Près d'une paroi, ν_t ∝ y⁴ à y⁵ : la moyenne de deux noeuds éloignés est trop forte.
+    Interpolée en puissance de la distance d à la paroi (log ν_t linéaire en log d) là où l'écart Δd des
+    noeuds est grand devant d, linéaire ailleurs (poids 4(Δd/d)², au plus 1), comme en 2D
+    (fv2d.solver.Solver2D.nut_faces). Face de paroi : même puissance que la face suivante."""
+    if grid.near_wall is None:
+        d, n = grid.wall_distance, grid.n
+        a = np.arange(n - 1)
+        b = a + 1
+        df = 0.5 * (d[a] + d[b])
+        blend = np.minimum(4.0 * ((d[b] - d[a]) / df) ** 2, 1.0)
+        a[0], b[0], a[-1], b[-1] = 1, 2, n - 2, n - 3
+        f = np.flatnonzero(blend > 1e-4)
+        a, b = a[f], b[f]
+        grid.near_wall = f, a, b, blend[f], np.log(df[f] / d[a]) / np.log(d[b] / d[a])
+    f, a, b, blend, r = grid.near_wall
+    out = 0.5 * (nut[:-1] + nut[1:])
+    small = max(1e-30 * float(np.max(nut)), 1e-300)
+    va, vb = np.maximum(nut[a], small), np.maximum(nut[b], small)
+    power = va * (vb / va) ** r
+    power[0], power[-1] = min(power[0], va[0]), min(power[-1], va[-1])     # ν_t croît depuis la paroi
+    out[f] += blend * (power - out[f])
+    return out
+
+
 def _coefficients(grid: Grid, gamma: np.ndarray, root=None):
-    """Coefficients (ouest, est) de d/dy(Γ dφ/dy) aux noeuds intérieurs, Γ aux faces : moyenne arithmétique.
+    """Coefficients (ouest, est) de d/dy(Γ dφ/dy) aux noeuds intérieurs, Γ aux faces ou aux noeuds (at_faces).
 
     root = (Γ₀, φ connu) : la part uniforme Γ₀ de Γ diffuse comme 2√φ d/dy(Γ₀ d√φ/dy) = d/dy(Γ₀ dφ/dy)
     − 2Γ₀(d√φ/dy)² (k du k-ε) ; flux vu du noeud i : Γ₀ (φ_{i+1} − φ_i)/Δy · 2√φ_i/(√φ_i + √φ_{i+1})."""
     gamma0, phi = (0.0, None) if root is None else root
-    cond = (0.5 * (gamma[:-1] + gamma[1:]) - gamma0) / grid.dy    # conductance de chaque face
+    cond = (at_faces(grid, gamma) - gamma0) / grid.dy    # conductance de chaque face
     vol = grid.volumes[1:-1]
     a_w, a_e = cond[:-1] / vol, cond[1:] / vol
     if root is not None:
@@ -59,15 +89,18 @@ def _coefficients(grid: Grid, gamma: np.ndarray, root=None):
 
 
 def solve_transport(grid: Grid, gamma: np.ndarray, diag: np.ndarray | float,
-                    rhs: np.ndarray, wall_values=(0.0, 0.0), root=None) -> np.ndarray:
+                    rhs: np.ndarray, wall_values=(0.0, 0.0), root=None, links=None) -> np.ndarray:
     """Résout  diag·φ − d/dy(Γ dφ/dy) = rhs  aux noeuds intérieurs, Dirichlet aux parois.
 
     Discrétisation volumes finis centrés noeuds : flux aux faces
-    Γ_{i+1/2} (φ_{i+1} − φ_i) / Δy_{i+1/2}, avec Γ_{i+1/2} moyenne arithmétique.
-    root : voir `_coefficients`.
+    Γ_{i+1/2} (φ_{i+1} − φ_i) / Δy_{i+1/2}, avec Γ_{i+1/2} donné, ou moyenne arithmétique (at_faces).
+    root : voir `_coefficients`. `links` = (c_w, c_e), aux noeuds intérieurs : ajoute
+    c_w (φ_i − φ_{i−1}) + c_e (φ_i − φ_{i+1}).
     """
     n = grid.n
     a_w, a_e = _coefficients(grid, gamma, root)
+    if links is not None:
+        a_w, a_e = a_w + links[0], a_e + links[1]
 
     ab = np.zeros((3, n))
     ab[1, 1:-1] = np.broadcast_to(diag, (n,))[1:-1] + a_w + a_e
@@ -91,8 +124,7 @@ def diffusion(grid: Grid, gamma: np.ndarray, phi: np.ndarray, root=None) -> np.n
         out = np.zeros_like(phi)
         out[1:-1] = a_w * (phi[:-2] - phi[1:-1]) + a_e * (phi[2:] - phi[1:-1])
         return out
-    gamma_f = 0.5 * (gamma[:-1] + gamma[1:])
-    flux = gamma_f * np.diff(phi) / grid.dy
+    flux = at_faces(grid, gamma) * np.diff(phi) / grid.dy
     out = np.zeros_like(phi)
     out[1:-1] = (flux[1:] - flux[:-1]) / grid.volumes[1:-1]
     return out

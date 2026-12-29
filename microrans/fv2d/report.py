@@ -20,6 +20,60 @@ _DONE = {"mode", "model", "n_cells", "axisymmetric", "nu", "reference_velocity",
          "turbulent_prandtl"}
 
 
+# Traitement résolu, centre de la 1re maille à y⁺ : écart (%) de λ, puis du Nusselt, à la limite des maillages fins,
+# le plus petit et le plus grand mesurés (tuyau établi, Re_τ de 265 à 5 000, Pr = 0.7, taux 1.2 ; README, § 8, point 19 ;
+# C71, 28 décembre 2026). Seuil : au-dessous, |écart de λ| ≤ 3 % (SST + γ : 3.5 % ; k-ε, remesuré le 29 après C69, départ depuis SST :
+# +4 à +8 % à y⁺ ≤ 1).
+YPLUS = {
+    "sa": (3.5, {4: (5, 6, 2, 3), 5: (9, 12, 3, 5), 6: (12, 15, 4, 6), 15: (14, 17, 10, 13),
+                 30: (-42, -38, -18, -16), 50: (-73, -69, -42, -39)}),
+    "kw": (2.5, {3: (3, 5, 1, 2), 4: (8, 14, 3, 5), 5: (11, 19, 4, 7), 6: (14, 20, 5, 8), 15: (-13, -12, -5, -3),
+                 30: (-51, -47, -25, -23), 50: (-74, -71, -44, -41)}),
+    "sst": (2.5, {3: (2, 6, 1, 3), 4: (3, 8, 1, 3), 5: (3, 8, 1, 3), 6: (4, 8, 1, 3), 15: (-14, -14, -5, -3),
+                  30: (-57, -54, -30, -28), 50: (-79, -77, -50, -48)}),
+    "sst_gamma": (3.0, {4: (-2, 5, -1, 2), 5: (10, 26, 4, 11), 6: (12, 24, 5, 10), 15: (-26, -25, -11, -11),
+                        30: (-58, -58, -31, -31), 50: (-80, -80, -50, -50)}),
+    "ke": (1.0, {1: (6, 8, 2, 3), 2: (12, 17, 5, 7), 3: (13, 19, 4, 7), 4: (40, 53, 14, 19), 5: (45, 65, 16, 24),
+                 15: (-11, 1, -6, 2)})}
+
+
+def yplus_warning(model: str, wall: str, yp, d, area) -> str | None:
+    """1re maille trop haute pour le traitement résolu : avertissement si l'erreur estimée sur le frottement d'ensemble
+    (part du frottement qui vient de faces au-dessus du seuil × erreur mesurée à leur y⁺) dépasse 3 %. yp : y⁺, d :
+    distance du centre, area : aire, par face. Dépassement local (point d'impact, bord d'attaque…) : signalé comme
+    tel, et seulement au-delà de deux fois le seuil."""
+    limit, table = YPLUS[model]
+    over = yp > limit
+    if not over.any():
+        return None
+    tau = (yp / d) * (yp / d) * area                              # ∝ |τ_w| A
+    share, top = float(tau[over].sum() / tau.sum()), float(yp.max())
+    fix = (f"diviser la hauteur de la 1re maille par {top:.2g} environ (y⁺ ≈ 1)" + (
+        ", ou, si y⁺ dépasse 30 partout, wall_treatment = \"wall_function\"" if model in ("sa", "kw", "sst") else ""))
+    y = float((tau * yp)[over].sum() / tau[over].sum())
+    below, above = [k for k in table if k <= y], [k for k in table if k > y]
+    near = below[-1:] + above[:1]
+    if share * max(abs(v) for k in near for v in table[k][:2]) <= 3.0:
+        if top <= 2 * limit:
+            return None
+        return (f"y⁺ max = {top:.3g} sur « {wall} » avec le traitement résolu, mais sur {_pct(area[over].sum() / area.sum())}"
+                f" de la paroi seulement ({_pct(share)} du frottement) ; ailleurs y⁺ ≤ {limit:g}. Efforts d'ensemble peu "
+                f"touchés, frottement et flux de chaleur faux à cet endroit. Correction : {fix}.")
+
+    def span(lo, hi):
+        lo, hi = (f"{v:+d}".replace("-", "−") for v in (lo, hi))
+        return f"{lo} %" if lo == hi else f"{lo} à {hi} %"
+
+    seen = " ; ".join(f"y⁺ = {k} : {span(*table[k][:2])} (chaleur {span(*table[k][2:])})" for k in near)
+    return (f"y⁺ max = {top:.3g} sur « {wall} » avec le traitement résolu ; {_pct(share)} du frottement vient de mailles à "
+            f"y⁺ > {limit:g}, seuil du modèle {MODELS[model]} (y⁺ moyen {y:.2g}). Frottement faux ; erreur mesurée dans un "
+            f"tuyau, {seen}. Correction : {fix}.")
+
+
+def _pct(x) -> str:
+    return "moins de 1 %" if x < 0.01 else f"{100 * x:.0f} %"
+
+
 def quality_text(mesh) -> list[str]:
     """Qualité du maillage en tête du calcul (avant : seulement par microrans mesh et
     l'interface, alors que le message de divergence y renvoie)."""

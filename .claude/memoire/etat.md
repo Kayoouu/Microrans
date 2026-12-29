@@ -21,6 +21,9 @@
 - **T5 fait (26 décembre ; depuis C66 : exemple 193 s, ×2 avec `relax_U = 0.8` ≈ 425 it, docs § 5)** : exemple 152 s et 0.28 Go ; ×1.5 : 13 min 18, 0.57 Go ; ×2 : 6.3 s/it, 0.97 Go, avec `relax_p = 0.4`, `tol = 5e-5` ;
   ×3 : 22.7 s/it, 2.9 Go (docs/repere_tournant.md § 5). Les 5 étapes demandées sont faites. L'oscillation de la
   bulle d'entrée, en rotation, a disparu avec C66 (docs § 4 point 9).
+- **C71 fait (29 décembre)** : **régression de C66 corrigée** (k-ω, SST sur triangles ou prismes aplatis à la paroi : débit −26 / −23 %, « convergé ») ;
+  canal 1D k-ω et SST à 0.1 % (y₁⁺ 0.2) ; avertissement y⁺ : un seuil par modèle (SA 3.5, k-ω et SST 2.5, SST + γ 3, k-ε 1). Pas corrigé : SST + γ
+  sur triangles aplatis (débit +42 %, non convergé). k-ε construit à la main en Python sans `start_solver` : turbulence éteinte dès y⁺ 2.5 (README § 8, point 5).
 - **C70 fait (29 décembre)** : un calcul stationnaire qui tourne en rond baisse seul `relax_U` et `relax_turb` automatiques (`_watch_cycle`,
   trois fois au plus, message). Trou à 145 536 mailles, tous réglages par défaut : convergé en 797 it (bloqué à 5e-3 avant) ; canal SST à
   2Ωh/U 0.9 : 698 it. Exemple du trou au schéma par défaut : chaleur 9.92e-3, Nu 28.4, perte de charge 231.2 (docs § 3.17, § 4 point 9).

@@ -31,6 +31,7 @@ class Grid:
         vol[-1] = 0.5 * self.dy[-1]
         self.volumes = vol
         self.wall_distance = np.minimum(y - y[0], y[-1] - y)
+        self.near_wall = None                    # faces proches des parois (numerics.nut_faces)
 
     @property
     def first_cell_height(self) -> float:
