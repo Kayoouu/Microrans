@@ -25,8 +25,8 @@ est à lire quand il faut retrouver le détail d'un lot passé.
   `claude/sauvegarde-c67-prandtl` à `-c71-solveur-1d`, copies du travail des agents, jamais fusionnées telles quelles.
 - Messages de commit en français, détaillés (quoi, pourquoi, chiffres mesurés), terminés
   par les lignes d'attribution fournies par la session. Aucun nom de modèle dans le dépôt.
-- Tags et releases : l'envoi d'un tag est refusé (403) depuis cet environnement ; ne pas
-  contourner. La publication d'une release est faite par l'utilisateur.
+- Tags et releases : l'envoi d'un tag est refusé (403) depuis cet environnement, la suppression d'une
+  branche distante aussi (30 décembre 2026) ; ne pas contourner. La publication d'une release est faite par l'utilisateur.
 - Tout chiffre écrit dans le README, la doc ou un message d'avertissement doit avoir été
   mesuré ; préciser les conditions (machine virtuelle 4 cœurs, durées variables d'un jour à
   l'autre, jusqu'à 1.7 fois pour le même code — cylindre RK3 : 1 061 s puis 1 780 s — et pas

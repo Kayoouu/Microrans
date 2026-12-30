@@ -22,7 +22,8 @@ continue, utilise plusieurs agents » ; (29) « reprend les mais fais attention 
        800 it (avant C60, à revoir) ; compressible NACA M 0.7, α = 4° : pas convergé en 1 000 it.
 
 Copies de secours du 28 décembre sur GitHub (`claude/sauvegarde-c67-prandtl` à `-c71-solveur-1d`) : lots intégrés (vérifié le 29 décembre : aucun
-fichier absent de la branche principale), **suppression proposée à l'utilisateur, attendre son accord**.
+fichier absent de la branche principale), **à supprimer par l'utilisateur** : accord donné
+le 30 décembre, mais la suppression de branche est refusée (403) depuis cet environnement, comme les tags. Ne pas contourner, ne plus le proposer.
 
 Environnement d'un conteneur neuf : `apt-get update && apt-get install -y libegl1 libgl1 libglu1-mesa libxkbcommon0 libdbus-1-3 libfontconfig1` puis
 `uv venv --python /usr/bin/python3.12 <scratchpad>/venv` et `uv pip install --python <venv>/bin/python numpy scipy matplotlib pyamg pytest PySide6 numba`.
